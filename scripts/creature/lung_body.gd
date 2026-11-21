@@ -39,20 +39,12 @@ const WIRE_BONES: Array[String] = [
 const WHISKER_L_NAMES: Array[String] = ["whisker.L1", "whisker.L2", "whisker.L3"]
 const WHISKER_R_NAMES: Array[String] = ["whisker.R1", "whisker.R2", "whisker.R3"]
 
-## (b178) The AUTHORED CLIPS the AnimationTree blends (tmp/hexy_rig/build_lung.py): swim (the
-## travelling S head to tail, 2 s), coil (rest, a slow breathing curl), surge (a burst, one
-## shot), turn_l / turn_r (banking), idle_hover. LOOPED are the looping ones.
-const TREE_CLIPS: Array[String] = ["swim", "coil", "surge", "turn_l", "turn_r", "idle_hover"]
-const LOOPED: Array[String] = ["swim", "coil", "turn_l", "turn_r", "idle_hover"]
-## How far the heading turns toward the camera (a 3/4 view while it travels across).
-const TOWARD_VIEW: float = 0.15
-
 ## Ancient Jade x Quantum Gold-Cyan Dihedral Facet Shader for the RD shells:
 ## Combines deep celadon-obsidian translucency with precision golden-cyan dihedral facet ridges.
 const GLASS_SHADER_CODE: String = """
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_back, unshaded;
-uniform vec4 shell_tint : source_color = vec4(0.05, 0.26, 0.38, 0.20);
+uniform vec4 shell_tint : source_color = vec4(0.10, 0.42, 0.58, 0.55);
 uniform vec4 cyan_rim : source_color = vec4(0.32, 0.90, 1.0, 0.92);
 uniform vec4 gold_ridge : source_color = vec4(0.98, 0.82, 0.32, 0.96);
 varying float v_height;
@@ -173,9 +165,16 @@ var _head_cords: Array[MeshInstance3D] = []
 var _head_cord_mats: Array[StandardMaterial3D] = []
 var _head_tips: Array[MeshInstance3D] = []
 var _head_ve_pts: Array[Vector3] = []
-## Armillary / Bagua Astrolabe Rings on the Sun Pole (Pearl) & Silver-Sapphire Moon Pole:
+## Armillary / Bagua Astrolabe Rings on the Sun Pole (Pearl), Carved 3D Crescent Moon Pole & Qi Bead:
 var _pearl_ve: MeshInstance3D = null
+var _sun_pole: Node3D = null
 var _moon_pole: Node3D = null
+var _qi_bead: MeshInstance3D = null
+## Sculpted Lóng Anatomy (Crystal Stag Antlers, Dorsal Spine Fins on seg6..seg1, 3-Frond Lotus Tail Fan):
+var _dorsal_fins: Array[MeshInstance3D] = []
+var _dorsal_fin_mats: Array[StandardMaterial3D] = []
+var _tail_fan: Node3D = null
+var _tap_ripple: float = 0.0
 ## Four Articulated RD Dragon Limbs with 4-Talon Golden Claws (FL, FR on seg5; BL, BR on seg2):
 var _limb_roots: Array[Node3D] = []
 var _limb_elbows: Array[Node3D] = []
@@ -184,18 +183,8 @@ var _meridian_mi: MeshInstance3D = null
 var _meridian_mesh: ImmediateMesh = null
 var _glass_mat: ShaderMaterial = null
 var _eye_mat: ShaderMaterial = null
-var tree: AnimationTree = null
 var _flow: float = 0.0
-var _rest: float = 0.0
-var _want_rest: float = 0.0
-var _active: float = 1.0
-var _want_active: float = 1.0
-var _turn: float = 0.0
-var _want_turn: float = 0.0
 var _surge_left: float = 0.0
-var _travel: Vector2 = Vector2.RIGHT
-var _travel_on: bool = false
-var _side: float = 1.0
 var _bone_c_local: Dictionary = {}
 var _model_off: Vector3 = Vector3.ZERO
 var _body_half: float = 1.0
@@ -220,7 +209,6 @@ func _init() -> void:
 	for a: Node in model.find_children("*", "AnimationPlayer", true, false):
 		anim = a
 		break
-	_setup_tree()
 	for k: Node in model.find_children("*", "Skeleton3D", true, false):
 		skel = k
 		break
@@ -240,7 +228,9 @@ func _init() -> void:
 	_rd_shells()
 	_setup_materials()
 	_build_head_ve_and_astrolabe()
+	_setup_trail_body()
 	_build_dragon_limbs()
+	_build_long_anatomy()
 	var box: AABB = AABB()
 	var first: bool = true
 	for n: MeshInstance3D in _parts.values():
@@ -257,67 +247,6 @@ func _init() -> void:
 	height = maxf(box.get_longest_axis_size(), 0.001)
 	process_priority = 100
 	apply()
-
-
-## (b178) The clip-first body: an AnimationTree over the glb's AnimationPlayer.
-## turn: BlendSpace1D turn_l (-1) .. swim (0) .. turn_r (1); active: idle_hover -> turn;
-## rest: active -> coil; surge: a one-shot over it all; speed: the wires' tempo.
-## Advanced by hand in _process so the procedural layers always come after it.
-func _setup_tree() -> void:
-	if anim == null:
-		return
-	for c: String in TREE_CLIPS:
-		if not anim.has_animation(c):
-			return
-		var a: Animation = anim.get_animation(c)
-		a.loop_mode = Animation.LOOP_LINEAR if LOOPED.has(c) else Animation.LOOP_NONE
-		# the face is the stage's (face_keys): the clips carry only the bones
-		for t in range(a.get_track_count() - 1, -1, -1):
-			if a.track_get_type(t) == Animation.TYPE_BLEND_SHAPE:
-				a.remove_track(t)
-	anim.stop()
-	var bt := AnimationNodeBlendTree.new()
-	var bs := AnimationNodeBlendSpace1D.new()
-	bs.min_space = -1.0
-	bs.max_space = 1.0
-	bs.sync = true
-	for pair: Array in [["turn_l", -1.0], ["swim", 0.0], ["turn_r", 1.0]]:
-		var n := AnimationNodeAnimation.new()
-		n.animation = StringName(pair[0])
-		bs.add_blend_point(n, float(pair[1]))
-	bt.add_node("turn", bs, Vector2(0, 0))
-	var hover := AnimationNodeAnimation.new()
-	hover.animation = &"idle_hover"
-	bt.add_node("hover", hover, Vector2(0, 200))
-	var coil := AnimationNodeAnimation.new()
-	coil.animation = &"coil"
-	bt.add_node("coil", coil, Vector2(200, 200))
-	var surge := AnimationNodeAnimation.new()
-	surge.animation = &"surge"
-	bt.add_node("surge_clip", surge, Vector2(400, 200))
-	bt.add_node("active", AnimationNodeBlend2.new(), Vector2(200, 0))
-	bt.add_node("rest", AnimationNodeBlend2.new(), Vector2(400, 0))
-	var one := AnimationNodeOneShot.new()
-	one.fadein_time = 0.12
-	one.fadeout_time = 0.35
-	bt.add_node("surge", one, Vector2(600, 0))
-	bt.add_node("speed", AnimationNodeTimeScale.new(), Vector2(800, 0))
-	bt.connect_node("active", 0, "hover")
-	bt.connect_node("active", 1, "turn")
-	bt.connect_node("rest", 0, "active")
-	bt.connect_node("rest", 1, "coil")
-	bt.connect_node("surge", 0, "rest")
-	bt.connect_node("surge", 1, "surge_clip")
-	bt.connect_node("speed", 0, "surge")
-	bt.connect_node("output", 0, "speed")
-	tree = AnimationTree.new()
-	tree.name = "LongTree"
-	tree.tree_root = bt
-	tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
-	anim.add_sibling(tree)
-	tree.anim_player = tree.get_path_to(anim) if tree.is_inside_tree() else NodePath("../" + String(anim.name))
-	tree.active = true
-	clip = "swim"
 
 
 ## (b178) The model's rest body centred on the Lung's origin (its framing cube's centre) and
@@ -618,20 +547,55 @@ func _build_head_ve_and_astrolabe() -> void:
 		_pearl_ve.mesh = astrolabe_mesh
 		pearl_mi.add_child(_pearl_ve)
 
-	# 5. Silver-Sapphire Moon Pole (Yin focal eye opposite the Golden Sun Pole / Pearl)
+	# 5. Distinct 3D Sun Armillary Pole (8-Ray Solar Crown + Bagua Rings) & Carved 3D Crescent Moon Pole
+	_sun_pole = Node3D.new()
+	_sun_pole.name = "SunPole"
+	_sun_pole.position = TORUS_CENTER
+	var sun_orb_mat: StandardMaterial3D = Members.material(Color(1.0, 0.95, 0.76))
+	sun_orb_mat.emission_enabled = true
+	sun_orb_mat.emission = Color(1.0, 0.78, 0.22)
+	sun_orb_mat.emission_energy_multiplier = 2.0
+	Members.tip(_sun_pole, "SunCore", Vector3.ZERO, 0.068, sun_orb_mat)
+	var st_sun := SurfaceTool.new()
+	st_sun.begin(Mesh.PRIMITIVE_LINES)
+	for ray in range(8):
+		var ra: float = float(ray) * TAU / 8.0
+		st_sun.set_color(Color(1.0, 0.88, 0.34, 0.92))
+		st_sun.add_vertex(Vector3(cos(ra) * 0.078, sin(ra) * 0.078, 0.0))
+		st_sun.set_color(Color(1.0, 0.76, 0.22, 0.65))
+		st_sun.add_vertex(Vector3(cos(ra) * 0.132, sin(ra) * 0.132, 0.0))
+	var sun_crown_mesh: ArrayMesh = st_sun.commit()
+	sun_crown_mesh.surface_set_material(0, cord_mat)
+	var sun_crown := MeshInstance3D.new()
+	sun_crown.name = "SunCrown"
+	sun_crown.mesh = sun_crown_mesh
+	_sun_pole.add_child(sun_crown)
+	var sun_rings := MeshInstance3D.new()
+	sun_rings.name = "SunRings"
+	sun_rings.mesh = astrolabe_mesh
+	_sun_pole.add_child(sun_rings)
+	if skel != null:
+		skel.add_child(_sun_pole)
+	else:
+		model.add_child(_sun_pole)
+
 	_moon_pole = Node3D.new()
 	_moon_pole.name = "MoonPole"
 	_moon_pole.position = TORUS_CENTER
-	var moon_orb_mat: StandardMaterial3D = Members.material(Color(0.76, 0.88, 1.0))
+	var moon_orb_mat: StandardMaterial3D = Members.material(Color(0.84, 0.94, 1.0))
 	moon_orb_mat.emission_enabled = true
-	moon_orb_mat.emission = Color(0.42, 0.72, 1.0)
-	moon_orb_mat.emission_energy_multiplier = 1.65
-	Members.tip(_moon_pole, "MoonCore", Vector3.ZERO, 0.068, moon_orb_mat)
+	moon_orb_mat.emission = Color(0.42, 0.76, 1.0)
+	moon_orb_mat.emission_energy_multiplier = 1.75
+	var moon_crescent := MeshInstance3D.new()
+	moon_crescent.name = "MoonCrescent"
+	moon_crescent.mesh = _make_crescent_mesh(0.080, 0.022)
+	moon_crescent.material_override = moon_orb_mat
+	_moon_pole.add_child(moon_crescent)
 	var st_moon := SurfaceTool.new()
 	st_moon.begin(Mesh.PRIMITIVE_LINES)
 	for ring_idx in range(2):
-		var col: Color = Color(0.78, 0.92, 1.0, 0.88) if ring_idx == 0 else Color(0.35, 0.75, 1.0, 0.72)
-		var rad: float = 0.092 + float(ring_idx) * 0.014
+		var col: Color = Color(0.78, 0.92, 1.0, 0.90) if ring_idx == 0 else Color(0.35, 0.78, 1.0, 0.75)
+		var rad: float = 0.098 + float(ring_idx) * 0.015
 		for s in range(16):
 			var a0: float = float(s) * TAU / 16.0
 			var a1: float = float(s + 1) * TAU / 16.0
@@ -651,7 +615,14 @@ func _build_head_ve_and_astrolabe() -> void:
 	else:
 		model.add_child(_moon_pole)
 
-	# 6. Ancient Gold x Quantum Cyan Spinal Bus & Head-to-Pearl Neural Tether
+	# 6. Travelling Golden Qi Pulse Bead along the Tensegrity Spine (child of Lung, always visible!)
+	var qi_mat: StandardMaterial3D = Members.material(Color(1.0, 0.94, 0.45))
+	qi_mat.emission_enabled = true
+	qi_mat.emission = Color(1.0, 0.80, 0.24)
+	qi_mat.emission_energy_multiplier = 2.2
+	_qi_bead = Members.tip(self, "QiPulseBead", Vector3.ZERO, 0.024, qi_mat)
+
+	# 7. Ancient Gold x Quantum Cyan Inter-Vertebral Tensegrity Spine Collars (child of Lung, always visible!)
 	_meridian_mesh = ImmediateMesh.new()
 	_meridian_mi = MeshInstance3D.new()
 	_meridian_mi.name = "YinYangMeridian"
@@ -661,10 +632,7 @@ func _build_head_ve_and_astrolabe() -> void:
 	m_mat.vertex_color_use_as_albedo = true
 	m_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_meridian_mi.material_override = m_mat
-	if skel != null:
-		skel.add_child(_meridian_mi)
-	else:
-		model.add_child(_meridian_mi)
+	add_child(_meridian_mi)
 
 
 ## Updates the 12 tips, 6 non-intersecting square-face struts, and 24 tension cords of the
@@ -836,25 +804,26 @@ func _build_dragon_limbs() -> void:
 	joint_sphere.rings = 4
 
 	var specs: Array = [
-		{"part": "clawFL", "side": 1.0, "fore": true},
-		{"part": "clawFR", "side": -1.0, "fore": true},
-		{"part": "clawBL", "side": 1.0, "fore": false},
-		{"part": "clawBR", "side": -1.0, "fore": false},
+		{"carrier": 2, "side": 1.0, "fore": true},
+		{"carrier": 2, "side": -1.0, "fore": true},
+		{"carrier": 5, "side": 1.0, "fore": false},
+		{"carrier": 5, "side": -1.0, "fore": false},
 	]
 
 	for sp: Dictionary in specs:
-		var anchor: MeshInstance3D = _parts.get(String(sp["part"]))
-		if anchor == null:
+		var c_idx: int = int(sp["carrier"])
+		if c_idx >= carriers.size():
 			continue
 		var side: float = float(sp["side"])
 		var is_fore: bool = bool(sp["fore"])
 
-		# 1. Shoulder / Hip Root Pivot
+		# 1. Shoulder / Hip Root Pivot attached directly to carriers[2] (seg5) & carriers[5] (seg2)
+		#    so all 4 articulated Blue & Gold RD Dragon Limbs move & bank seamlessly with the trail!
 		var root_piv := Node3D.new()
 		root_piv.name = "DragonLimbRoot"
-		root_piv.position = Vector3(side * 0.04, -0.02, 0.0)
-		root_piv.rotation = Vector3(0.22 if is_fore else -0.15, 0.0, side * 0.52)
-		anchor.add_child(root_piv)
+		root_piv.position = Vector3(side * 0.145, -0.055, 0.02 if is_fore else -0.02)
+		root_piv.rotation = Vector3(0.22 if is_fore else -0.15, 0.0, side * 0.56)
+		carriers[c_idx].add_child(root_piv)
 		_limb_roots.append(root_piv)
 
 		var shoulder_hub := MeshInstance3D.new()
@@ -942,6 +911,156 @@ func _build_dragon_limbs() -> void:
 		paw_piv.add_child(dewclaw)
 
 
+## Helper: builds a carved 3D Crescent Moon mesh in XY plane extruded along Z.
+func _make_crescent_mesh(rad: float, half_t: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segs: int = 16
+	var outer_pts: Array[Vector2] = []
+	var inner_pts: Array[Vector2] = []
+	for i in range(segs + 1):
+		var frac: float = float(i) / float(segs)
+		var a_out: float = lerpf(0.45, TAU - 0.45, frac)
+		outer_pts.append(Vector2(cos(a_out) * rad, sin(a_out) * rad))
+		var a_in: float = lerpf(0.75, TAU - 0.75, frac)
+		inner_pts.append(Vector2(rad * 0.40 + cos(a_in) * rad * 0.72, sin(a_in) * rad * 0.72))
+	for i in range(segs):
+		var o0: Vector2 = outer_pts[i]
+		var o1: Vector2 = outer_pts[i + 1]
+		var i0: Vector2 = inner_pts[i]
+		var i1: Vector2 = inner_pts[i + 1]
+		for z_sign in [-1.0, 1.0]:
+			var z: float = z_sign * half_t
+			var n := Vector3(0.0, 0.0, z_sign)
+			st.set_normal(n)
+			if z_sign > 0.0:
+				st.add_vertex(Vector3(o0.x, o0.y, z))
+				st.add_vertex(Vector3(o1.x, o1.y, z))
+				st.add_vertex(Vector3(i1.x, i1.y, z))
+				st.set_normal(n)
+				st.add_vertex(Vector3(o0.x, o0.y, z))
+				st.add_vertex(Vector3(i1.x, i1.y, z))
+				st.add_vertex(Vector3(i0.x, i0.y, z))
+			else:
+				st.add_vertex(Vector3(o0.x, o0.y, z))
+				st.add_vertex(Vector3(i1.x, i1.y, z))
+				st.add_vertex(Vector3(o1.x, o1.y, z))
+				st.set_normal(n)
+				st.add_vertex(Vector3(o0.x, o0.y, z))
+				st.add_vertex(Vector3(i0.x, i0.y, z))
+				st.add_vertex(Vector3(i1.x, i1.y, z))
+	return st.commit()
+
+
+## Helper: builds a sculpted triangular dorsal/mane/tail crystal fin mesh sweeping along +Y and -Z.
+func _make_fin_mesh(fin_len: float, fin_h: float, fin_w: float) -> ArrayMesh:
+	var p_front := Vector3(0.0, 0.0, fin_len * 0.35)
+	var p_back := Vector3(0.0, 0.0, -fin_len * 0.65)
+	var p_tip := Vector3(0.0, fin_h, -fin_len * 0.95)
+	var p_l := Vector3(-fin_w, fin_h * 0.22, -fin_len * 0.15)
+	var p_r := Vector3(fin_w, fin_h * 0.22, -fin_len * 0.15)
+	var tris: Array = [
+		[p_front, p_tip, p_l], [p_front, p_r, p_tip],
+		[p_l, p_tip, p_back], [p_tip, p_r, p_back],
+		[p_front, p_l, p_back], [p_front, p_back, p_r],
+	]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for tri in tris:
+		var a: Vector3 = tri[0]
+		var b: Vector3 = tri[1]
+		var c: Vector3 = tri[2]
+		var n: Vector3 = (b - a).cross(c - a).normalized()
+		st.set_normal(n)
+		st.add_vertex(a)
+		st.add_vertex(b)
+		st.add_vertex(c)
+	return st.commit()
+
+
+## Builds the Sculpted Blue & Gold Lóng Silhouette Anatomy:
+## - Branching Golden-Rimmed Crystal Stag Antlers & Sapphire Mane Fins on the RD Head
+## - Dorsal Crystal Spine Ridge Fins along seg6..seg1
+## - 3-Frond Layered Imperial Lotus / Phoenix Crystal Tail Fan on tail1
+func _build_long_anatomy() -> void:
+	_dorsal_fins.clear()
+	_dorsal_fin_mats.clear()
+	var gold_mat: StandardMaterial3D = Members.material(Color(1.0, 0.86, 0.32))
+	gold_mat.emission_enabled = true
+	gold_mat.emission = Color(0.96, 0.74, 0.20)
+	gold_mat.emission_energy_multiplier = 1.15
+
+	# 1. Branching Crystal Stag Antlers & Sapphire Mane Fins on the RD Head
+	var head_mi: MeshInstance3D = _parts.get("head")
+	if head_mi != null:
+		var antler_root := Node3D.new()
+		antler_root.name = "LongHeadCrown"
+		head_mi.add_child(antler_root)
+		var mane_mesh: ArrayMesh = _make_fin_mesh(0.18, 0.11, 0.018)
+		for side in [-1.0, 1.0]:
+			var base_p := Vector3(side * 0.115, 0.135, -0.04)
+			var mid_p := Vector3(side * 0.185, 0.235, -0.175)
+			var tip_p := Vector3(side * 0.215, 0.295, -0.325)
+			var tine_p := Vector3(side * 0.245, 0.315, -0.135)
+			var r1: MeshInstance3D = Members.rod(antler_root, "AntlerStem_%d" % int(side), 0.0095, gold_mat)
+			Members.endpoints(r1, base_p, mid_p)
+			var r2: MeshInstance3D = Members.rod(antler_root, "AntlerBeam_%d" % int(side), 0.0072, gold_mat)
+			Members.endpoints(r2, mid_p, tip_p)
+			var r3: MeshInstance3D = Members.rod(antler_root, "AntlerTine_%d" % int(side), 0.0058, gold_mat)
+			Members.endpoints(r3, mid_p, tine_p)
+			Members.tip(antler_root, "AntlerGem_%d" % int(side), tip_p, 0.011, Members.material(Color(0.32, 0.94, 1.0)))
+			var mane := MeshInstance3D.new()
+			mane.name = "ManeFin_%d" % int(side)
+			mane.mesh = mane_mesh
+			mane.material_override = _glass_mat
+			mane.position = Vector3(side * 0.155, 0.02, -0.08)
+			mane.rotation = Vector3(-0.25, side * 0.35, -side * 1.15)
+			mane.scale = Vector3.ONE * 0.82
+			antler_root.add_child(mane)
+
+	# 2. Dorsal Crystal Spine Ridge Fins directly on carriers[1..6] (seg6..seg1)
+	for ci in range(1, mini(carriers.size(), 7)):
+		var seg_num: int = 7 - ci # 6 down to 1
+		var sc: float = lerpf(0.68, 1.05, float(seg_num - 1) / 5.0)
+		var f_mat := StandardMaterial3D.new()
+		f_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		f_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		f_mat.albedo_color = Color(0.24, 0.88, 1.0, 0.65)
+		var fin := MeshInstance3D.new()
+		fin.name = "DorsalFin_%d" % seg_num
+		fin.mesh = _make_fin_mesh(0.16 * sc, 0.115 * sc, 0.013 * sc)
+		fin.material_override = f_mat
+		fin.position = Vector3(0.0, 0.145 * sc, 0.0)
+		carriers[ci].add_child(fin)
+		var f_rib: MeshInstance3D = Members.rod(fin, "FinGoldEdge", 0.0045 * sc, gold_mat)
+		Members.endpoints(f_rib, Vector3(0.0, 0.0, 0.056 * sc), Vector3(0.0, 0.115 * sc, -0.152 * sc))
+		_dorsal_fins.append(fin)
+		_dorsal_fin_mats.append(f_mat)
+
+	# 3. 3-Frond Imperial Lotus / Phoenix Crystal Tail Fan on carriers[6] (seg1 tail end)
+	if carriers.size() >= 7:
+		_tail_fan = Node3D.new()
+		_tail_fan.name = "LotusTailFan"
+		_tail_fan.position = Vector3(0.0, 0.0, -0.16)
+		carriers[6].add_child(_tail_fan)
+		var fan_mat := StandardMaterial3D.new()
+		fan_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		fan_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		fan_mat.albedo_color = Color(0.28, 0.92, 1.0, 0.78)
+		var frond_mesh: ArrayMesh = _make_fin_mesh(0.38, 0.11, 0.016)
+		var yaws: Array[float] = [-0.42, 0.0, 0.42]
+		for fi in range(3):
+			var fr := MeshInstance3D.new()
+			fr.name = "TailFrond_%d" % fi
+			fr.mesh = frond_mesh
+			fr.material_override = fan_mat if fi == 1 else _glass_mat
+			fr.rotation = Vector3(-0.30, yaws[fi], 0.0)
+			fr.scale = Vector3.ONE * (1.15 if fi == 1 else 0.88)
+			_tail_fan.add_child(fr)
+		var t_rib: MeshInstance3D = Members.rod(_tail_fan, "TailGoldSpine", 0.0085, gold_mat)
+		Members.endpoints(t_rib, Vector3.ZERO, Vector3(0.0, 0.05, -0.35))
+
+
 ## Shows the phase's parts, each segment in its line's form; every _yin hidden
 ## unless its line is yin, updates the Head VE Brain struts, and positions the skeleton on the Yin-Yang Torus.
 func apply() -> void:
@@ -951,7 +1070,7 @@ func apply() -> void:
 	if _head_ve != null:
 		_head_ve.visible = phase >= 1
 	_apply_moving_tint()
-	_apply_layers(true)
+	place_body()
 
 
 ## (b175) the growth phase is kept but the body is always the full seven-part form (phase 5's
@@ -1046,18 +1165,14 @@ func play_once(c: String) -> void:
 	_play(String(LungScript.ONE_SHOT_OF.get(c, c)))
 
 
-## (b178) AUTHORED CLIPS: the clip names a mode of the AnimationTree (coil, idle_hover, swim;
-## surge fires its one-shot over whatever runs); the blend amounts ease toward it in _process.
+## (b179) The clip names the mood (swim, coil, idle_hover); surge is the head's burst.
 func _play(c: String) -> void:
-	if tree == null or anim == null or not anim.has_animation(c) or c == clip:
+	if c == clip:
 		return
 	clip = c
 	if c == "surge":
-		tree.set("parameters/surge/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
-		_surge_left = anim.get_animation("surge").length
-		return
-	_want_rest = 1.0 if c == "coil" else 0.0
-	_want_active = 0.0 if c == "idle_hover" else 1.0
+		_surge_left = 0.9
+		head_speed = scene_size.x * 0.7
 
 
 func _on_finished(c: StringName) -> void:
@@ -1086,58 +1201,200 @@ func face_keys(lid: float, half: float, wide: float, happy: float, smile: float 
 		face.set_blend_shape_value(int(_keys["Open"]), clampf(op, 0.0, 1.0))
 
 
-## (b178) The few procedural layers over the clips: the parts that follow the bones (the
-## spinal bus, the Moon pole, the VE brain and the astrolabe), and the limbs' small gait.
-func _apply_layers(sync_attachments: bool = false) -> void:
+## (b179, owner: "it must behave like a dragon, head drives the movement, body follows!")
+## THE HEAD DRIVES: only the head has a target (a point on the figure-eight, from the cube
+## view); it steers toward it with a capped turn rate, a gliding speed with surges and a slight
+## weave, so its trail is a smooth curve. THE BODY FOLLOWS: the head's past positions are a
+## trail; part k (0 the head, 1..6 the line segments seg6..seg1) sits on it k * spacing behind
+## the head, along the trail's tangent, banked by its curvature, with a small lateral wave that
+## grows toward the tail and a flick on sharp turns. The seven RD parts ride Node3D carriers
+## directly on those points (not the skeleton). All in the stage's plane (x right, y up, the
+## camera looking down -z), in world units of 100 screen px.
+const TRAIL_PARTS: Array[String] = ["head", "seg6", "seg5", "seg4", "seg3", "seg2", "seg1"]
+## The whole body spans about this share of the screen width.
+const BODY_SPAN_W: float = 0.5
+## Parts overlap: the spacing is this share of a segment's size.
+const OVERLAP: float = 0.62
+const TURN_RATE: float = 2.4
+const TRAIL_CAP: int = 400
+var carriers: Array[Node3D] = []
+var _carrier_size: float = 0.5
+var _part_scale: float = 1.0
+var scene_size: Vector2 = Vector2(4.12, 8.4)
+var spacing: float = 0.3
+var head_p: Vector2 = Vector2.ZERO
+var head_ang: float = 0.0
+var head_speed: float = 0.0
+var target: Vector2 = Vector2.ZERO
+var _turn_now: float = 0.0
+var _trail: PackedVector2Array = PackedVector2Array()
+var _trail_head: int = 0
+var _trail_n: int = 0
+var _t: float = 0.0
+var part_pos: Array[Vector2] = []
+var part_tan: Array[Vector2] = []
+
+
+## Each of the seven parts gets a carrier; its meshes (both line forms, the head with its face
+## and VE brain) move onto it, keeping their rest look. The rest of the glb stays hidden.
+func _setup_trail_body() -> void:
 	if skel == null:
 		return
-	if sync_attachments:
-		skel.force_update_all_bone_transforms()
-	for k in range(SPINE_CHAIN.size()):
-		var b: String = SPINE_CHAIN[k]
-		if _bone.has(b) and _bone_c_local.has(b):
-			_node_pos[k] = skel.get_bone_global_pose(int(_bone[b])) * (_bone_c_local[b] as Vector3)
-	if _bone.has("pearl_2"):
-		_pearl_pos = skel.get_bone_global_pose(int(_bone["pearl_2"])).origin
-	var flow_s: float = _flow
-	if _moon_pole != null:
-		_moon_pole.visible = phase >= 1
-		_moon_pole.position = _node_pos[3] * 2.0 - _pearl_pos
-		_moon_pole.rotation = Vector3(-flow_s * 0.55, flow_s * 0.90, flow_s * 0.35)
-	if _head_ve != null:
-		_update_head_ve_geometry(flow_s, clip)
-		_head_ve.rotation = Vector3(flow_s * 0.45, flow_s * 0.75, sin(flow_s * 0.6) * 0.25)
-	if _pearl_ve != null:
-		_pearl_ve.rotation = Vector3(flow_s * 0.7, -flow_s * 1.1, flow_s * 0.5)
-	_draw_meridian(SPINE_CHAIN.size() if phase >= 1 else 0, flow_s)
-	_animate_dragon_limbs(flow_s, clip)
+	var sx := Transform3D.IDENTITY
+	var n: Node = skel
+	while n != null and n != model:
+		if n is Node3D:
+			sx = (n as Node3D).transform * sx
+		n = n.get_parent()
+	var groups: Array = [["head", "face"]]
+	for i in range(6, 0, -1):
+		groups.append(["seg%d_yang" % i, "seg%d_yin" % i])
+	var sizes: float = 0.0
+	for k in range(groups.size()):
+		var c := Node3D.new()
+		c.name = "Part%d" % k
+		add_child(c)
+		carriers.append(c)
+		var anchor: Vector3 = Vector3.ZERO
+		var first: bool = true
+		for nm: String in groups[k]:
+			var mi: MeshInstance3D = _parts.get(nm)
+			if mi == null:
+				continue
+			var rest: Transform3D = sx * _rest_of(mi)
+			if first:
+				anchor = rest.origin
+				first = false
+				if k > 0:
+					sizes += mi.get_aabb().get_longest_axis_size()
+			mi.owner = null
+			mi.reparent(c, false)
+			mi.transform = Transform3D(rest.basis.orthonormalized(), rest.origin - anchor)
+	_carrier_size = maxf(sizes / 6.0, 0.01)
+	model.visible = false
+	part_pos.resize(TRAIL_PARTS.size())
+	part_tan.resize(TRAIL_PARTS.size())
+	set_scene(scene_size)
 
 
-## (b178) Where Hexy travels on the screen, set by the cube view each frame: its direction
-## (screen px, y down) and the path's signed turn (-1 left .. 1 right). The body turns so the
-## head leads along the path, banks into the turn and the turn clips blend in.
-func set_travel(dir: Vector2, turn: float) -> void:
-	if dir.length_squared() < 1e-6:
+## A part's rest transform in the skeleton's space (its bone's rest times its own offset).
+func _rest_of(mi: Node3D) -> Transform3D:
+	var p: Node = mi.get_parent()
+	if p is BoneAttachment3D and skel != null:
+		var bi: int = skel.find_bone((p as BoneAttachment3D).bone_name)
+		if bi >= 0:
+			return skel.get_bone_global_rest(bi) * mi.transform
+	return mi.transform
+
+
+## The stage's plane in world units; the body's spacing follows its width.
+func set_scene(world: Vector2) -> void:
+	scene_size = world
+	spacing = world.x * BODY_SPAN_W * 1.12 / float(TRAIL_PARTS.size() - 1) / 1.0
+	_part_scale = spacing / OVERLAP / _carrier_size
+	_reset_trail()
+
+
+func set_target(world: Vector2) -> void:
+	target = world
+
+
+func _reset_trail() -> void:
+	_trail.resize(TRAIL_CAP)
+	_trail_n = 0
+	_trail_head = 0
+	var back := Vector2.from_angle(head_ang + PI)
+	var steps: int = 40
+	for i in range(steps, -1, -1):
+		_trail_push(head_p + back * (spacing * float(TRAIL_PARTS.size()) * float(i) / float(steps)))
+
+
+func _trail_push(p: Vector2) -> void:
+	_trail_head = (_trail_head + 1) % TRAIL_CAP
+	_trail[_trail_head] = p
+	_trail_n = mini(_trail_n + 1, TRAIL_CAP)
+
+
+## The head's steering step: turn toward the target at most TURN_RATE rad/s, a slight weave,
+## glide with surges, never leaving the plane (the body stays on screen).
+func steer(dt: float) -> void:
+	_t += dt
+	var to: Vector2 = target - head_p
+	var dist: float = to.length()
+	var turn: float = 0.0
+	if dist > 0.001:
+		var diff: float = wrapf(to.angle() - head_ang, -PI, PI)
+		turn = clampf(diff, -TURN_RATE * dt, TURN_RATE * dt)
+	turn += 0.55 * sin(_t * 1.9) * dt
+	head_ang = wrapf(head_ang + turn, -PI, PI)
+	_turn_now = lerpf(_turn_now, turn / maxf(dt, 0.001), 1.0 - exp(-dt * 6.0))
+	var w: float = scene_size.x
+	var surge: float = pow(maxf(0.0, sin(_t * 0.8)), 3.0)
+	var want: float = clampf(dist * 1.1, w * 0.12, w * 0.5) * (0.85 + 0.5 * surge)
+	head_speed = lerpf(head_speed, want, 1.0 - exp(-dt * 2.0))
+	head_p += Vector2.from_angle(head_ang) * head_speed * dt
+	var m: Vector2 = scene_size * 0.5 - Vector2.ONE * spacing * 0.8
+	head_p = head_p.clamp(-m, m)
+	if head_p.distance_to(_trail[_trail_head]) > spacing * 0.12:
+		_trail_push(head_p)
+
+
+## Places the seven parts on the trail (no allocation).
+func place_body() -> void:
+	if carriers.is_empty():
 		return
-	_travel = dir.normalized()
-	_travel_on = true
-	_want_turn = clampf(turn, -1.0, 1.0)
+	var idx: int = _trail_head
+	var prev: Vector2 = head_p
+	var acc: float = 0.0
+	var k: int = 0
+	part_pos[0] = head_p
+	part_tan[0] = Vector2.from_angle(head_ang)
+	k = 1
+	var walked: int = 0
+	while k < TRAIL_PARTS.size() and walked < _trail_n - 1:
+		var p: Vector2 = _trail[idx]
+		var d: float = prev.distance_to(p)
+		while k < TRAIL_PARTS.size() and acc + d >= spacing * float(k):
+			var f: float = (spacing * float(k) - acc) / maxf(d, 1e-6)
+			part_pos[k] = prev.lerp(p, f)
+			part_tan[k] = (prev - p).normalized() if d > 1e-6 else part_tan[k - 1]
+			k += 1
+		acc += d
+		prev = p
+		idx = (idx - 1 + TRAIL_CAP) % TRAIL_CAP
+		walked += 1
+	while k < TRAIL_PARTS.size():
+		part_tan[k] = part_tan[k - 1]
+		part_pos[k] = part_pos[k - 1] - part_tan[k] * spacing
+		k += 1
+	var n_last: float = float(TRAIL_PARTS.size() - 1)
+	for i in range(TRAIL_PARTS.size()):
+		var tan: Vector2 = part_tan[i]
+		var lat := Vector2(-tan.y, tan.x)
+		var g: float = float(i) / n_last
+		var wave: float = spacing * 0.28 * g * sin(_t * 3.4 - float(i) * 0.9)
+		var flick: float = (spacing * 0.10 * clampf(_turn_now, -3.0, 3.0) * g * g) if i >= 4 else 0.0
+		var p2: Vector2 = part_pos[i] + lat * (wave - flick)
+		var t_next: Vector2 = part_tan[mini(i + 1, TRAIL_PARTS.size() - 1)]
+		var curv: float = tan.angle_to(part_tan[maxi(i - 1, 0)]) + t_next.angle_to(tan)
+		var roll: float = clampf(curv * 1.2, -0.7, 0.7) + 0.25 * sin(_t * 1.3 - float(i) * 0.5)
+		var fwd := Vector3(tan.x, tan.y, 0.0)
+		var up: Vector3 = Vector3(0.0, 0.0, 1.0).rotated(fwd, roll)
+		var x: Vector3 = up.cross(fwd).normalized()
+		var breath: float = 1.0 + 0.04 * sin(_t * 2.0 - float(i) * 0.7)
+		if i >= 1 and moving_line == 6 - i:
+			breath *= 1.08
+		var bas := Basis(x, fwd.cross(x).normalized(), fwd).scaled(Vector3.ONE * (_part_scale * breath))
+		carriers[i].transform = Transform3D(bas, Vector3(p2.x, p2.y, -0.02 * float(i)))
 
 
-## The Lung's basis heading along screen direction `d` (y down) for a camera at azimuth
-## `cam_yaw`, pitch `cam_pitch`; `side` +1 keeps the back up while heading right, -1 left.
-static func travel_basis(d: Vector2, side: float, cam_yaw: float = 0.45, cam_pitch: float = 0.22) -> Basis:
-	var dir := Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch))
-	var sx: Vector3 = Vector3.UP.cross(dir).normalized()
-	var sy: Vector3 = dir.cross(sx).normalized()
-	var h: Vector3 = (sx * d.x - sy * d.y).normalized()
-	var fwd: Vector3 = (h + dir * TOWARD_VIEW).normalized()
-	var up: Vector3 = dir.cross(h) * side
-	up = (up - fwd * up.dot(fwd)).normalized()
-	return Basis(up.cross(fwd).normalized(), up, fwd)
+## The head's place in the stage's plane, for the cube view's taps.
+func head_world() -> Vector2:
+	return head_p
 
 
-## Animates the 4 articulated RD Dragon Limbs and 4-Talon Claws in a diagonal swimming/stepping gait.
+## Animates the 4 articulated RD Dragon Limbs and 4-Talon Claws with diagonal swimming gait
+## plus dynamic Pole-Reaching IK blend on the inner foreclaw as Hexy rounds the Sun/Moon poles.
 func _animate_dragon_limbs(flow_s: float, st_key: String) -> void:
 	var is_rest: bool = (st_key == "coil")
 	var is_chase: bool = (st_key == "swim" or st_key == "surge")
@@ -1146,20 +1403,25 @@ func _animate_dragon_limbs(flow_s: float, st_key: String) -> void:
 		var is_fore: bool = i < 2
 		# Diagonal pair phase: FL(0) & BR(3) in phase, FR(1) & BL(2) in counter-phase
 		var diag_phase: float = 0.0 if (i == 0 or i == 3) else PI
-		var swing: float = sin(flow_s * 2.2 + diag_phase) * (0.08 if is_rest else 0.24)
-		var reach: float = (-0.35 if (is_chase and is_fore) else (0.28 if is_rest else 0.12))
-		var splay: float = (0.32 if is_rest else 0.56) * side
-		_limb_roots[i].rotation = Vector3(reach + swing, side * 0.12 * cos(flow_s * 2.2 + diag_phase), splay)
+		var swing: float = sin(flow_s * 2.4 + diag_phase) * (0.08 if is_rest else 0.26)
+		# Inner foreclaw reaches gracefully forward toward the Sun/Moon pole during banked turns!
+		var pole_reach: float = 0.0
+		if is_fore and not is_rest:
+			var inward: float = clampf(-_turn_now * 0.6 * side, 0.0, 1.0)
+			pole_reach = -0.45 * inward - (0.35 * _tap_ripple)
+		var reach: float = (-0.28 if (is_chase and is_fore) else (0.28 if is_rest else 0.10)) + pole_reach
+		var splay: float = (0.32 if is_rest else 0.58) * side
+		_limb_roots[i].rotation = Vector3(reach + swing, side * 0.14 * cos(flow_s * 2.4 + diag_phase), splay)
 		if i < _limb_elbows.size():
-			var flex: float = -0.55 + 0.18 * cos(flow_s * 2.2 + diag_phase) - (0.25 if is_rest else 0.0)
+			var flex: float = -0.55 + 0.18 * cos(flow_s * 2.4 + diag_phase) - (0.25 if is_rest else 0.0) - pole_reach * 0.35
 			_limb_elbows[i].rotation = Vector3(flex, side * 0.15, -side * 0.22)
 		if i < _limb_paws.size():
-			var grasp: float = 0.28 + 0.20 * sin(flow_s * 2.2 + diag_phase) + (0.25 if is_chase else 0.0)
+			var grasp: float = 0.28 + 0.20 * sin(flow_s * 2.4 + diag_phase) + (0.25 if is_chase else 0.0) - pole_reach * 0.45
 			_limb_paws[i].rotation = Vector3(grasp, 0.0, 0.0)
 
 
-## Draws the Ancient Gold x Quantum Cyan Spinal Bus connecting the Head VE Brain through seg6..seg1
-## and the neural tether to the Bagua Astrolabe Pearl.
+## Draws the Inter-Vertebral Tensegrity Spine Collars (4 Golden Capsule Cords + 4 Cyan Cruciate
+## X-Tendons bridging adjacent RD cells) and the switching Qi arc to the active Sun or Moon pole.
 func _draw_meridian(vis_count: int, flow_s: float) -> void:
 	if _meridian_mesh == null:
 		return
@@ -1167,78 +1429,93 @@ func _draw_meridian(vis_count: int, flow_s: float) -> void:
 	if vis_count <= 1:
 		return
 	_meridian_mesh.surface_begin(Mesh.PRIMITIVE_LINES)
-	var up_off: Vector3 = EY * 0.032
 	for k in range(vis_count - 1):
+		var pa: Vector3 = _node_pos[k]
+		var pb: Vector3 = _node_pos[k + 1]
+		var tang: Vector3 = (pb - pa).normalized()
+		if tang.length_squared() < 1e-5:
+			continue
+		var ref_u: Vector3 = Vector3.RIGHT if absf(tang.dot(Vector3.UP)) > 0.9 else Vector3.UP
+		var lat: Vector3 = tang.cross(ref_u).normalized()
+		var up_v: Vector3 = lat.cross(tang).normalized()
+		var r_col: float = spacing * (0.19 if k < 5 else 0.11)
 		var seg_num: int = 6 - k
 		var is_mov: bool = (seg_num >= 1 and seg_num <= 6 and moving_line == (seg_num - 1))
-		# Central quantum cyan neural bus
-		var c_main: Color = Color(1.0, 0.88, 0.34, 0.90) if is_mov else Color(0.28, 0.92, 1.0, 0.65)
+		# Central quantum cyan/gold neural core
+		var c_main: Color = Color(1.0, 0.90, 0.36, 0.95) if is_mov else Color(0.28, 0.94, 1.0, 0.82)
 		_meridian_mesh.surface_set_color(c_main)
-		_meridian_mesh.surface_add_vertex(_node_pos[k])
-		_meridian_mesh.surface_add_vertex(_node_pos[k + 1])
-		# Flanking ancient gold tensegrity cables
-		var c_gold := Color(0.96, 0.78, 0.28, 0.42)
-		_meridian_mesh.surface_set_color(c_gold)
-		_meridian_mesh.surface_add_vertex(_node_pos[k] + up_off)
-		_meridian_mesh.surface_add_vertex(_node_pos[k + 1] + up_off)
-		_meridian_mesh.surface_add_vertex(_node_pos[k] - up_off)
-		_meridian_mesh.surface_add_vertex(_node_pos[k + 1] - up_off)
-	# Neural tether from the Head VE Brain & Yang Arch to the Sacred Pearl
-	var pulse_a: float = 0.36 + 0.16 * sin(flow_s * 3.0)
-	_meridian_mesh.surface_set_color(Color(0.98, 0.84, 0.34, pulse_a))
-	_meridian_mesh.surface_add_vertex(_node_pos[0])
-	_meridian_mesh.surface_add_vertex(_pearl_pos)
-	if vis_count >= 3:
-		_meridian_mesh.surface_set_color(Color(0.32, 0.92, 1.0, pulse_a * 0.8))
-		_meridian_mesh.surface_add_vertex(_node_pos[2])
-		_meridian_mesh.surface_add_vertex(_pearl_pos)
+		_meridian_mesh.surface_add_vertex(pa)
+		_meridian_mesh.surface_add_vertex(pb)
+		# 4 Golden Capsule Cords + 4 Cyan Cruciate X-Tendons (Tensegrity Spine Collar)
+		var offs: Array[Vector3] = [up_v * r_col, -up_v * r_col, lat * r_col, -lat * r_col]
+		var c_gold := Color(0.98, 0.82, 0.30, 0.68)
+		var c_x := Color(0.24, 0.88, 1.0, 0.62)
+		for oi in range(4):
+			var o_cur: Vector3 = offs[oi]
+			var o_opp: Vector3 = offs[oi ^ 1]
+			_meridian_mesh.surface_set_color(c_gold)
+			_meridian_mesh.surface_add_vertex(pa + o_cur)
+			_meridian_mesh.surface_add_vertex(pb + o_cur)
+			_meridian_mesh.surface_set_color(c_x)
+			_meridian_mesh.surface_add_vertex(pa + o_cur * 0.78)
+			_meridian_mesh.surface_add_vertex(pb + o_opp * 0.78)
+	# Subtle Qi tether from Head VE Brain toward the nearby active target pole (Sun/Moon on cube view)
+	var pulse_a: float = 0.38 + 0.16 * sin(flow_s * 3.0)
+	var target_3d := Vector3(target.x, target.y, 0.0)
+	var d_target: float = _node_pos[0].distance_to(target_3d)
+	if d_target > spacing * 0.65 and d_target < spacing * 3.2:
+		var arc_col: Color = Color(1.0, 0.86, 0.34, pulse_a) if target.x >= 0.0 else Color(0.45, 0.86, 1.0, pulse_a)
+		var mid_arc: Vector3 = (_node_pos[0] + target_3d) * 0.5 + Vector3(0.0, 0.0, 0.08)
+		_meridian_mesh.surface_set_color(arc_col)
+		_meridian_mesh.surface_add_vertex(_node_pos[0])
+		_meridian_mesh.surface_add_vertex(mid_arc)
+		_meridian_mesh.surface_set_color(arc_col)
+		_meridian_mesh.surface_add_vertex(mid_arc)
+		_meridian_mesh.surface_add_vertex(target_3d)
 	_meridian_mesh.surface_end()
 
 
-## Each frame: the AnimationTree advanced by hand, then the few procedural layers (no allocation).
+## Each frame: the head steers, the body follows its trail (no allocation).
 func _process(delta: float) -> void:
 	if model == null:
 		return
 	var w = wire
 	var spd: float = w.speed if w != null else 1.0
-	_flow = wrapf(_flow + delta * spd * 1.6, 0.0, TAU * 8.0)
-	# ease in and out toward the mode (about half a second)
-	var k: float = 1.0 - exp(-delta * 4.0)
-	_rest = lerpf(_rest, _want_rest, k)
-	_active = lerpf(_active, _want_active, k)
-	_turn = lerpf(_turn, _want_turn, 1.0 - exp(-delta * 3.0))
+	var dt: float = clampf(delta, 0.0, 0.25)
+	_flow = wrapf(_flow + dt * spd * 1.6, 0.0, TAU * 8.0)
+	_tap_ripple = maxf(0.0, _tap_ripple - dt * 1.6)
 	if _surge_left > 0.0:
-		_surge_left -= delta * spd
+		_surge_left -= dt
 		if _surge_left <= 0.0:
 			_on_finished(&"surge")
-	if tree != null:
-		tree.set("parameters/rest/blend_amount", _rest)
-		tree.set("parameters/active/blend_amount", _active)
-		tree.set("parameters/turn/blend_position", _turn)
-		tree.set("parameters/speed/scale", spd)
-		tree.advance(delta)
-	# the path heading: the head leads, the back stays up, a side change is a banked turn
-	if _travel_on:
-		if _travel.x > 0.25:
-			_side = 1.0
-		elif _travel.x < -0.25:
-			_side = -1.0
-		var target: Quaternion = travel_basis(_travel, _side).get_rotation_quaternion()
-		var cur: Quaternion = basis.get_rotation_quaternion()
-		basis = Basis(cur.slerp(target, 1.0 - exp(-delta * 3.0)))
-	var off: Vector3 = _model_off
-	if w != null:
-		var s: float = w.stretch
-		model.scale = Vector3(1.0 - 0.04 * s, 1.0 - 0.04 * s, 1.0 + 0.12 * s)
-		model.rotation = Vector3(w.lean_x, w.sway + w.chase_yaw, 0.0)
-		off += Vector3(0.0, w.float_y * height, w.nudge * 0.06 * height - w.dip * 0.03 * height)
-	model.position = model.basis * off
-	_apply_layers(false)
-	# the head look-at: the gaze turns the head (and the eyes a little more)
-	var g: Vector2 = (w.gaze_now() + w.vor_offset() * 0.5) if w != null else Vector2(gaze_x, 0.0)
-	_bone_add("head_2", Vector3(g.y * 0.25, g.x * 0.35, 0.0))
-	_bone_add("eye.L", Vector3(g.y * 0.3, g.x * 0.4, 0.0))
-	_bone_add("eye.R", Vector3(g.y * 0.3, g.x * 0.4, 0.0))
+	var sub: int = 1 + int(dt / 0.05)
+	for i in range(sub):
+		steer(dt * (1.0 if clip != "coil" else 0.5) * clampf(spd, 0.5, 1.6) / float(sub))
+	place_body()
+	# Sync inter-vertebral tensegrity spine collars, Qi bead, dorsal fins, tail fan, and reaching limbs
+	for ci in range(mini(carriers.size(), _node_pos.size())):
+		_node_pos[ci] = carriers[ci].position
+	# (b179, owner: no thin lines) no spine collars, no head-to-target tether
+	if _meridian_mi != null:
+		_meridian_mi.visible = false
+	_animate_dragon_limbs(_flow, clip)
+	if _qi_bead != null and carriers.size() >= 2:
+		var qt: float = fmod(_flow * 1.35, float(carriers.size() - 1))
+		var qi: int = clampi(int(floor(qt)), 0, carriers.size() - 2)
+		var qf: float = qt - float(qi)
+		_qi_bead.position = carriers[qi].position.lerp(carriers[qi + 1].position, qf)
+		_qi_bead.scale = Vector3.ONE * _part_scale
+	if _tail_fan != null:
+		_tail_fan.rotation = Vector3(0.0, sin(_flow * 3.8) * 0.25 + clampf(_turn_now * 0.18, -0.35, 0.35), cos(_flow * 2.4) * 0.12)
+	for fi in range(_dorsal_fin_mats.size()):
+		var seg_line_idx: int = 5 - fi # carriers[1] = seg6 (line 5) .. carriers[6] = seg1 (line 0)
+		var is_mov: bool = (moving_line == seg_line_idx)
+		var ripple_boost: float = _tap_ripple * maxf(0.0, sin(_flow * 12.0 - float(fi) * 0.9))
+		var base_c: Color = Color(1.0, 0.88, 0.32, 0.88) if is_mov else Color(0.24, 0.88, 1.0, 0.68)
+		_dorsal_fin_mats[fi].albedo_color = base_c.lerp(Color(1.0, 0.94, 0.42, 0.95), clampf(ripple_boost, 0.0, 1.0))
+	if _head_ve != null:
+		_update_head_ve_geometry(_flow, clip)
+		_head_ve.rotation = Vector3(_flow * 0.45, _flow * 0.75, sin(_flow * 0.6) * 0.25)
 	if w == null:
 		return
 	brain_glow = clampf(w.glow_now(), 0.0, 1.0)

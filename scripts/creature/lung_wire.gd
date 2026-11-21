@@ -143,6 +143,37 @@ static func torus_point(s: float, r_maj: float = 0.96, h_pol: float = 0.50, r_z:
 	return Vector3(a0 * cb - b0 * sb, a0 * sb + b0 * cb, w0)
 
 
+## Uniform Arc-Length Follow-the-Leader sampler on the 3D Sun-Moon Yin-Yang Figure-8 orbit:
+## arc_u in [0, 1) maps linearly to arc length along the closed Figure-8, preventing center-crossing
+## stretching and pole bunching (constant segment spacing ratio ~1.0x).
+static func torus_point_arc(arc_u: float, r_maj: float = 0.96, h_pol: float = 0.50, r_z: float = 0.34, beta: float = 0.0) -> Vector3:
+	const LUT_N: int = 128
+	var cum: PackedFloat32Array = PackedFloat32Array()
+	cum.resize(LUT_N + 1)
+	cum[0] = 0.0
+	var prev: Vector3 = torus_point(0.0, r_maj, h_pol, r_z, 0.0, 0.0)
+	var total: float = 0.0
+	for i in range(1, LUT_N + 1):
+		var th: float = (float(i) / float(LUT_N)) * TAU
+		var p: Vector3 = torus_point(th, r_maj, h_pol, r_z, 0.0, 0.0)
+		total += p.distance_to(prev)
+		cum[i] = total
+		prev = p
+	var target: float = fposmod(arc_u, 1.0) * total
+	var lo: int = 0
+	var hi: int = LUT_N
+	while lo < hi - 1:
+		var mid: int = (lo + hi) >> 1
+		if cum[mid] < target:
+			lo = mid
+		else:
+			hi = mid
+	var span: float = maxf(cum[hi] - cum[lo], 1e-6)
+	var frac: float = (target - cum[lo]) / span
+	var th_exact: float = ((float(lo) + frac) / float(LUT_N)) * TAU
+	return torus_point(th_exact, r_maj, h_pol, r_z, beta, 0.0)
+
+
 # -- the eased instance -----------------------------------------------------------
 
 var mood: Dictionary = DragonMood.neutral()

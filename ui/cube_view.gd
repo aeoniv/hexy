@@ -899,6 +899,7 @@ func _process(_dt: float) -> void:
 	var now: int = Clock.now_ms()
 	if hexy_moving():
 		path_step(_dt)
+		_send_target()
 		creature_layer.queue_redraw()
 	cube_step(now)
 	cube3d.render_target_update_mode = SubViewport.UPDATE_ALWAYS if cube_moving() else SubViewport.UPDATE_DISABLED
@@ -1214,8 +1215,9 @@ func hexy_r() -> float:
 ## its parameter t walks the whole figure-eight (t 0..pi the Moon's loop, pi..2 pi the Sun's),
 ## never stopping, slowest at its rest point eight_t(yang count, state): there it lingers.
 ## Speed (rad/s) = DRIFT_W * (DRIFT_MIN + (1 - DRIFT_MIN) * (1 - cos(t - rest)) / 2).
-const DRIFT_W: float = 0.45
-const DRIFT_MIN: float = 0.12
+## (b178) a lap of the eight in about 23 s: 2 pi / (W sqrt(MIN)); never near still.
+const DRIFT_W: float = 0.5
+const DRIFT_MIN: float = 0.3
 var _path_t: float = NAN
 
 
@@ -1288,6 +1290,13 @@ func creature_now() -> Dictionary:
 	return {"r": r, "a": a}
 
 
+## (b179) The head leads a little ahead of Hexy's point on the eight; the stage steers to it.
+const HEAD_LEAD: float = 0.35
+func _send_target() -> void:
+	if creature_stage != null and creature_stage.has_method("set_target"):
+		creature_stage.call("set_target", path_point(hexy_t() + HEAD_LEAD))
+
+
 func _draw_creature() -> void:
 	if model == null or bool(model.get("config_mode")) or creature_stage == null:
 		return
@@ -1295,6 +1304,10 @@ func _draw_creature() -> void:
 	if float(cn["r"]) <= 0.0 or float(cn["a"]) <= 0.0:
 		return
 	var tex: Texture2D = creature_stage.get_texture()
+	if creature_stage.has_method("show_scene"):
+		# (b179) the whole scene's render over the cube (z_index 4), Hexy wherever it swims
+		creature_layer.draw_texture_rect(tex, Rect2(Vector2.ZERO, size), false, Color(Style.TINT, float(cn["a"])))
+		return
 	var pts: PackedVector2Array = PackedVector2Array()
 	var uvs: PackedVector2Array = PackedVector2Array()
 	# (gd6) the stage renders the ball at the centre; on Live it is drawn at the chest
@@ -1704,6 +1717,15 @@ func _sync_creature() -> void:
 	var r: float = creature_radius(st)
 	if not creature_stage.has_method("show_ball"):
 		creature_stage.call("show_in", size, creature_square(), false, canvas_scale())
+		return
+	# (b179) the stage renders the whole scene: Hexy's head steers toward its point on the
+	# eight and the body follows it there (scripts/creature/lung_body.gd); rendered at 0.6 of
+	# the canvas scale (the A22 runs slow)
+	if creature_stage.has_method("show_scene"):
+		creature_stage.call("show_scene", size, r > 0.0 and not bool(model.get("config_mode")), canvas_scale() * 0.6)
+		_send_target()
+		if hexy_moving():
+			set_process(true)
 		return
 	var rr: float = maxf(r, 1.0)
 	# (b174) its own square, 2r a side: Hexy moves on the S without the camera re-framing

@@ -40,11 +40,11 @@ func run() -> void:
 	check(shown.has("seg3_yang") and not shown.has("seg3_yin"), "all yang: _yang shown")
 	b.set_phase(0)
 	check(b.shown().size() == 8 and b.shown().has("head"), "(b175) phase 0 still shows the seven parts")
-	check(b.tree != null and b.tree.active and b.tree.tree_root is AnimationNodeBlendTree, "(b178) an AnimationTree drives the clips")
+	check(b.carriers.size() == 7 and not b.model.visible, "(b179) seven parts ride their own carriers; the skinned glb stays hidden")
 	b.play_state("thinking")
-	check(b.clip == "idle_hover" and b._want_active == 0.0, "thinking hovers")
+	check(b.clip == "idle_hover", "thinking hovers")
 	b.play_state("resting")
-	check(b.clip == "coil" and b._want_rest == 1.0, "resting blends to the coil")
+	check(b.clip == "coil", "resting coils (the head slows)")
 	b.play_once("happy")
 	check(b.clip == "surge", "a tap surges")
 	b.play_state("listening")
@@ -62,14 +62,14 @@ func run() -> void:
 		b._process(0.05)
 	var min_sep: float = 999.0
 	for idx in range(1, 6):
-		min_sep = minf(min_sep, b._node_pos[idx].distance_to(b._node_pos[idx + 1]))
-	check(min_sep > 0.12, "the six segments stay apart on the swimming body (min_sep=%.2f)" % min_sep)
+		min_sep = minf(min_sep, b.carriers[idx].position.distance_to(b.carriers[idx + 1].position))
+	check(min_sep > b.spacing * 0.6 and min_sep < b.spacing * 1.5, "(b179) the parts sit about one spacing apart along the trail (min_sep=%.2f)" % min_sep)
 	var min_strut_center_dist: float = 999.0
 	for rod: MeshInstance3D in b._head_struts:
 		min_strut_center_dist = minf(min_strut_center_dist, rod.position.length())
 	var head_mi: MeshInstance3D = b._parts.get("head")
-	check(b._glass_mat != null and b._eye_mat != null and head_mi != null and head_mi.mesh.get_surface_count() == 1 and b._head_ve != null and b._head_ve.get_parent() == head_mi and b._head_struts.size() == 6 and b._head_cords.size() == 24 and b._head_tips.size() == 12 and min_strut_center_dist > 0.12 and b._limb_roots.size() == 4 and b._limb_elbows.size() == 4 and b._limb_paws.size() == 4 and b._pearl_ve != null and b._meridian_mi != null,
-		"design: RD head (inner RD core stripped) & RD body shells, hollow-core 6-strut/12-tip/24-cord Tensegrity VE Brain inside head (min_strut_r=%.3f), 4 articulated RD dragon limbs with 4-talon claws, and Bagua astrolabe Pearl built" % min_strut_center_dist)
+	check(b._glass_mat != null and b._eye_mat != null and head_mi != null and head_mi.mesh.get_surface_count() == 1 and b._head_ve != null and b._head_ve.get_parent() == head_mi and b._head_struts.size() == 6 and b._head_cords.size() == 24 and b._head_tips.size() == 12 and min_strut_center_dist > 0.12 and b._limb_roots.size() == 4 and b._limb_elbows.size() == 4 and b._limb_paws.size() == 4 and b._dorsal_fins.size() == 6 and b._tail_fan != null and b._sun_pole != null and b._moon_pole != null and b._qi_bead != null and b._pearl_ve != null and b._meridian_mi != null,
+		"design: RD head (inner RD core stripped) & RD body shells, hollow-core 6-strut/12-tip/24-cord Tensegrity VE Brain (min_strut_r=%.3f), 4 always-visible RD dragon limbs, 6 dorsal fins, lotus tail fan, Sun armillary & Crescent Moon poles built" % min_strut_center_dist)
 	b.face_keys(1.0, 0.0, 0.6, 0.8)
 	check(b.face.get_blend_shape_value(int(b._keys["Smile"])) > 0.5 and b.face.get_blend_shape_value(int(b._keys["Open"])) > 0.3,
 		"design: all 6 facial blend shapes (including Smile and Open) are wired")
