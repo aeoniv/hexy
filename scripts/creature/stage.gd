@@ -251,11 +251,13 @@ func set_growth(phase: int) -> void:
 		lung.call("set_phase", phase)
 	if DRAGON_HOME and rd_root.visible:
 		_frame_dragon_if_moved()
-	else:
+	elif scene_box.x <= 0.0:
 		frame()
 
 
 func _frame_dragon_if_moved() -> void:
+	if scene_box.x > 0.0:
+		return
 	var key: Array = [ball_disc, size, int(rd.get("dragon_phase")), int(lung.get("phase")) if lung != null else -1]
 	if key != _dragon_key:
 		_dragon_key = key
@@ -445,10 +447,56 @@ func show_ball(box: Vector2, disc: Rect2, active: bool, pixel_scale: float = 1.0
 
 # -- (mascot) ------------------------------------------------------------------
 
-## (b178) The path's heading (screen px) and turn (-1 left .. 1 right) from the cube view.
-func set_travel(dir: Vector2, turn: float) -> void:
-	if lung != null:
-		lung.call("set_travel", dir, turn)
+## (b179) THE WHOLE SCENE: the stage renders the cube view's full area (box, its px), the
+## camera orthographic and straight on, 100 px to a world unit; the lóng lives in that plane
+## (its head steering, its body following) so no framing ever shrinks it.
+const SCENE_PX: float = 100.0
+var scene_box: Vector2 = Vector2.ZERO
+
+
+func show_scene(box: Vector2, active: bool, pixel_scale: float = 1.0) -> void:
+	scene_box = box
+	var pixels: Vector2 = box * pixel_scale
+	size = Vector2i(maxi(2, int(pixels.x)), maxi(2, int(pixels.y)))
+	transparent_bg = true
+	render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
+	ball.visible = false
+	ball.process_mode = Node.PROCESS_MODE_DISABLED
+	rd.process_mode = Node.PROCESS_MODE_DISABLED
+	rd_root.visible = false
+	active_now = active
+	if lung == null:
+		return
+	if lung.get_parent() != self:
+		lung.reparent(self, false)
+	lung.transform = Transform3D.IDENTITY
+	lung.visible = true
+	lung.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
+	lung.call("set_scene", box / SCENE_PX)
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.keep_aspect = Camera3D.KEEP_HEIGHT
+	camera.size = box.y / SCENE_PX
+	camera.h_offset = 0.0
+	camera.v_offset = 0.0
+	camera.near = 0.1
+	camera.far = 100.0
+	camera.transform = Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 20.0))
+	if active:
+		set_process(true)
+
+
+## (b179) The head's target: a point of the cube view (px).
+func set_target(px: Vector2) -> void:
+	if lung != null and scene_box.x > 0.0:
+		lung.call("set_target", Vector2(px.x - scene_box.x * 0.5, scene_box.y * 0.5 - px.y) / SCENE_PX)
+
+
+## (b179) The head now, in the cube view's px.
+func head_px() -> Vector2:
+	if lung == null or scene_box.x <= 0.0:
+		return Vector2.ZERO
+	var w: Vector2 = lung.call("head_world") * SCENE_PX
+	return Vector2(w.x + scene_box.x * 0.5, scene_box.y * 0.5 - w.y)
 
 
 ## (lung_wire) One tick's data for the wires (hexy_view hands the ring's tick).

@@ -35,6 +35,7 @@ func _initialize() -> void:
 	_rings()
 	_no_scrub()
 	_cost()
+	_menu()
 	quit(1 if failed else 0)
 
 
@@ -115,7 +116,8 @@ func _states() -> void:
 
 func _no_text() -> void:
 	var src: String = FileAccess.get_file_as_string("res://ui/dials_band.gd")
-	check(not src.contains("draw_string(") and not src.contains("text_centre") and not src.contains("text_mid"), "hm1: no word or number drawn on the dials")
+	# (b179) the one word on the band is the menu's page title, beside the menu cube
+	check(not src.contains("draw_string(") and src.count("text_centre(") == 1 and src.contains("text_centre(self, Vector2(right - tw / 2.0, y), t,") and not src.contains("text_mid"), "hm1: no word or number drawn on the dials (b179: the menu title only)")
 	for gone in ["TICK_MAJOR", "POINTER", "_diamond", "needle_deg", "PROGRESS", "_mark(", "wheel", "STATION_RIM"]:
 		check(not src.contains(gone), "hm1: %s is gone from the dials" % gone)
 	var b = Band.new()
@@ -219,3 +221,33 @@ func check(ok: bool, label: String) -> void:
 	print(("PASS: " if ok else "FAIL: ") + label)
 	if not ok:
 		failed = true
+
+
+## (b179) THE MENU CUBE: the title is the page's, the touch box >= 44 px and holds the title,
+## a tap on it does what the hexagon did ("gear"), the rotation is the one given.
+func _menu() -> void:
+	var b = Band.new()
+	b.size = Vector2(412, 72)
+	b.show_view(_model(_tick(0.3), 1000).dials_view(), 1.0, false)
+	var names: Dictionary = {2: "Live", 3: "Teach", 4: "Learn", 5: "Connect", 6: "Share", 7: "Reflect"}
+	for f: int in names:
+		# at rest the main cube is upright, the face in front dressed on its front side
+		b.show_menu(Basis.IDENTITY, {5: f, 3: 3, 4: 4, 6: 6, 2: 2, 7: 7}, f)
+		check(b.menu_title() == names[f], "b179: the menu title on %d is %s (%s)" % [f, names[f], b.menu_title()])
+		var mp: Dictionary = b.menu_cube_plan()
+		check(int(mp.side) == 5 and bool(mp.facing), "b179: the lit side carries face %d and faces the viewer" % f)
+	var r: Rect2 = b.menu_rect()
+	check(r.size.y >= 44.0 and r.size.x >= 44.0, "b179: the menu's tap target >= 44 px (%s)" % str(r.size))
+	check(r.end.x <= b.size.x + 0.01 and r.position.y >= 0.0, "b179: the menu inside the band, clear of the edges (%s)" % str(r))
+	check(r.has_point(b.gear_centre()) and r.has_point(Vector2(r.position.x + 4.0, b.gear_centre().y)), "b179: the cube and its title are one target")
+	var got: Array = []
+	b.on_gesture = func(k: String, a: Variant) -> void: got.append([k, a])
+	var at: Vector2 = Vector2(r.position.x + 6.0, b.gear_centre().y)
+	b.press(at, 0)
+	b.release(10, at)
+	check(got == [["gear", 3]], "b179: a tap on the title does what the hexagon did (%s)" % str(got))
+	var q: Basis = Basis(Vector3.UP, 0.7) * Basis(Vector3.RIGHT, 0.2)
+	b.show_menu(q, {5: 4, 3: 3, 4: 5, 6: 6, 2: 2, 7: 7}, 4)
+	check(b.menu_basis.is_equal_approx(q) and int(b.menu_cube_plan().side) == 5, "b179: the menu cube takes the main cube's rotation and its skin")
+	check((b.menu_cube_plan().edges as Array).size() == 12, "b179: a cube: twelve edges")
+	b.free()

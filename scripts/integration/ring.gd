@@ -275,22 +275,44 @@ func clock_ms() -> int:
 	return clock.ticks_ms()
 
 
+## (b179) the A22 stall: each tick's sections over PROF_US are said (logcat: hexy ring cost).
+const PROF_US: int = 150_000
+var _prof_t: int = 0
+var _prof_t0: int = 0
+var _prof_s: String = ""
+
+
+func _lap(nm: String) -> void:
+	var t: int = Time.get_ticks_usec()
+	if t - _prof_t > 20_000:
+		_prof_s += " %s=%d" % [nm, (t - _prof_t) / 1000]
+	_prof_t = t
+
+
 func tick(now_ms: int) -> Dictionary:
+	_prof_t = Time.get_ticks_usec()
+	_prof_t0 = _prof_t
+	_prof_s = ""
 	if _closed:
 		return {"time_ms": now_ms, "closed": true, "X": null, "H": null, "d": null}
 	var telemetry: Dictionary = gate_telemetry(senses.telemetry_from_input(), has_motion_sensors)
 	# (lb1) Live's body sense, while it is on: posture (human 7) and a face (human 5).
 	telemetry.merge(actions.body_telemetry(), true)
 	var ran: bool = bool(senses.tick(now_ms, telemetry))
+	_lap("senses_tick")
 	actions.before_sample(now_ms)
 	senses.feed_addons(actions.readings(now_ms), now_ms)
 	var sample: Dictionary = senses.sample(now_ms)
+	_lap("sample")
 	sample["halteres"] = actions.halteres(now_ms)
 	sample["compass_present"] = actions.compass(now_ms).has("value")
 	var sensed: Array = actions.after_sample(sample, now_ms)
+	_lap("after_sample")
 	brain.character.readout().last_feed_times = journal.last_feed_times()
 	var state: Dictionary = brain.step(sample)
+	_lap("brain_step")
 	sensed.append_array(actions.after_step(state, now_ms))
+	_lap("after_step")
 	# (lg1) THE HABITS EDGE (B9): the body's lean, the cells' levels one
 	# conductance step of this beat's dt ahead blended with the mushroom
 	# body's habits, reaches Pacing before it chooses the moving line. A line
@@ -304,14 +326,18 @@ func tick(now_ms: int) -> Dictionary:
 				lean[i] = 0.0
 		q6.pacing.habit_bias = lean
 	var judgement: Dictionary = q6.judge(sample.human, state.X, state.k, state.moving)
+	_lap("judge")
 	var spoken: Dictionary = voice_status(mnn)
 	brain.character.readout().last_feed_times = journal.last_feed_times()
 	var ask: Dictionary = brain.ask(actions.line_senses(sample, now_ms), sample.frame)
+	_lap("ask")
 	state["lowest_line"] = ask.line
 	var sharing: Dictionary = mesh.share(judgement)
 	var receipt: Dictionary = journal.remember(sample, judgement, spoken, sharing)
+	_lap("remember")
 	var skill_rows: Array = actions.skill_rows()
 	var machine: Dictionary = senses.machine_reading(now_ms)
+	_lap("machine")
 	last_tick = {
 		"time_ms": now_ms,
 		"X": judgement.X, "H": judgement.H, "d": judgement.d,
@@ -357,6 +383,7 @@ func tick(now_ms: int) -> Dictionary:
 		"receipt": receipt, "receipts_count": receipts.records.size(),
 	}
 	_heading(last_tick, state, now_ms)
+	_lap("last_tick_dict")
 	# (cr1) The creature's drive (scripts/creature/drive.gd): the gated gravity
 	# (absent with no motion sensor) and the giant fibre's curl (absent with no
 	# fly brain), as the original's creature read its accel and fly state.
@@ -366,14 +393,17 @@ func tick(now_ms: int) -> Dictionary:
 	# Record the hour before constructing the wallet's history count.
 	_rhythm_feed(now_ms, machine)
 	last_tick.merge(tick_time.tick(rhythm.levels(), judgement.X), true)
+	_lap("rhythm")
 	_rhythm_after()
 	last_tick["match"] = actions.match_view(now_ms)
 	last_tick["habits"] = actions.habits_view()
 	# (wire-a)
 	actions.wire_tick(last_tick, state, now_ms)
+	_lap("wire")
 	# (hx1) The linked Hexys' received histories: count and latest figure each.
 	last_tick["peer_histories"] = actions.peer_histories_view()
 	last_tick["together"] = together.tick(now_ms)
+	_lap("together")
 	# (one tap per feature) after a native shot, the original cam_haul swaps the takes (net_shell).
 	if mesh != null and mesh.get("net_shell") != null and together.has_method("shot_moment"):
 		mesh.net_shell.haul_moment(together.shot_moment())
@@ -398,6 +428,9 @@ func tick(now_ms: int) -> Dictionary:
 	# (wire-b end)
 	# (ch1) The chat: the model's state, answering, Hexy's lines (actions.gd).
 	last_tick["chat"] = actions.voice_tick(now_ms)
+	_lap("rest")
+	if Time.get_ticks_usec() - _prof_t0 > PROF_US:
+		print("hexy ring cost: %d ms |%s" % [(Time.get_ticks_usec() - _prof_t0) / 1000, _prof_s])
 	return last_tick
 
 
