@@ -36,6 +36,8 @@ const WIRE_BONES: Array[String] = [
 	"tail1", "tail2", "eye.L", "eye.R",
 	"whisker.L1", "whisker.L2", "whisker.L3", "whisker.R1", "whisker.R2", "whisker.R3",
 ]
+const WHISKER_L_NAMES: Array[String] = ["whisker.L1", "whisker.L2", "whisker.L3"]
+const WHISKER_R_NAMES: Array[String] = ["whisker.R1", "whisker.R2", "whisker.R3"]
 
 ## State-specific 3D Yin-Yang Torus morphologies:
 const STATE_TORUS: Dictionary = {
@@ -1008,15 +1010,54 @@ func _apply_torus_pose(sync_attachments: bool = false) -> void:
 
 	var flow_s: float = (wire.torus_phase if wire != null else _local_phase) + _torus_phi
 	var w_tail: float = wire.tail if wire != null else 0.0
-	for k in range(SPINE_CHAIN.size()):
-		var sk: float = PI - float(k) * _torus_ds
-		if k >= 7:
-			sk += w_tail * 0.15
-		var base_p: Vector3 = torus_world_point(sk)
-		if wire != null:
-			var whip: Vector2 = wire.imu_whip(k)
-			base_p += EX * (whip.x * 0.22) + EY * (whip.y * 0.22)
-		_node_pos[k] = base_p
+	var surge: float = (wire.surge if wire != null else 0.32 * sin(flow_s * 2.2))
+	var is_rest_pose: bool = sync_attachments or flow_s == 0.0
+	var u_dorsal: Vector3 = (EY * 0.78 + EZ * 0.62).normalized()
+
+	if is_rest_pose:
+		for k in range(SPINE_CHAIN.size()):
+			var sk: float = PI - float(k) * _torus_ds
+			if k >= 7:
+				sk += w_tail * 0.15
+			var base_p: Vector3 = torus_world_point(sk)
+			if wire != null:
+				var whip: Vector2 = wire.imu_whip(k)
+				base_p += EX * (whip.x * 0.22) + EY * (whip.y * 0.22)
+			_node_pos[k] = base_p
+	else:
+		# 1. Follow-the-leader spine: each segment trails the head's exact path at a fixed arc-length delay
+		for k in range(SPINE_CHAIN.size()):
+			var delay: float = float(k) * _torus_ds
+			var sk: float = wrapf(PI - delay + flow_s * 0.75, -PI, PI)
+			if k >= 7:
+				sk += w_tail * 0.15
+			_node_pos[k] = torus_world_point(sk)
+
+		# 2. Travelling sine undulation head to tail + tail lag and whip
+		for k in range(SPINE_CHAIN.size()):
+			var p_prev: Vector3 = _node_pos[maxi(0, k - 1)]
+			var p_next: Vector3 = _node_pos[mini(SPINE_CHAIN.size() - 1, k + 1)]
+			var tang: Vector3 = (p_prev - p_next).normalized()
+			if tang.length_squared() < 0.001:
+				tang = EX
+			var norm_lat: Vector3 = u_dorsal.cross(tang).normalized()
+			if norm_lat.length_squared() < 0.001:
+				norm_lat = EX
+			var binorm: Vector3 = tang.cross(norm_lat).normalized()
+
+			# Serpentine travelling wave: wave moves backwards from head to tail (- float(k) * 0.75)
+			var wave_phase: float = flow_s * 3.4 - float(k) * 0.75
+			var a_lat: float = 0.012 if k == 0 else (0.024 + 0.024 * float(k) if k < 7 else 0.18 + 0.05 * float(k - 6))
+			var d_lat: float = a_lat * sin(wave_phase)
+			var d_vert: float = a_lat * 0.38 * cos(wave_phase)
+
+			# Tail lag and dynamic whip on tail1 (k=7) and tail2 (k=8)
+			var tail_extra: float = 0.0
+			if k >= 7:
+				tail_extra = sin(flow_s * 2.8 - float(k) * 0.9 + 0.4) * (0.08 if k == 7 else 0.16) * (1.0 + 0.4 * surge)
+
+			var whip: Vector2 = wire.imu_whip(k) if wire != null else Vector2.ZERO
+			_node_pos[k] += norm_lat * (d_lat + tail_extra) + binorm * d_vert + EX * (whip.x * 0.22) + EY * (whip.y * 0.22)
 
 	# Compute Pearl position inside the concave Yang Focal Eye above the right scoop (seg3..head)
 	var p_pearl: Vector3 = TORUS_CENTER
@@ -1070,7 +1111,6 @@ func _apply_torus_pose(sync_attachments: bool = false) -> void:
 	if _pearl_ve != null:
 		_pearl_ve.rotation = Vector3(flow_s * 0.7, -flow_s * 1.1, flow_s * 0.5)
 
-	var u_dorsal: Vector3 = (EY * 0.78 + EZ * 0.62).normalized()
 	var w_head: float = wire.head if wire != null else 0.0
 	var g_x: float = (wire.gaze_now().x if wire != null else gaze_x)
 	var vor: Vector2 = wire.vor_offset() if wire != null else Vector2.ZERO
@@ -1087,14 +1127,16 @@ func _apply_torus_pose(sync_attachments: bool = false) -> void:
 			tang = EX
 		var b_target: Basis
 		if b_name == "head_2":
-			var f_head: Vector3 = (EZ * 0.80 + tang * 0.36 + EX * (0.20 * g_x + vor.x * 0.4) + EY * (0.18 * w_head + vor.y * 0.4)).normalized()
-			var bank: float = tang.dot(EX) * 0.16 + (0.18 if st_key == "listen" else 0.0) + vor.x * 0.25
-			var u_ref: Vector3 = (EY + EX * bank).normalized()
+			var f_head: Vector3 = (tang * 0.72 + EZ * 0.35 + EX * (0.22 * g_x + vor.x * 0.35) + EY * (0.18 * w_head + vor.y * 0.35)).normalized()
+			var bank_head: float = tang.dot(EX) * 0.20 + (0.18 if st_key == "listen" else 0.0) + vor.x * 0.25
+			var u_ref: Vector3 = (EY + EX * bank_head).normalized()
 			var x_h: Vector3 = u_ref.cross(f_head).normalized()
 			var y_h: Vector3 = f_head.cross(x_h).normalized()
 			b_target = Basis(x_h, y_h, f_head)
 		else:
-			var x_s: Vector3 = u_dorsal.cross(tang).normalized()
+			var bank_k: float = clampf(-tang.x * 0.38 + (wire.imu_roll * 0.45 if wire != null else 0.0), -0.65, 0.65)
+			var u_banked: Vector3 = (u_dorsal + EX * bank_k).normalized()
+			var x_s: Vector3 = u_banked.cross(tang).normalized()
 			if x_s.length_squared() < 0.001:
 				x_s = EX
 			var y_s: Vector3 = tang.cross(x_s).normalized()
@@ -1211,8 +1253,8 @@ func _process(delta: float) -> void:
 	for j in range(3):
 		var w_wave: float = w.whisker + 0.18 * sin(flow_w - float(j) * 0.85) - w.imu_roll * 0.25 * float(j + 1)
 		var w_pitch: float = 0.10 * cos(flow_w - float(j) * 0.85) - w.imu_pitch * 0.20 * float(j + 1)
-		_bone_add("whisker.L%d" % (j + 1), Vector3(w_pitch, w_wave, 0.0))
-		_bone_add("whisker.R%d" % (j + 1), Vector3(w_pitch, -w_wave, 0.0))
+		_bone_add(WHISKER_L_NAMES[j], Vector3(w_pitch, w_wave, 0.0))
+		_bone_add(WHISKER_R_NAMES[j], Vector3(w_pitch, -w_wave, 0.0))
 	brain_glow = clampf(w.glow_now(), 0.0, 1.0)
 	var e: float = snappedf(0.5 + w.glow_now() + 0.4 * friend_glow, 0.02)
 	if e != _glow_last or moving_line >= 0:

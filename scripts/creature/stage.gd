@@ -484,9 +484,13 @@ func _mascot_frame(delta: float) -> void:
 			_drag_px = Vector2.ZERO
 	mascot.step(delta)
 	var sw: float = sin(_mascot_t * 0.9) * mascot.sway
-	rd_mascot.rotation = Vector3(-mascot.pitch, mascot.yaw + sw, mascot.tilt)
-	rd_mascot.position.y = mascot.bounce * 0.05
 	if lung != null:
+		# Lóng aerial glide, surging float and turn banking
+		var drag_pitch: float = -mascot.pitch
+		var drag_yaw: float = mascot.yaw + sw
+		var drag_tilt: float = mascot.tilt + wire.imu_roll * 0.22
+		rd_mascot.rotation = Vector3(drag_pitch, drag_yaw, drag_tilt)
+		rd_mascot.position.y = wire.float_y * 0.05 + mascot.bounce * 0.015
 		var lid: float = MascotScript.lid(_mascot_t)
 		var wide: float = clampf((mascot.eye_scale - 1.0) / 0.35, 0.0, 1.0)
 		wire.step(delta)
@@ -497,6 +501,8 @@ func _mascot_frame(delta: float) -> void:
 		if wl != "":
 			print("hexy proof: " + wl)
 	else:
+		rd_mascot.rotation = Vector3(-mascot.pitch, mascot.yaw + sw, mascot.tilt)
+		rd_mascot.position.y = mascot.bounce * 0.05
 		_eyes_frame()
 	var g: float = snappedf(mascot.glow, 0.02)
 	if g != _glow_set:
