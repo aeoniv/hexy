@@ -119,7 +119,7 @@ func _initialize() -> void:
 			frame(g, Vector3(0, 13.0 if q.check == "motion" else 9.81, 0), 20)
 			if g.quest.is_empty():
 				break
-		check(g.quest.is_empty() and texts(m).has("Done, and I felt it."), "the quest is done when the sense felt it (%s)" % q.check)
+		check(g.quest.is_empty() and texts(m).any(func(t): return String(t).begins_with("Done, and I felt it.")), "the quest is done when the sense felt it (%s)" % q.check)
 	else:
 		g.chip(qid, "Skip")
 		check(g.quest.is_empty(), "skip closes the quest")

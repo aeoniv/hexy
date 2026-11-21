@@ -118,3 +118,40 @@ static func checked(q: Dictionary, s: Dictionary) -> bool:
 		"near":
 			return bool(s.get("peer_near", false))
 	return false
+
+
+## (steps 4 and 9) A body level to tend, line 0 (feet) .. 5 (head): the meridian hour's or the
+## goal's next line. The line names the lens (feet and hips: the body; knees and chest: a place to
+## walk to; arms: a person, when one is near, else the body; head: a rest) and, for the body, a
+## move for that level.
+const LENS_OF_LINE: Array[String] = [BODY, PLACE, BODY, PLACE, PERSON, REST]
+const AREA_MOVES: Array[String] = [
+	"Rise onto your toes and down, slowly, 10 times.",
+	"Bend and straighten your knees softly, 10 times.",
+	"Circle your hips slowly, 5 times each way.",
+	"Open your chest: arms back, breathe in, 5 times.",
+	"Circle your arms and shoulders, 10 times.",
+	"Roll your neck gently, 3 times each way.",
+]
+
+
+static func pick_line(bits: int, line: int, peer: Dictionary = {}) -> Dictionary:
+	if line < 0 or line > 5:
+		return pick(bits, [], peer)
+	var lens: String = LENS_OF_LINE[line]
+	if lens == PERSON and peer.is_empty():
+		lens = BODY
+	var lv: Array = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+	match lens:
+		BODY: lv[0] = 0.0
+		REST: lv[5] = 0.0
+		PLACE:
+			lv[1] = 0.0
+			lv[3] = 0.0
+		PERSON: lv[4] = 0.0
+	var q: Dictionary = pick(bits, lv, peer)
+	q["line"] = line
+	q["to"] = (bits ^ (1 << line)) & 63
+	if lens == BODY:
+		q["text"] = AREA_MOVES[line]
+	return q
