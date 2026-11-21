@@ -1054,6 +1054,12 @@ func tap(p: Vector2) -> void:
 			_emit("face", {"do": "sense_close", "outside": true})
 		return
 	var st: int = int(model.get("state"))
+	var tf: int = tile_at(p)
+	if tf >= 0:
+		if tf != face_of(st):
+			cube3d.call("rest_on", tf)
+			_emit("cube", tf)
+		return
 	var s: int = seat_at(p)
 	if s >= 0:
 		_emit("seat", s)
@@ -1322,17 +1328,34 @@ func _draw_rings() -> void:
 ## (cl1) The cube's six faces as six marks on the disc's rim, in the ring's order along the
 ## lower arc (Live first), the current face BRIGHT, the others DIM; none in 08.
 const MARK_STEP_DEG: float = 6.0
+## (b176, owner "move the tiles to the top") THE PAGE ROW: the six page marks in one row at
+## the top of the screen (no longer on the disc's bottom rim), the face in front BRIGHT; a tap
+## on one turns the cube to that page. "c" stays relative to the disc's centre.
+const TILE_GAP: float = 26.0
+func tiles_y() -> float:
+	return maxf(SYSTEM_EDGE_DP, Style.DISC_MARGIN * 0.5) * u + Style.STRUT * u * 2.0
+
+
 func rim_marks() -> Array:
 	var out: Array = []
 	if model == null or bool(model.get("config_mode")) or inner <= 0.0:
 		return out
 	var cur: int = face_of(int(model.get("state")))
-	var r: float = Style.STRUT * u
-	for i in range(FACE_RING.size()):
-		var deg: float = 90.0 + (float(FACE_RING.size() - 1) / 2.0 - float(i)) * MARK_STEP_DEG
-		out.append({"c": Vector2.from_angle(deg_to_rad(deg)) * (inner - r - Style.LINE_W * u), "r": r,
+	var r: float = Style.STRUT * u * 1.3
+	var n: int = FACE_RING.size()
+	for i in range(n):
+		var x: float = size.x / 2.0 + (float(i) - float(n - 1) / 2.0) * TILE_GAP * u
+		out.append({"c": Vector2(x, tiles_y()) - centre, "r": r,
 			"face": FACE_RING[i], "color": Style.BRIGHT if FACE_RING[i] == cur else Style.DIM})
 	return out
+
+
+## The page tile under p (its face), or -1.
+func tile_at(p: Vector2) -> int:
+	for m: Dictionary in rim_marks():
+		if (centre + Vector2(m["c"])).distance_to(p) <= TILE_GAP * u / 2.0:
+			return int(m["face"])
+	return -1
 
 
 ## (gd2) THE SCREEN'S NAME, small and quiet above the disc on every face (01 shows
