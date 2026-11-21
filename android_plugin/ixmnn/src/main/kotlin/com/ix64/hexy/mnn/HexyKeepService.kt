@@ -234,7 +234,39 @@ class HexyKeepService : Service(), SensorEventListener {
         }
     }
 
+    // (b181, A22 crash: ForegroundServiceDidNotStartInTimeException) every start by
+    // startForegroundService() is promoted at once, before any check; a start that is then
+    // refused leaves the foreground again (stopForeground) and stops.
+    private fun promoteNow(): Boolean = try {
+        val notice = NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle(getString(R.string.keep_title))
+            .setContentText(getString(R.string.keep_text))
+            .setOngoing(true).build()
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTICE, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        } else startForeground(NOTICE, notice)
+        true
+    } catch (e: Exception) {
+        Log.e(TAG, "early foreground promote failed", e)
+        false
+    }
+
+    private fun leaveForeground() {
+        try {
+            if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE)
+            else @Suppress("DEPRECATION") stopForeground(true)
+        } catch (_: Exception) {}
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val promoted = promoteNow()
+        val r = startChecked(intent, flags, startId)
+        if (r == START_NOT_STICKY && beatRun.get()?.number != serviceRun && promoted) leaveForeground()
+        return r
+    }
+
+    private fun startChecked(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent == null || intent.action != ACTION_START || requestedRun.get() == 0 ||
             intent.getIntExtra(EXTRA_RUN, 0) != requestedRun.get()) {
             if (requestedRun.get() == 0) stopSelfResult(startId)

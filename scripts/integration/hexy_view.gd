@@ -843,7 +843,8 @@ func step() -> void:
 	var now: int = ring.clock_ms()
 	if not driver.admit_loop(now):
 		return
-	_step_ring(now)
+	if not _step_ring(now):
+		return
 	_step_model(now)
 	_step_creature(now)
 	_step_screen(now)
@@ -883,7 +884,9 @@ func _spread_frame() -> void:
 	var t0: int = Time.get_ticks_usec()
 	var nm: String = ["ring", "model", "creature", "screen"][_spread]
 	match _spread:
-		0: _step_ring(_spread_now)
+		0:
+			if not _step_ring(_spread_now):
+				return
 		1: _step_model(_spread_now)
 		2: _step_creature(_spread_now)
 		3: _step_screen(_spread_now)
@@ -897,12 +900,14 @@ func _spread_frame() -> void:
 			print("hexy hitch: tick stage %s %d ms" % [spread_worst[1], int(spread_worst[0]) / 1000])
 
 
-func _step_ring(now: int) -> void:
+func _step_ring(now: int) -> bool:
 	# (b180) the brain thread waits while the tick reads the brain
 	var ch: Variant = ring.brain.character if ring.get("brain") != null else null
 	var lk: Mutex = ch.get("brain_lock") if ch != null else null
-	if lk != null:
-		lk.lock()
+	if lk != null and not lk.try_lock():
+		# (b181) the brain thread is mid-step: never wait on the main thread; next frame
+		ch.set("main_wants", true)
+		return false
 	last = ring.tick(now)
 	if lk != null:
 		lk.unlock()
@@ -910,6 +915,7 @@ func _step_ring(now: int) -> void:
 		last = last.duplicate()
 		last["sensed"] = _off_sensed + (last.get("sensed", []) as Array)
 		_off_sensed = []
+	return true
 
 
 func _step_model(now: int) -> void:
