@@ -26,6 +26,16 @@ const KingWen := preload("res://scripts/logic/q6/king_wen.gd")
 const MeridianScript := preload("res://scripts/logic/q6/meridian.gd")
 const ProgressScript := preload("res://scripts/logic/q6/progress.gd")
 const RelationScript := preload("res://scripts/logic/q6/relation.gd")
+const GameIntent := preload("res://scripts/logic/q6/game_intent.gd")
+const SignPoses := preload("res://scripts/logic/body/sign_poses.gd")
+const HdChart := preload("res://scripts/logic/q6/hd_chart.gd")
+## (b184 a) a held pose counts after this many still seconds; the next needs a move first
+const SIGN_HOLD_S: float = 2.0
+const SIGN_STILL: float = 0.05
+const SIGN_MOVED: float = 0.25
+const OnlineScript := preload("res://scripts/integration/online_llm.gd")
+## (b184 b) Qwen's answers count only inside this window (the A22's 6-10 s).
+const WORD_WAIT_MS: int = 10000
 ## (step 8) the bond's two wire kinds, over Mesh.send_wallet (a direct P2P link only)
 const BOND_M: String = "game_bond"
 const BOND_DONE_M: String = "game_bond_done"
@@ -72,6 +82,21 @@ var bond_heard: Dictionary = {}
 var _bond_sent: Dictionary = {}
 var _mesh_bound: Object = null
 var mesh_of: Callable = Callable()
+## (b184 b, d) the offline Qwen (Mnn) and the optional online model
+var mnn_of: Callable = Callable()
+var online: Node = null
+var _word_serial: int = 0
+## (b184 a) the user's own sign poses, and the sign being taught (-1 none)
+var signs = SignPoses.new()
+## (b184 c) the stamped birth's figure (tick_time.birth_figure), a test's stand-in; the chart cached
+var figure_of: Callable = Callable()
+var _hd: Dictionary = {}
+var _hd_unix: int = -1
+var teach_sign: int = -1
+var _teach_prev: PackedFloat32Array = PackedFloat32Array()
+var _teach_still_s: float = 0.0
+var _teach_need_move: bool = false
+var _teach_last_held: PackedFloat32Array = PackedFloat32Array()
 
 var session = null
 var quest: Dictionary = {}
@@ -104,9 +129,35 @@ func set_journal_dir(dir: String) -> void:
 	moves = MovesScript.new(dir.path_join("moves.jsonl"))
 	forms = FormsScript.FormStore.new(dir.path_join("forms.json"))
 	goal_path = dir.path_join("goal.json")
+	_set_online(OnlineScript.new(dir.path_join("gemini.bin")))
+	signs = SignPoses.new(dir.path_join("sign_poses.json"))
 	_xp_cache = -1
 	goal = -1
 	_load_goal()
+
+
+func _set_online(o: Node) -> void:
+	if online != null and is_instance_valid(online):
+		online.queue_free() if online.is_inside_tree() else online.free()
+	online = o
+	if is_inside_tree():
+		add_child(online)
+
+
+func _ready() -> void:
+	if online == null:
+		_set_online(OnlineScript.new())
+	elif not online.is_inside_tree():
+		add_child(online)
+
+
+func _exit_tree() -> void:
+	pass
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and online != null and is_instance_valid(online) and not online.is_inside_tree():
+		online.free()
 
 
 func _model() -> Object:
@@ -179,6 +230,15 @@ func chip(id: String, label: String) -> Dictionary:
 func typed(text: String) -> bool:
 	var t: String = text.strip_edges()
 	var low: String = t.to_lower()
+	if low == "gemini" or low.begins_with("gemini "):
+		_gemini_typed(t)
+		return true
+	if low in ["profile", "my profile", "human design", "my design"]:
+		profile_now()
+		return true
+	if low == "signs" or low.begins_with("sign "):
+		_sign_typed(t, low)
+		return true
 	if low in ["path", "journal", "my path"]:
 		journal_now()
 		return true
@@ -207,7 +267,128 @@ func typed(text: String) -> bool:
 	if low in ["cast", "toss", "cast the coins"] or (t.ends_with("?") and t.length() >= 4):
 		start_cast("question", "" if low in ["cast", "toss", "cast the coins"] else t)
 		return true
+	# (b184 b) the keywords, on a short line; then the offline Qwen as the fallback
+	if low.split(" ", false).size() <= 5:
+		var it: String = GameIntent.parse(t)
+		if it != "" and run_intent(it):
+			print("hexy proof: game_intent %s by=keyword" % it)
+			return true
+	if GameIntent.fallback_ok(t) and _mnn_free():
+		_classify(t)
+		return true
 	return false
+
+
+## Run one intent; false when it does not apply now (done/skip with no quest).
+func run_intent(it: String) -> bool:
+	match it:
+		"cast": start_cast("question")
+		"quest": quest_now()
+		"explore": start_cast("explore")
+		"goal": _goal_typed("")
+		"path": journal_now()
+		"meridian": meridian_now()
+		"today": say(ProgressScript.today_line(moves.rows(), Clock.wall_now_ms()))
+		"done", "skip":
+			if quest.is_empty():
+				return false
+			chip(quest_drop, DONE if it == "done" else SKIP)
+		_: return false
+	return true
+
+
+# --- (b184 b) Qwen: the fallback parser and the friendly wording ----------------------------------
+
+func _mnn() -> Object:
+	if mnn_of.is_valid():
+		return mnn_of.call()
+	var r: Object = _ring()
+	return r.get("mnn") if r != null else null
+
+
+func _mnn_free() -> bool:
+	var mn: Object = _mnn()
+	return mn != null and mn.has_method("generate") and bool(mn.call("live")) and not bool(mn.call("busy"))
+
+
+func _classify(t: String) -> void:
+	var asked: int = int(now_of.call())
+	var sig: Signal = _mnn().call("generate", GameIntent.classify_prompt(t), 6)
+	sig.connect(func(reply: String) -> void:
+		var it: String = GameIntent.from_reply(reply) if int(now_of.call()) - asked <= WORD_WAIT_MS else ""
+		print("hexy proof: game_intent %s by=qwen" % (it if it != "" else "none"))
+		if it == "" or not run_intent(it):
+			_to_chat(t), CONNECT_ONE_SHOT)
+
+
+## Not the game's after all: the line goes to Hexy's chat as it would have.
+func _to_chat(t: String) -> void:
+	var m: Object = _model()
+	if m == null or not m.has_method("act"):
+		return
+	var now: int = int(now_of.call())
+	var r: Dictionary = m.call("act", "prompt", {"text": t})
+	if not bool(r.get("ok", false)):
+		m.call("say", String(r.get("reason", "")), now)
+	if r.get("said") is Dictionary and m.has_method("_chat_drops"):
+		m.call("_chat_drops", {"said": [r["said"]]}, now)
+
+
+## The grounded fact said at once; a friendlier line follows from Gemini (when on) or Qwen.
+func word(fact: String) -> void:
+	_word_serial += 1
+	var serial: int = _word_serial
+	var asked: int = int(now_of.call())
+	var prompt: String = GameIntent.word_prompt(fact)
+	var by_qwen: Callable = func() -> void:
+		if not _mnn_free():
+			return
+		var sig: Signal = _mnn().call("generate", prompt, 48)
+		sig.connect(func(reply: String) -> void: _worded(reply, fact, serial, asked, false), CONNECT_ONE_SHOT)
+	if online != null and online.call("live"):
+		online.call("ask", prompt, func(ok: bool, text: String) -> void:
+			if ok and _worded(text, fact, serial, asked, true):
+				return
+			by_qwen.call())
+		return
+	by_qwen.call()
+
+
+func _worded(reply: String, fact: String, serial: int, asked: int, is_online: bool) -> bool:
+	if serial != _word_serial or int(now_of.call()) - asked > WORD_WAIT_MS:
+		return false
+	var line: String = GameIntent.grounded(reply, fact)
+	if line == "":
+		return false
+	print("hexy proof: game_worded by=%s" % ("gemini" if is_online else "qwen"))
+	say(line, [], ["online model: Gemini"] if is_online else [])
+	return true
+
+
+# --- (b184 d) the online model's settings -------------------------------------------------------------
+
+func _gemini_typed(t: String) -> void:
+	var low: String = t.to_lower()
+	if online == null:
+		return
+	if low.begins_with("gemini key "):
+		var ok: bool = bool(online.call("set_key", t.substr(11)))
+		say("Key kept on this phone only. Gemini is on; Qwen stays the offline fallback." if ok else "That does not look like a Gemini API key.")
+		return
+	if low == "gemini on":
+		online.call("set_on", true)
+		say("Gemini is on." if online.call("live") else "Paste your key first: gemini key YOUR_KEY")
+		return
+	if low == "gemini off":
+		online.call("set_on", false)
+		say("Gemini is off. Only the offline Qwen words my lines.")
+		return
+	if low == "gemini forget":
+		online.call("forget")
+		say("Key removed from this phone.")
+		return
+	say("Gemini is %s." % ("on" if online.call("live") else "off"), [],
+		["gemini key YOUR_KEY: your own key, kept on this phone", "gemini on / gemini off / gemini forget"])
 
 
 # --- the cast --------------------------------------------------------------------------
@@ -276,6 +457,7 @@ func _finish() -> void:
 	var lines: Array[String] = CastScript.result_lines(r)
 	var explore_next: bool = session.source == "explore"
 	_result_drop = say(lines[0], [] if explore_next else [EXPLORE_CHIP], lines.slice(1))
+	word(" ".join(PackedStringArray(lines.slice(0, mini(3, lines.size())))))
 	moves.add({"kind": "cast", "at": Clock.wall_now_ms(), "source": String(session.source), "question": String(session.question),
 		"throws": session.throws.duplicate(), "number": int(r.number), "relating_number": int(r.relating_number),
 		"moving": (r.moving_lines as Array).duplicate()})
@@ -321,9 +503,14 @@ func give_quest(bits: int) -> void:
 	_sense = {"moving_s": 0.0, "still_s": 0.0, "steps": 0, "on": 0, "peer_near": false}
 	print("hexy proof: game_quest lens=%s check=%s line=%d by=%s" % [String(quest.lens), String(quest.check), int(f.line), String(f.by)])
 	var sub: Array = [String(f.why)] if String(f.why) != "" else []
+	var hd: Dictionary = hd_chart()
+	if not hd.is_empty():
+		quest["strategy"] = String(hd.strategy)
+		sub.append("As a %s: %s." % [HdChart.TYPE_WORDS[hd.type], String(hd.strategy)])
 	if goal >= 0:
 		sub.append(goal_text(bits))
 	quest_drop = say("Next step: " + String(quest.text), [DONE, SKIP], sub)
+	word(String(quest.text))
 
 
 ## (step 4) Local seconds of the day (a test hands its own).
@@ -451,6 +638,8 @@ func _process(_delta: float) -> void:
 	_bond_step(now)
 	if not explore.is_empty():
 		_explore_step()
+	if teach_sign >= 0:
+		_teach_step(dt)
 
 
 func _shake_step(mag: float, now: int) -> void:
@@ -610,10 +799,16 @@ func _give(q: Dictionary) -> void:
 	quest_drop = say("Next step: " + String(quest.text), [DONE, SKIP], ["The camera checks each pose: open Live so it sees you."] if String(quest.check) == "pose" else [])
 
 
-## The sign the camera reads now, -1 none.
+## The sign the camera reads now FOR THIS USER (their own versions first), -1 none.
 func sign_now() -> int:
 	if sign_of.is_valid():
 		return int(sign_of.call())
+	var n: PackedFloat32Array = skeleton_now()
+	return signs.read(n) if n.size() == 33 * 4 else -1
+
+
+## The held skeleton now, 33 x (x, y, z, vis), or empty.
+func skeleton_now() -> PackedFloat32Array:
 	var n: PackedFloat32Array = PackedFloat32Array()
 	if pose_of.is_valid():
 		n = pose_of.call()
@@ -623,10 +818,78 @@ func sign_now() -> int:
 			var gs: Object = m.get_meta("gesture_skill")
 			if gs != null and Clock.now_ms() - int(gs.get("_pose_ms")) <= 500:
 				n = gs.get("_pose")
-	if n.size() != 33 * 4:
-		return -1
-	var r: Dictionary = HavataSign.lines(n)
-	return int(r.mask) if int(r.seen) >= 3 else -1
+	return n
+
+
+# --- (b184 a) the 64 sign poses, editable ------------------------------------------------------
+
+func _sign_typed(t: String, low: String) -> void:
+	if low == "signs":
+		var mine: Array = []
+		for k in signs.own:
+			if (signs.own[k] as Dictionary).has("pose"):
+				mine.append("%s (%s)" % [String(signs.card(int(k)).name), String(signs.card(int(k)).area)])
+		say("64 sign poses. Yours: " + (", ".join(PackedStringArray(mine)) if not mine.is_empty() else "none yet."), [],
+			["sign N: see one", "sign N teach: hold your own version 3 times", "sign N name WORD / sign N area feet|knees|hips|chest|arms|head / sign N reset"])
+		return
+	var parts: PackedStringArray = t.substr(5).strip_edges().split(" ", false)
+	if parts.is_empty() or not parts[0].is_valid_int() or int(parts[0]) < 0 or int(parts[0]) > 63:
+		say("Write sign and a number 0 to 63, like sign 12.")
+		return
+	var sg: int = int(parts[0])
+	var verb: String = parts[1].to_lower() if parts.size() > 1 else ""
+	var rest: String = " ".join(parts.slice(2)) if parts.size() > 2 else ""
+	match verb:
+		"teach":
+			teach_sign = sg
+			_teach_prev = PackedFloat32Array()
+			_teach_still_s = 0.0
+			_teach_need_move = false
+			print("hexy proof: game_sign_teach sign=%d" % sg)
+			say("Show me your sign %d: hold it still, 3 times, moving between. Open Live so the camera sees you." % sg)
+			return
+		"name":
+			if rest == "":
+				say("Write sign %d name WORD." % sg)
+				return
+			signs.rename(sg, rest)
+		"area":
+			if not signs.set_area(sg, rest.to_lower()):
+				say("Areas: " + ", ".join(SignPoses.AREAS))
+				return
+		"reset":
+			signs.reset(sg)
+	var c: Dictionary = signs.card(sg)
+	say("%s: %s. Trains the %s. %s" % [String(c.name), FormsScript.describe(sg), String(c.area),
+		"Your own version." if bool(c.own) else "Havata's default."])
+
+
+func _teach_step(dt: float) -> void:
+	var n: PackedFloat32Array = skeleton_now()
+	var z: PackedFloat32Array = SignPoses.normalise(n)
+	if z.is_empty():
+		_teach_still_s = 0.0
+		return
+	var moved: float = SignPoses.distance(z, Array(_teach_prev)) if _teach_prev.size() == z.size() else INF
+	_teach_prev = z
+	if _teach_need_move:
+		if SignPoses.distance(z, Array(_teach_last_held)) > SIGN_MOVED:
+			_teach_need_move = false
+		return
+	_teach_still_s = _teach_still_s + dt if moved < SIGN_STILL else 0.0
+	if _teach_still_s < SIGN_HOLD_S:
+		return
+	_teach_still_s = 0.0
+	_teach_need_move = true
+	_teach_last_held = z
+	var held: int = int(signs.card(teach_sign).holds) + 1
+	var c: Dictionary = signs.hold(teach_sign, n)
+	print("hexy proof: game_sign_hold sign=%d n=%d own=%s" % [teach_sign, held, str(c.own)])
+	if bool(c.own) and int(c.holds) == 0:
+		say("Your sign %d is saved. Forms now use your version." % teach_sign)
+		teach_sign = -1
+	else:
+		say("Held %d of %d. Move, then hold it again." % [held, SignPoses.HOLDS])
 
 
 func _pose_step(dt: float) -> void:
@@ -824,3 +1087,32 @@ func _bond_local_done(tapped: bool) -> Dictionary:
 	if tapped:
 		say("Done here. Waiting for your friend's phone to feel it too.")
 	return {}
+
+
+# --- (b184 c) the full Human Design profile -----------------------------------------------------
+
+## The chart of the stamped birth ({} with none), computed once per birth.
+func hd_chart() -> Dictionary:
+	var fig: Variant = null
+	if figure_of.is_valid():
+		fig = figure_of.call()
+	else:
+		var r: Object = _ring()
+		var tt: Object = r.get("tick_time") if r != null else null
+		fig = tt.call("birth_figure") if tt != null and tt.has_method("birth_figure") else null
+	if not (fig is Dictionary) or not (fig as Dictionary).has("design") or is_nan(float(fig.design.get("jd", NAN))):
+		return {}
+	if int(fig.get("birth_unix", -1)) != _hd_unix:
+		_hd = HdChart.chart(fig)
+		_hd_unix = int(fig.get("birth_unix", -1))
+	return _hd
+
+
+func profile_now() -> void:
+	var c: Dictionary = hd_chart()
+	if c.is_empty():
+		say("Tell me your birth first: date, time and city in one line, like 1985-03-14 07:30 Lisbon.")
+		return
+	var ls: Array[String] = HdChart.lines(c)
+	print("hexy proof: game_profile type=%s authority=%s centres=%d" % [String(c.type), String(c.authority), (c.centres as Array).size()])
+	say(ls[0], [], ls.slice(1) + ["Computed on this phone; the birth never leaves it."])
