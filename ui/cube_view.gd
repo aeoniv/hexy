@@ -264,7 +264,15 @@ func sky_r() -> float:
 
 
 func moon_circle() -> Dictionary:
-	return {"c": centre - Vector2(0.0, inner + sky_gap() / 2.0), "r": sky_r()}
+	var c: Vector2 = centre - Vector2(0.0, inner + sky_gap() / 2.0)
+	var r: float = sky_r()
+	# (b178) the page row keeps the band under the status bar: the Moon fits below it
+	var lim: float = tiles_bottom()
+	if r > 0.0 and c.y - r < lim + Style.DISC_MARGIN * u * 0.5:
+		var disc_top: float = centre.y - inner
+		r = clampf((disc_top - lim) / 2.0 - Style.DISC_MARGIN * u * 0.5, 0.0, r)
+		c.y = (lim + disc_top) / 2.0
+	return {"c": c, "r": r}
 
 
 func sun_circle() -> Dictionary:
@@ -901,6 +909,7 @@ func _process(_dt: float) -> void:
 	var now: int = Clock.now_ms()
 	if hexy_moving():
 		path_step(_dt)
+		_send_travel()
 		creature_layer.queue_redraw()
 	cube_step(now)
 	cube3d.render_target_update_mode = SubViewport.UPDATE_ALWAYS if cube_moving() else SubViewport.UPDATE_DISABLED
@@ -999,6 +1008,9 @@ func handle_key_at(p: Vector2) -> Variant:
 	if card_open():
 		var ca: Dictionary = sense_card.call("hit_at", p) if sense_card.call("on_panel", p) else {}
 		return ["card", ca] if sense_card.call("on_panel", p) else ["card_out"]
+	var tf: int = tile_at(p)
+	if tf >= 0:
+		return ["tile", tf]
 	var s: int = seat_at(p)
 	if s >= 0:
 		return ["seat", s]
@@ -1208,16 +1220,44 @@ func growth_scale() -> float:
 func hexy_r() -> float:
 	if size.x <= 0.0:
 		return 0.0
-	# (b175, Fold screenshot: the lóng a small curl) the lóng's orbit box is wide: its disc larger
-	return clampf(sky_gap() * 0.8, size.x * 0.3, size.x * 0.42)
+	# (b178, owner: Hexy clearly visible) the lóng's framing cube is its own body now (not the old
+	# torus orbit): a disc of 0.54 of the width draws the body about 0.35 of the width long.
+	return size.x * HEXY_R_W
+
+
+const HEXY_R_W: float = 0.27
+
+
+## (b178) The path's heading and turn at Hexy's point, to the stage: the head leads along the
+## eight and the turn clips blend in with the curvature (+ right, - left on screen).
+func _send_travel() -> void:
+	if creature_stage == null or not creature_stage.has_method("set_travel"):
+		return
+	var tr: Dictionary = travel_at(hexy_t())
+	creature_stage.call("set_travel", tr["dir"], tr["turn"])
+
+
+func travel_at(t: float) -> Dictionary:
+	var e: float = 0.02
+	var a: Vector2 = path_point(t - e)
+	var b: Vector2 = path_point(t)
+	var c: Vector2 = path_point(t + e)
+	var d1: Vector2 = b - a
+	var d2: Vector2 = c - b
+	if d1.length_squared() < 1e-9 or d2.length_squared() < 1e-9:
+		return {"dir": Vector2.RIGHT, "turn": 0.0}
+	var ang: float = d1.angle_to(d2) / e
+	return {"dir": (c - a).normalized(), "turn": clampf(ang / 2.0, -1.0, 1.0)}
 
 
 ## (b174, owner: "Hexy isn't hovering between the Moon and the Sun yet") HEXY DRIFTS ON THE S:
 ## its parameter t walks the whole figure-eight (t 0..pi the Moon's loop, pi..2 pi the Sun's),
 ## never stopping, slowest at its rest point eight_t(yang count, state): there it lingers.
 ## Speed (rad/s) = DRIFT_W * (DRIFT_MIN + (1 - DRIFT_MIN) * (1 - cos(t - rest)) / 2).
-const DRIFT_W: float = 0.45
-const DRIFT_MIN: float = 0.12
+## (b178, A22 build 177: "barely moves") a lap of the eight in about 23 s: 2 pi / (W sqrt(MIN))
+## = 22.9 s; at its rest point it still moves 0.15 rad/s, opposite it 0.5 rad/s.
+const DRIFT_W: float = 0.5
+const DRIFT_MIN: float = 0.3
 var _path_t: float = NAN
 
 
@@ -1333,9 +1373,19 @@ const MARK_STEP_DEG: float = 6.0
 ## (b176, owner "move the tiles to the top") THE PAGE ROW: the six page marks in one row at
 ## the top of the screen (no longer on the disc's bottom rim), the face in front BRIGHT; a tap
 ## on one turns the cube to that page. "c" stays relative to the disc's centre.
-const TILE_GAP: float = 26.0
+## (b178) the row sits in the band between the status bar and the Moon's circle (b177 drew
+## it over the Moon's rim as six dots); each tile is a small square (a cube face), the page in
+## front filled BRIGHT, the others outlined; each tap target TILE_GAP wide, TILE_HIT tall (>= 44 dp).
+const TILE_GAP: float = 46.0
+const TILE_HIT: float = 44.0
+const TILE_HALF: float = 7.0
 func tiles_y() -> float:
-	return maxf(SYSTEM_EDGE_DP, Style.DISC_MARGIN * 0.5) * u + Style.STRUT * u * 2.0
+	return SYSTEM_EDGE_DP * u + TILE_HIT * u / 2.0
+
+
+## The page row's lower edge (its tap targets'), px.
+func tiles_bottom() -> float:
+	return SYSTEM_EDGE_DP * u + TILE_HIT * u
 
 
 func rim_marks() -> Array:
@@ -1343,19 +1393,22 @@ func rim_marks() -> Array:
 	if model == null or bool(model.get("config_mode")) or inner <= 0.0:
 		return out
 	var cur: int = face_of(int(model.get("state")))
-	var r: float = Style.STRUT * u * 1.3
+	var r: float = TILE_HALF * u
 	var n: int = FACE_RING.size()
+	var gap: float = minf(TILE_GAP * u, (size.x - 2.0 * SYSTEM_EDGE_DP * u) / float(n))
 	for i in range(n):
-		var x: float = size.x / 2.0 + (float(i) - float(n - 1) / 2.0) * TILE_GAP * u
-		out.append({"c": Vector2(x, tiles_y()) - centre, "r": r,
-			"face": FACE_RING[i], "color": Style.BRIGHT if FACE_RING[i] == cur else Style.DIM})
+		var x: float = size.x / 2.0 + (float(i) - float(n - 1) / 2.0) * gap
+		var on: bool = FACE_RING[i] == cur
+		out.append({"c": Vector2(x, tiles_y()) - centre, "r": r, "on": on, "gap": gap,
+			"face": FACE_RING[i], "color": Style.BRIGHT if on else Style.LINE})
 	return out
 
 
-## The page tile under p (its face), or -1.
+## The page tile under p (its face), or -1: a TILE_GAP x TILE_HIT target round each tile.
 func tile_at(p: Vector2) -> int:
 	for m: Dictionary in rim_marks():
-		if (centre + Vector2(m["c"])).distance_to(p) <= TILE_GAP * u / 2.0:
+		var d: Vector2 = (p - (centre + Vector2(m["c"]))).abs()
+		if d.x <= float(m["gap"]) / 2.0 and d.y <= TILE_HIT * u / 2.0:
 			return int(m["face"])
 	return -1
 
@@ -1606,7 +1659,11 @@ func _draw_face_ring() -> void:
 	if not tp.is_empty():
 		Kit.text_centre(face_ring_layer, Vector2(tp["at"]), String(tp["text"]), int(tp["size"]), Kit.MUTED, Kit.sans())
 	for m: Dictionary in rim_marks():
-		face_ring_layer.draw_circle(centre + Vector2(m["c"]), float(m["r"]), m["color"])
+		var tr: Rect2 = Rect2(centre + Vector2(m["c"]) - Vector2.ONE * float(m["r"]), Vector2.ONE * float(m["r"]) * 2.0)
+		if bool(m["on"]):
+			face_ring_layer.draw_rect(tr, m["color"], true)
+		else:
+			face_ring_layer.draw_rect(tr, Style.a(Style.LINE, 0.55), false, Style.LINE_W * u)
 	for fig: Dictionary in birth_plan():
 		for bar: Dictionary in fig["bars"]:
 			face_ring_layer.draw_line(bar["a"], bar["b"], bar["color"], float(bar["w"]), true)
