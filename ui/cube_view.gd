@@ -443,8 +443,6 @@ func _build(st: int) -> Control:
 		add_child(vp)
 		var f: Control = (load(String(FACE_SCRIPTS[st])) as Script).new() as Control
 		f.name = "Face%02d" % st
-		if "cube_turn" in f:
-			f.set("cube_turn", st % 2)  # (b176) the small cubes turn with the main cube, face by face
 		vp.add_child(f)
 		h = {"vp": vp, "face": f, "stamp": -1}
 		_hosts[st] = h

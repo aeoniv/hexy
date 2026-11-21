@@ -197,56 +197,6 @@ func poly(pts: PackedVector2Array, fill: Color, stroke: Color = Style.NONE, widt
 	for p in pts:
 		r = r.expand(p)
 	items.append({"type": "poly", "rect": r.grow(width / 2.0), "pts": pts, "fill": fill, "stroke": stroke, "width": width, "dash": dash, "gap": gap})
-	_cube_cell(pts, fill, stroke, width)
-
-
-## (b176, owner: "replace the hexagonal menu with a cubic one") EVERY MENU CELL IS A SMALL CUBE.
-## A cube seen along its diagonal is a regular hexagon: the cell's outline is kept (its touch
-## target and the native Share style unchanged) and its three inner edges and lit top face are
-## drawn, so each cell reads as a cube. The cells live on the cube's face (its texture), so they
-## turn with the main cube; `cube_turn` (0 / 1) flips the small cubes' corner per face, as the
-## main cube shows each face from its own side.
-var cube_turn: int = 0
-const CUBE_CELL_MAX: float = 0.2
-
-
-static func is_cell_hexagon(pts: PackedVector2Array, face_side: float) -> bool:
-	if pts.size() != 6:
-		return false
-	var c: Vector2 = Vector2.ZERO
-	for p in pts:
-		c += p
-	c /= 6.0
-	var r0: float = pts[0].distance_to(c)
-	if r0 <= 0.5 or (face_side > 0.0 and r0 > face_side * CUBE_CELL_MAX):
-		return false
-	for p in pts:
-		if absf(p.distance_to(c) - r0) > r0 * 0.03:
-			return false
-	return true
-
-
-## The cube's three inner edges from the centre to alternate corners, and its top face.
-static func cube_lines(pts: PackedVector2Array, turn: int) -> Dictionary:
-	var c: Vector2 = Vector2.ZERO
-	for p in pts:
-		c += p
-	c /= 6.0
-	var o: int = turn % 2
-	var edges: Array = []
-	for j in range(3):
-		edges.append([c, pts[(o + 2 * j) % 6]])
-	var top: PackedVector2Array = PackedVector2Array([c, pts[(o + 2) % 6], pts[(o + 3) % 6], pts[(o + 4) % 6]])
-	return {"c": c, "edges": edges, "top": top}
-
-
-func _cube_cell(pts: PackedVector2Array, fill: Color, stroke: Color, width: float) -> void:
-	var ink: Color = stroke if stroke.a > 0.0 else fill
-	if ink.a <= 0.0 or not is_cell_hexagon(pts, minf(size.x, size.y)):
-		return
-	var cl: Dictionary = cube_lines(pts, cube_turn)
-	items.append({"type": "cube_cell", "rect": Rect2(cl.c, Vector2.ZERO), "top": cl.top, "edges": cl.edges,
-		"fill": Color(ink, ink.a * 0.14), "color": Color(ink, ink.a * 0.55), "width": maxf(1.0, width * 0.6)})
 
 
 ## A textured polygon (a shot's frame), drawn in _draw like every other item.
@@ -350,10 +300,6 @@ func _draw() -> void:
 				draw_arc(it["c"], float(it["r"]), float(it["a0"]), float(it["a1"]), 32, col, float(it["width"]), true)
 			"rect":
 				Kit.round_rect(self, it["rect"], float(it["radius"]), it["fill"], it["stroke"], float(it["width"]), float(it["dash"]), float(it["gap"]))
-			"cube_cell":
-				draw_colored_polygon(it["top"], it["fill"])
-				for e: Array in it["edges"]:
-					draw_line(e[0], e[1], it["color"], float(it["width"]), true)
 			"poly":
 				var pp: PackedVector2Array = it["pts"]
 				var fill: Color = it["fill"]
