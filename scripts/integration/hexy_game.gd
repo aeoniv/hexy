@@ -23,6 +23,7 @@ const GoalBearing := preload("res://scripts/integration/goal_bearing.gd")
 const FormsScript := preload("res://scripts/logic/q6/forms.gd")
 const HavataSign := preload("res://scripts/logic/body/havata_sign.gd")
 const KingWen := preload("res://scripts/logic/q6/king_wen.gd")
+const MeridianScript := preload("res://scripts/logic/q6/meridian.gd")
 
 const META: String = "hexy_game"
 const DONE: String = "Done"
@@ -51,6 +52,8 @@ var pose_of: Callable = Callable()
 var learned_of: Callable = Callable()
 ## A test's stand-in for the camera's sign (-1 none).
 var sign_of: Callable = Callable()
+## (step 4) the local seconds of the day, a test's stand-in (else the system's local time)
+var clock_of: Callable = Callable()
 var _held_sign: int = -1
 var _held_s: float = 0.0
 ## The last cast: its figure and the next one (a form walks toward the next).
@@ -160,6 +163,9 @@ func typed(text: String) -> bool:
 	var low: String = t.to_lower()
 	if low == "explore":
 		start_cast("explore")
+		return true
+	if low in ["meridian", "meridians", "organ clock"]:
+		meridian_now()
 		return true
 	if low == "form" or low == "forms" or low.begins_with("form ") or low.begins_with("my form "):
 		_form_typed(t, low)
@@ -271,11 +277,38 @@ func give_quest(bits: int) -> void:
 	var rh: Variant = _tick().get("rhythm")
 	var levels: Array = (rh as Dictionary).get("levels", []) if rh is Dictionary else []
 	var fr: Dictionary = GoalBearing.friend(_tick())
-	quest = QuestScript.pick(bits, levels, {"id": String(fr.get("id", "")), "name": String(fr.get("name", "A Hexy near"))} if not fr.is_empty() else {})
+	var peer: Dictionary = {"id": String(fr.get("id", "")), "name": String(fr.get("name", "A Hexy near"))} if not fr.is_empty() else {}
+	var f: Dictionary = focus_of(bits)
+	quest = QuestScript.pick_line(bits, int(f.line), peer) if int(f.line) >= 0 else QuestScript.pick(bits, levels, peer)
 	_quest_ms = now_of.call()
 	_sense = {"moving_s": 0.0, "still_s": 0.0, "steps": 0, "on": 0, "peer_near": false}
-	print("hexy proof: game_quest lens=%s check=%s" % [String(quest.lens), String(quest.check)])
-	quest_drop = say("Next step: " + String(quest.text), [DONE, SKIP])
+	print("hexy proof: game_quest lens=%s check=%s line=%d by=%s" % [String(quest.lens), String(quest.check), int(f.line), String(f.by)])
+	quest_drop = say("Next step: " + String(quest.text), [DONE, SKIP], [String(f.why)] if String(f.why) != "" else [])
+
+
+## (step 4) Local seconds of the day (a test hands its own).
+func local_seconds() -> int:
+	if clock_of.is_valid():
+		return int(clock_of.call())
+	var t: Dictionary = Time.get_time_dict_from_system()
+	return int(t.hour) * 3600 + int(t.minute) * 60 + int(t.second)
+
+
+## What tunes the quest: {line (-1 none), by, why}. The meridian hour: the lowest line where
+## your hexagram differs from the hour's sovereign.
+func focus_of(bits: int) -> Dictionary:
+	var ln: int = MeridianScript.focus_line(bits, local_seconds())
+	if ln < 0:
+		return {"line": -1, "by": "rhythm", "why": ""}
+	var h: Dictionary = MeridianScript.now(local_seconds())
+	return {"line": ln, "by": "meridian", "why": "The %s meridian's hours: your %s differ from the hour. A moment for %s." % [String(h.meridian), MeridianScript.LEVEL[ln], String(h.practice)]}
+
+
+func meridian_now() -> void:
+	var mine: int = hex_now()
+	var ls: Array[String] = MeridianScript.lines(mine, local_seconds())
+	print("hexy proof: game_meridian k=%d mine=%d" % [MeridianScript.hour_of(local_seconds()), mine])
+	say(ls[0], [], ls.slice(1))
 
 
 func _quest_done(tapped: bool) -> Dictionary:
