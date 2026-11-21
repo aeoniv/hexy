@@ -328,8 +328,7 @@ static func nearest_anchor(list: Array) -> Dictionary:
 			continue
 		var d: float = float((a as Dictionary).get("distance", -1.0))
 		if d >= 0.0 and (best.is_empty() or d < float(best.distance)):
-			best = {"id": String(a.get("id", "")), "distance": d,
-				"bearing": rad_to_deg(atan2(float(a.get("x", 0.0)), -float(a.get("z", 0.0))))}
+			best = {"id": String(a.get("id", "")), "distance": d, "bearing": ArRoomScript.bearing_of(a)}
 	return best
 
 
@@ -345,13 +344,13 @@ static func _room_cell(m: Object, c: Dictionary) -> void:
 	var pins: Array = []
 	for a: Variant in list:
 		if a is Dictionary:
-			pins.append({"distance": float((a as Dictionary).get("distance", -1.0)),
-				"bearing": rad_to_deg(atan2(float((a as Dictionary).get("x", 0.0)), -float((a as Dictionary).get("z", 0.0))))})
+			pins.append({"distance": float((a as Dictionary).get("distance", -1.0)), "bearing": ArRoomScript.bearing_of(a)})
 	c.pins = pins
 	var near: Dictionary = nearest_anchor(list)
 	if not near.is_empty():
 		c.distance = near.distance
 		c.bearing = near.bearing
+	_room_guide(m, list)
 	var said: String = "state=%s anchors=%d" % ["running" if c.running else "ready" if ok else "unsupported", list.size()]
 	if said != String(m.get_meta("teach_room_said", "")):
 		m.set_meta("teach_room_said", said)
@@ -432,22 +431,60 @@ static func _run_room(m: Object, how: String, now_ms: int) -> void:
 		"install":
 			var got: String = String(r.call("request_install"))
 			m.say("ARCore installed." if got == "" else "ARCore: %s." % got, now_ms)
-		"try":
+		"try", "find":
+			# (b176) Room is the one running tool while it pins or finds: teach_find stopped the
+			# AR session the frame after a pin started it (Room was never the active tool)
+			switch_to(m, "room")
 			if not bool(r.call("running")) and not bool(r.call("start", "room")):
 				m.say("Room: %s." % String(r.call("reason")), now_ms)
 				return
-			var pin: String = String(r.call("place_anchor"))
-			m.say(("Pinned this spot (%d in this room)." % (r.call("anchors") as Array).size()) if pin != "" else "Room: %s. Point at a floor or table." % String(r.call("reason")), now_ms)
-		"find":
-			var near: Dictionary = nearest_anchor(r.call("anchors"))
-			if near.is_empty():
-				m.say("No pins yet: tap try to pin a spot.", now_ms)
+			if how == "try":
+				var pin: String = String(r.call("place_anchor"))
+				m.remove_meta("room_finding")
+				m.say(("Pinned this spot (%d in this room)." % maxi(1, (r.call("anchors") as Array).size())) if pin != "" else "Room: %s. Point at a floor or table." % String(r.call("reason")), now_ms)
 			else:
-				var b: float = float(near.bearing)
-				m.say("Nearest pin %.1f m, %s." % [float(near.distance), "ahead" if absf(b) < 15.0 else ("%d° right" % int(b)) if b > 0.0 else ("%d° left" % int(-b))], now_ms)
+				var near: Dictionary = nearest_anchor(r.call("anchors"))
+				if near.is_empty():
+					m.say("No pins yet: tap pin to pin a spot.", now_ms)
+				else:
+					# (b176) find GUIDES: each tick turns the nearest pin into a direction until it is reached
+					m.set_meta("room_finding", String(near.id))
+					m.set_meta("room_guide_said", "")
+					m.say(room_guide_line(near), now_ms)
 	var said: String = "state=%s anchors=%d" % ["running" if bool(r.call("running")) else "stopped", (r.call("anchors") as Array).size()]
 	m.set_meta("teach_room_said", said)
 	print("hexy proof: teach_room %s how=%s" % [said, how])
+
+
+## (b176) How to walk back to a pin: "here" within ROOM_HERE_M, else ahead / N deg left or right.
+const ROOM_HERE_M: float = 0.5
+static func room_guide_line(near: Dictionary) -> String:
+	var d: float = float(near.distance)
+	if d >= 0.0 and d < ROOM_HERE_M:
+		return "You are at the pin."
+	var b: float = float(near.bearing)
+	var way: String = "ahead" if absf(b) < 15.0 else ("turn around" if absf(b) > 150.0 else (("%d° right" % int(b)) if b > 0.0 else ("%d° left" % int(-b))))
+	return "Pin %.1f m, %s." % [d, way]
+
+
+## While finding, the pin's direction is said again when it changes (by 30 deg or a metre).
+static func _room_guide(m: Object, list: Array) -> void:
+	var id: String = String(m.get_meta("room_finding", ""))
+	if id == "":
+		return
+	for a: Variant in list:
+		if a is Dictionary and String((a as Dictionary).get("id", "")) == id:
+			var near: Dictionary = {"id": id, "distance": float(a.get("distance", -1.0)), "bearing": ArRoomScript.bearing_of(a)}
+			var line: String = room_guide_line(near)
+			var key: String = "here" if line.begins_with("You are") else "%d:%d" % [int(roundf(float(near.bearing) / 30.0)), int(float(near.distance))]
+			if key != String(m.get_meta("room_guide_said", "")):
+				m.set_meta("room_guide_said", key)
+				var tk: Variant = m.get("tick")
+				m.say(line, int((tk as Dictionary).get("time_ms", 0)) if tk is Dictionary else 0)
+				print("hexy proof: room_find pin=%s %s" % [id, key])
+			if key == "here":
+				m.remove_meta("room_finding")
+			return
 
 
 ## One click on a cell: Hexy says what it is in the chat (Connect's one-click explain).

@@ -2,7 +2,7 @@ extends Object
 ## Stand-in for the IxAr singleton.
 signal anchors_changed(json: String)
 
-var ver := "ixar/1"
+var ver := "ixar/2"
 var why := ""
 var list: Array = []
 var calls: Array[String] = []

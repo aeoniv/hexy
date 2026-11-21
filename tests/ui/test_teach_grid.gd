@@ -8,6 +8,7 @@ const Kit = preload("res://ui/kit.gd")
 const Model = preload("res://scripts/integration/screen_model.gd")
 const MockAr = preload("res://tests/logic/lens/mock_ar.gd")
 const ArRoom = preload("res://scripts/logic/lens/ar_room.gd")
+const TeachModelScript = preload("res://scripts/integration/model/teach.gd")
 var failed: bool = false
 
 
@@ -160,7 +161,15 @@ func _run() -> void:
 	check(bool(rm.ready) and int(rm.anchors) == 1 and absf(float(rm.distance) - 1.1) < 0.01 and rm.has("bearing"), "room cell: 1 pin, nearest 1.1 m with a bearing %s" % str(rm))
 	check((m.face_view(3).grid as Array).filter(func(c: Dictionary) -> bool: return String(c.kind) == "anchor").size() == 1, "the pin is an anchor cell on the outer ring")
 	check(String(m.get_meta("teach_room_said", "")).begins_with("state=running anchors=1"), "teach_room proof %s" % String(m.get_meta("teach_room_said", "")))
+	check(String(m.get_meta("teach_active", "")) == "room", "(b176) pin makes Room the running tool, so its AR session is not stopped")
 	m.face_tap({"do": "teach_skill_run", "id": "room", "how": "find"}, 90)
+	check(String(m.get_meta("room_finding", "")) == "a0", "(b176) find guides back to the nearest pin")
+	mk.list[0]["rx"] = 0.0
+	mk.list[0]["rz"] = -0.3
+	mk.list[0]["distance"] = 0.3
+	m.face_view(3)
+	check(not m.has_meta("room_finding"), "(b176) within half a metre: at the pin, the guide ends")
+	check(String(TeachModelScript.room_guide_line({"distance": 2.0, "bearing": 40.0})) == "Pin 2.0 m, 40° right.", "(b176) the guide says a direction")
 	var mk2 = MockAr.new()
 	mk2.why = "arcore not installed"
 	var room2 = ArRoom.new(mk2)
