@@ -68,7 +68,7 @@ func _phone(ph: Array) -> void:
 		check(hexy.size.x >= 48.0 * float(ph[1]), tag + ": Hexy at least 48 dp across (%d)" % int(hexy.size.x))
 		if st == 5 or st == 1:
 			var rows: Control = s.cube.get("connect_rows")
-			check(rows != null and rows.visible, tag + ": Connect's clocks drawn")
+			check(rows != null and not rows.visible and bool(rows.get_meta("live", false)), tag + ": (b175) Connect's clocks folded into the rings, their taps kept")
 			if rows != null:
 				var o: Vector2 = s.cube.position + rows.position
 				var mc: Vector2 = o + rows.moon_c()

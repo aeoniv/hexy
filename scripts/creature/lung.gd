@@ -39,10 +39,16 @@ static func parts(phase: int) -> PackedStringArray:
 	return out
 
 
-## The node names visible for a phase and a hexagram (bits, line 1 = bit 0).
-static func visible_nodes(phase: int, bits: int) -> PackedStringArray:
+## (b175, owner) HEXY ALWAYS HAS SEVEN PARTS: the head (with its face) and the six line
+## segments. Growth shows only as Hexy's overall size (ui/cube_view.gd growth_scale).
+const SEVEN: PackedStringArray = ["head", "face", "seg1", "seg2", "seg3", "seg4", "seg5", "seg6"]
+
+
+## The node names visible for a hexagram (bits, line 1 = bit 0): always the seven parts,
+## each segment in its line's form; `_phase` no longer adds or removes any.
+static func visible_nodes(_phase: int, bits: int) -> PackedStringArray:
 	var out: PackedStringArray = PackedStringArray()
-	for n: String in parts(phase):
+	for n: String in SEVEN:
 		if n.begins_with("seg") and n.length() == 4:
 			var i: int = int(n.substr(3)) - 1
 			out.append(n + ("_yang" if ((bits >> i) & 1) == 1 else "_yin"))

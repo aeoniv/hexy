@@ -831,10 +831,13 @@ func apply() -> void:
 	_apply_torus_pose(true)
 
 
+## (b175) the growth phase is kept but the body is always the full seven-part form (phase 5's
+## pose); growth is drawn as size by the cube view.
+var growth: int = 5
 func set_phase(p: int) -> void:
-	var cp: int = clampi(p, 0, 5)
-	if cp != phase:
-		phase = cp
+	growth = clampi(p, 0, 5)
+	if phase != 5:
+		phase = 5
 		apply()
 
 

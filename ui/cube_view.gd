@@ -412,13 +412,15 @@ func _show_rows() -> void:
 	connect_rows.set("sky_sun", Vector3(Vector2(sc.c).x, Vector2(sc.c).y, float(sc.r)))
 	connect_rows.set("disc_c", centre)
 	connect_rows.set("disc_r", inner)
-	connect_rows.visible = not v.is_empty()
+	# (b175) its clocks are folded into the bodies' rings (sky_rings.gd): not drawn, taps kept
+	connect_rows.visible = false
+	connect_rows.set_meta("live", not v.is_empty())
 	connect_rows.call("show_view", v, u)
 
 
 ## (gd6 connect) The rows' action under p ({} none or hidden).
 func rows_action_at(p: Vector2) -> Dictionary:
-	if connect_rows == null or not connect_rows.visible or in_face(p):
+	if connect_rows == null or not bool(connect_rows.get_meta("live", false)) or in_face(p):
 		return {}
 	return connect_rows.call("hit_at", p)
 
@@ -1179,7 +1181,18 @@ static func _uvs(pts: PackedVector2Array, side: float) -> PackedVector2Array:
 func creature_radius(st: int) -> float:
 	if st < 1 or st > 7:
 		return 0.0
-	return hexy_r()
+	return hexy_r() * growth_scale()
+
+
+## (b175, owner: "growth shows as Hexy's overall SIZE") tick.growth.phase 1 (egg) .. 6 (auto):
+## 0.6 of the full size at the egg, the full size at the last phase; no phase: full.
+func growth_scale() -> float:
+	var tk: Variant = model.get("tick") if model != null else null
+	var g: Variant = (tk as Dictionary).get("growth") if tk is Dictionary else null
+	var p: Variant = (g as Dictionary).get("phase") if g is Dictionary else null
+	if not (p is int or p is float):
+		return 1.0
+	return 0.6 + 0.4 * clampf((float(p) - 1.0) / 5.0, 0.0, 1.0)
 
 
 ## (b174, owner: "a size where it reads") Hexy's radius: half the room above the cube, between
@@ -1200,7 +1213,23 @@ var _path_t: float = NAN
 
 
 func rest_t() -> float:
+	# (b175) on Reflect a cast leads Hexy: it rests where the cast's figure's yang count puts it
+	var cf: Variant = _cast_now()
+	if cf is Dictionary and ((cf as Dictionary).get("figure") is int or (cf as Dictionary).get("figure") is float):
+		var n: int = 0
+		for i in range(6):
+			n += (int(cf["figure"]) >> i) & 1
+		return eight_t(n, hexy_state())
 	return eight_t(yang_count(), hexy_state())
+
+
+## (b175) The divination cast, on Reflect only (owner: no other page shows it); null elsewhere.
+func _cast_now() -> Variant:
+	if model == null or int(model.get("state")) != 7:
+		return null
+	var tk: Variant = model.get("tick")
+	var c: Variant = (tk as Dictionary).get("cast") if tk is Dictionary else null
+	return c if c is Dictionary else null
 
 
 func hexy_t() -> float:
@@ -1334,6 +1363,9 @@ const BIRTH_W: float = 16.0
 const BIRTH_PITCH: float = 3.0
 func birth_plan() -> Array:
 	var out: Array = []
+	# (b175, owner) Live's two title hexagrams move into the Sun (now) and the Moon (next)
+	if true:
+		return out
 	if model == null or bool(model.get("config_mode")) or inner <= 0.0 or face_of(int(model.get("state"))) != 2:
 		return out
 	var tk: Variant = model.get("tick")
@@ -1389,8 +1421,6 @@ var _sky_deg: Vector2 = Vector2.ZERO
 func sky_plan() -> Array:
 	if model == null or bool(model.get("config_mode")) or sky_r() <= 0.0:
 		return []
-	if face_of(int(model.get("state"))) == 5:
-		return []
 	var mn: int = int(Time.get_unix_time_from_system() / 60.0)
 	if mn != _sky_min:
 		_sky_min = mn
@@ -1405,6 +1435,80 @@ func sky_plan() -> Array:
 		out.append({"c": c.c, "r": c.r, "color": k[1], "w": w,
 			"mark": Vector2(c.c) + Vector2(sin(a), -cos(a)) * float(c.r)})
 	return out
+
+
+## (b175) THE BODIES' RINGS (ui/sky_rings.gd): what each of the Moon, the Earth (the cube) and
+## the Sun carries now, from the tick. Connect's own Moon and cross clocks are folded in here.
+const SKY_RINGS: String = "res://ui/sky_rings.gd"
+const CONNECT_MODEL: String = "res://scripts/integration/model/connect.gd"
+var _rings_said: String = ""
+func sky_data() -> Dictionary:
+	var tk: Dictionary = model.get("tick") if model != null and model.get("tick") is Dictionary else {}
+	var rd: Dictionary = tk.get("rhythm") if tk.get("rhythm") is Dictionary else {}
+	var ft: Dictionary = tk.get("forecast_today") if tk.get("forecast_today") is Dictionary else {}
+	var st: Dictionary = rd.get("steady") if rd.get("steady") is Dictionary else {}
+	var R: GDScript = load("res://scripts/logic/dials/readings.gd")
+	var r: Array = R.call("of_tick", tk)
+	var hist: Variant = model.get("_dial_hist") if model != null else null
+	var dials: Array = []
+	var needles: Array = []
+	for i in range(3):
+		var vals: Array = []
+		var any: bool = false
+		for k in range(6):
+			vals.append(r[i][k]["value"])
+			any = any or r[i][k]["value"] != null
+		dials.append(vals)
+		needles.append(R.call("live_arc", hist, i) if any and hist is Array and not (hist as Array).is_empty() else null)
+	var cm: GDScript = load(CONNECT_MODEL)
+	var cross: Dictionary = {}
+	var mp: Dictionary = {}
+	if model != null and model.get("tick") is Dictionary:
+		cross = cm.call("cross", model)
+		mp = cm.call("moon_pair", model)
+	return {"now": rd.get("hex"), "next": ft.get("figure"), "next_from": ft.get("now"),
+		"dials": dials, "needles": needles, "steady": st.get("lines"), "cross": cross,
+		"cast": _cast_now(), "match": mp if mp.get("theirs") is Dictionary else null,
+		"dip": _dip_near(rd.get("nudge")), "radar": _radar_goal(tk)}
+
+
+## (b175) The rhythm dip ahead: 0 when just forecast .. 1 at its hour (AHEAD hours later); null none.
+func _dip_near(n: Variant) -> Variant:
+	if not (n is Dictionary) or not bool((n as Dictionary).get("dip", false)):
+		return null
+	var at: Variant = (n as Dictionary).get("at_ms")
+	if not (at is int or at is float):
+		return 0.0
+	return clampf(float(Clock.now_ms() - int(at)) / (6.0 * 3_600_000.0), 0.0, 1.0)
+
+
+## (b175) The friend near: GoalBearing.goal {deg, m}; null with no peer or no bearing.
+func _radar_goal(tk: Dictionary) -> Variant:
+	var g: Dictionary = (load("res://scripts/integration/goal_bearing.gd") as GDScript).call("goal", tk)
+	return g if String(g.get("id", "")) != "" and g.get("deg") != null else null
+
+
+## The ring ops of the three bodies in this control's px: [{op...}].
+func rings_ops() -> Array:
+	if model == null or bool(model.get("config_mode")) or sky_r() <= 0.0:
+		return []
+	var SR: GDScript = load(SKY_RINGS)
+	var l: Dictionary = SR.call("layers", sky_data())
+	var said: String = SR.call("proof", l)
+	if said != _rings_said:
+		_rings_said = said
+		print("hexy drawn: sky_rings " + said)
+	var core: float = sky_r() * 0.5
+	var gap: float = maxf(5.0 * u, sky_r() * 0.1)
+	var out: Array = []
+	out.append_array(SR.call("ops", l["moon"], Vector2(moon_circle().c), core, gap, u))
+	out.append_array(SR.call("ops", l["sun"], Vector2(sun_circle().c), core, gap, u))
+	out.append_array(SR.call("ops", l["earth"], centre, inner, 5.0 * u, u))
+	return out
+
+
+func rings_layers() -> Dictionary:
+	return (load(SKY_RINGS) as GDScript).call("layers", sky_data())
 
 
 ## (cl1) What the frame's rings layer draws: nothing, on every state.
@@ -1426,6 +1530,17 @@ func _draw_face_ring() -> void:
 	for sk: Dictionary in sky_plan():
 		face_ring_layer.draw_arc(Vector2(sk.c), float(sk.r), 0.0, TAU, 96, sk.color, float(sk.w), true)
 		face_ring_layer.draw_circle(Vector2(sk.mark), float(sk.w) * 2.0, Style.BRIGHT)
+	for op: Dictionary in rings_ops():
+		if String(op["op"]) == "line":
+			face_ring_layer.draw_line(op["a"], op["b"], op["color"], float(op["w"]), true)
+		elif bool(op["dash"]):
+			var n: int = 4
+			var span: float = (float(op["a1"]) - float(op["a0"])) / float(2 * n - 1)
+			for j in range(n):
+				var b0: float = float(op["a0"]) + span * float(2 * j)
+				face_ring_layer.draw_arc(op["c"], float(op["r"]), b0, b0 + span, 4, op["color"], float(op["w"]), true)
+		else:
+			face_ring_layer.draw_arc(op["c"], float(op["r"]), float(op["a0"]), float(op["a1"]), 16, op["color"], float(op["w"]), true)
 	var tp: Dictionary = title_plan()
 	if not tp.is_empty():
 		Kit.text_centre(face_ring_layer, Vector2(tp["at"]), String(tp["text"]), int(tp["size"]), Kit.MUTED, Kit.sans())

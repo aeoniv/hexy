@@ -436,6 +436,8 @@ func _rhythm_after() -> void:
 	if bool(_rhythm_nudge.get("pending", false)):
 		_rhythm_nudge = RhythmNudgeScript.nudge(mine)
 		if not _rhythm_nudge.is_empty():
+			_rhythm_nudge["at_ms"] = Clock.now_ms()  # (b175) the Moon's dip ring brightens from here
+		if not _rhythm_nudge.is_empty():
 			print("hexy proof: rhythm_nudge dip=%s line=%d rise=%.2f end=%d" % [str(_rhythm_nudge.dip), int(_rhythm_nudge.line) + 1, float(_rhythm_nudge.rise), int(_rhythm_nudge.end)])
 			if bool(_rhythm_nudge.dip):
 				rhythm_dip.emit(_rhythm_nudge.duplicate())
