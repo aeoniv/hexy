@@ -45,7 +45,7 @@ const WHISKER_R_NAMES: Array[String] = ["whisker.R1", "whisker.R2", "whisker.R3"
 const TREE_CLIPS: Array[String] = ["swim", "coil", "surge", "turn_l", "turn_r", "idle_hover"]
 const LOOPED: Array[String] = ["swim", "coil", "turn_l", "turn_r", "idle_hover"]
 ## How far the heading turns toward the camera (a 3/4 view while it travels across).
-const TOWARD_VIEW: float = 0.45
+const TOWARD_VIEW: float = 0.15
 
 ## Ancient Jade x Quantum Gold-Cyan Dihedral Facet Shader for the RD shells:
 ## Combines deep celadon-obsidian translucency with precision golden-cyan dihedral facet ridges.
@@ -1027,7 +1027,8 @@ func shown() -> PackedStringArray:
 ## (b178) The framing box in Lung local space: a cube around the body's centre (the model is
 ## centred on the Lung's origin), so turning Hexy along its path never re-frames the camera.
 func drawn_bounds() -> AABB:
-	var h: float = _body_half * 1.08
+	# the body swings inside it; the disc clips only a whipping tail tip
+	var h: float = _body_half * 0.5
 	return AABB(-Vector3.ONE * h, Vector3.ONE * (h * 2.0))
 
 

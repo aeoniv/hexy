@@ -1250,7 +1250,9 @@ static func drift_speed(t: float, rest: float) -> float:
 func path_step(dt: float) -> void:
 	var rest: float = rest_t()
 	var t: float = rest if is_nan(_path_t) else _path_t
-	_path_t = fposmod(t + drift_speed(t, rest) * clampf(dt, 0.0, 0.1), TAU)
+	# (b178, A22: frames of 100 to 1200 ms while the ring ticks) the real time passes, capped at
+	# half a second, so Hexy keeps its lap time on a slow phone instead of nearly stopping
+	_path_t = fposmod(t + drift_speed(t, rest) * clampf(dt, 0.0, 0.5), TAU)
 
 
 func hexy_moving() -> bool:
