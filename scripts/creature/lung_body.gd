@@ -130,12 +130,51 @@ var _glow_base: Array[float] = []
 var _glow_last: float = -1.0
 var _yang_mats: Array[StandardMaterial3D] = []
 var _yin_mats: Array[StandardMaterial3D] = []
-## Tensegrity Vector Equilibrium (VE) Brain inside Hexy's Head:
+## Canonical Tensegrity Vector Equilibrium (VE / Cuboctahedron Jitterbug) Brain inside the RD Head:
+## - 12 VE Vertices pointing at the 12 rhombic face centres of the outer Rhombic Dodecahedron (RD) head
+## - 6 Floating Compression Struts across the 6 square faces (100% Hollow Void Core: NO struts cross (0,0,0)!)
+## - 24 Tension Cords forming the 8 equilateral triangles + 6 squares of the Vector Equilibrium
+const Members = preload("res://scripts/creature/members.gd")
+const VE_A: float = 0.7071067811865475 # 1.0 / sqrt(2.0)
+const VE_R: float = 0.205
+const VE_EXT: float = 0.14
+const VE_REST_VERTS: Array[Vector3] = [
+	Vector3( VE_A,  VE_A, 0.0), # 0: (+X, +Y)
+	Vector3( VE_A, -VE_A, 0.0), # 1: (+X, -Y)
+	Vector3(-VE_A,  VE_A, 0.0), # 2: (-X, +Y)
+	Vector3(-VE_A, -VE_A, 0.0), # 3: (-X, -Y)
+	Vector3( VE_A, 0.0,  VE_A), # 4: (+X, +Z)
+	Vector3( VE_A, 0.0, -VE_A), # 5: (+X, -Z)
+	Vector3(-VE_A, 0.0,  VE_A), # 6: (-X, +Z)
+	Vector3(-VE_A, 0.0, -VE_A), # 7: (-X, -Z)
+	Vector3(0.0,  VE_A,  VE_A), # 8: (+Y, +Z)
+	Vector3(0.0,  VE_A, -VE_A), # 9: (+Y, -Z)
+	Vector3(0.0, -VE_A,  VE_A), # 10: (-Y, +Z)
+	Vector3(0.0, -VE_A, -VE_A), # 11: (-Y, -Z)
+]
+const VE_STRUT_PAIRS: Array = [
+	[4, 6],  # Line 0 (L1): +Z square diagonal (from (+A, 0, +A) to (-A, 0, +A))
+	[5, 7],  # Line 1 (L2): -Z square diagonal (from (+A, 0, -A) to (-A, 0, -A))
+	[0, 1],  # Line 2 (L3): +X square diagonal (from (+A, +A, 0) to (+A, -A, 0))
+	[2, 3],  # Line 3 (L4): -X square diagonal (from (-A, +A, 0) to (-A, -A, 0))
+	[8, 9],  # Line 4 (L5): +Y square diagonal (from (0, +A, +A) to (0, +A, -A))
+	[10, 11] # Line 5 (L6): -Y square diagonal (from (0, -A, +A) to (0, -A, -A))
+]
+const VE_CORDS: Array = [
+	[0, 4], [0, 5], [0, 8], [0, 9],
+	[1, 4], [1, 5], [1, 10], [1, 11],
+	[2, 6], [2, 7], [2, 8], [2, 9],
+	[3, 6], [3, 7], [3, 10], [3, 11],
+	[4, 8], [4, 10], [5, 9], [5, 11],
+	[6, 8], [6, 10], [7, 9], [7, 11]
+]
 var _head_ve: Node3D = null
 var _head_struts: Array[MeshInstance3D] = []
 var _head_strut_mats: Array[StandardMaterial3D] = []
-var _head_cords: MeshInstance3D = null
+var _head_cords: Array[MeshInstance3D] = []
+var _head_cord_mats: Array[StandardMaterial3D] = []
 var _head_tips: Array[MeshInstance3D] = []
+var _head_ve_pts: Array[Vector3] = []
 ## Armillary / Bagua Astrolabe Rings on the Sacred Pearl:
 var _pearl_ve: MeshInstance3D = null
 ## Four Articulated RD Dragon Limbs with 4-Talon Golden Claws (FL, FR on seg5; BL, BR on seg2):
@@ -225,17 +264,24 @@ func _setup_materials() -> void:
 		if mi != null and mi.mesh != null and mi.mesh.get_surface_count() > 0:
 			mi.set_surface_override_material(0, _glass_mat)
 
-	# 2. Replace the head's RD mesh with a pure 14-face Vector Equilibrium (Cuboctahedron) crystal
-	#    envelope so the Head/Brain IS a Vector Equilibrium (VE), never a Rhombic Dodecahedron (RD)!
+	# 2. Keep the Head's outer Rhombic Dodecahedron (RD) shell (surface 0) intact so Hexy has
+	#    RD for BOTH Head and Body, and strip surface 1 (the old solid white RD core inside the head)
+	#    so ONLY the hollow-core Tensegrity Vector Equilibrium (VE) Brain lives inside the RD Head!
 	var head_mi: MeshInstance3D = _parts.get("head")
-	if head_mi != null:
-		head_mi.mesh = _make_ve_shell_mesh(0.235)
-		var ve_glass := ShaderMaterial.new()
-		ve_glass.shader = g_sh
-		ve_glass.set_shader_parameter("shell_tint", Color(0.03, 0.14, 0.24, 0.10))
-		ve_glass.set_shader_parameter("cyan_rim", Color(0.38, 0.94, 1.0, 0.78))
-		ve_glass.set_shader_parameter("gold_ridge", Color(1.0, 0.86, 0.34, 0.90))
-		head_mi.set_surface_override_material(0, ve_glass)
+	if head_mi != null and head_mi.mesh != null and head_mi.mesh.get_surface_count() > 0:
+		if head_mi.mesh is ArrayMesh and head_mi.mesh.get_surface_count() > 1:
+			var rd_head_shell := ArrayMesh.new()
+			rd_head_shell.add_surface_from_arrays(
+				Mesh.PRIMITIVE_TRIANGLES,
+				(head_mi.mesh as ArrayMesh).surface_get_arrays(0)
+			)
+			head_mi.mesh = rd_head_shell
+		var head_glass := ShaderMaterial.new()
+		head_glass.shader = g_sh
+		head_glass.set_shader_parameter("shell_tint", Color(0.03, 0.14, 0.24, 0.08))
+		head_glass.set_shader_parameter("cyan_rim", Color(0.38, 0.94, 1.0, 0.88))
+		head_glass.set_shader_parameter("gold_ridge", Color(1.0, 0.86, 0.34, 0.94))
+		head_mi.set_surface_override_material(0, head_glass)
 
 	# 3. High-Contrast Luminous Iris Ring + Deep Pupil Shader on HexyEye (face surface 0)
 	if face != null and face.mesh != null and face.mesh.get_surface_count() > 0:
@@ -282,147 +328,64 @@ func _setup_materials() -> void:
 				_yin_mats.append(nm)
 
 
-## Builds a flat-shaded 14-face Vector Equilibrium (Cuboctahedron: 8 equilateral triangles + 6 squares)
-## mesh of radius r_ve for the VE Brain/Head.
-func _make_ve_shell_mesh(r_ve: float) -> ArrayMesh:
-	var s: float = r_ve / sqrt(2.0)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# 8 Equilateral Triangle Faces (one per octant)
-	for sx in [-1.0, 1.0]:
-		for sy in [-1.0, 1.0]:
-			for sz in [-1.0, 1.0]:
-				var v0 := Vector3(sx * s, sy * s, 0.0)
-				var v1 := Vector3(sx * s, 0.0, sz * s)
-				var v2 := Vector3(0.0, sy * s, sz * s)
-				var n_oct := Vector3(sx, sy, sz).normalized()
-				var cross_n: Vector3 = (v1 - v0).cross(v2 - v0)
-				st.set_normal(n_oct)
-				if cross_n.dot(n_oct) < 0.0:
-					st.add_vertex(v0)
-					st.add_vertex(v1)
-					st.add_vertex(v2)
-				else:
-					st.add_vertex(v0)
-					st.add_vertex(v2)
-					st.add_vertex(v1)
-	# 6 Square Faces (one per signed Cartesian axis)
-	var axes: Array[Vector3] = [
-		Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN, Vector3.BACK, Vector3.FORWARD
-	]
-	for ax: Vector3 in axes:
-		var u: Vector3 = Vector3.UP if absf(ax.y) < 0.5 else Vector3.RIGHT
-		var v: Vector3 = ax.cross(u).normalized()
-		u = v.cross(ax).normalized()
-		var c: Vector3 = ax * s
-		var q0: Vector3 = c + u * s
-		var q1: Vector3 = c + v * s
-		var q2: Vector3 = c - u * s
-		var q3: Vector3 = c - v * s
-		st.set_normal(ax)
-		st.add_vertex(q0)
-		st.add_vertex(q1)
-		st.add_vertex(q2)
-		st.set_normal(ax)
-		st.add_vertex(q0)
-		st.add_vertex(q2)
-		st.add_vertex(q3)
-	return st.commit()
-
-
-## Builds the 3D Tensegrity Vector Equilibrium (VE) Brain as Hexy's Head
-## (6 hexagram compression struts + 24 tension cords + 12 golden neural synapse hubs),
-## builds the Armillary Bagua Astrolabe rings around the Sacred Pearl, and creates the
-## Ancient Gold x Quantum Cyan spinal bus.
+## Builds the canonical 3D Tensegrity Vector Equilibrium (VE / Cuboctahedron Jitterbug) Brain
+## INSIDE Hexy's Rhombic Dodecahedron (RD) Head shell:
+## - 12 tips at the 12 face centres of the outer RD head shell
+## - 6 non-intersecting compression struts across the 6 square faces (100% hollow void core: no strut crosses (0,0,0)!)
+## - 24 cylindrical tension cords forming the 8 equilateral triangles + 6 squares of the VE
 func _build_head_ve_and_astrolabe() -> void:
-	var r_ve: float = 0.232
-	var s_inv: float = 1.0 / sqrt(2.0)
-	var ve_unit: Array[Vector3] = [
-		Vector3(s_inv, s_inv, 0.0), Vector3(-s_inv, -s_inv, 0.0),
-		Vector3(s_inv, -s_inv, 0.0), Vector3(-s_inv, s_inv, 0.0),
-		Vector3(s_inv, 0.0, s_inv), Vector3(-s_inv, 0.0, -s_inv),
-		Vector3(s_inv, 0.0, -s_inv), Vector3(-s_inv, 0.0, s_inv),
-		Vector3(0.0, s_inv, s_inv), Vector3(0.0, -s_inv, -s_inv),
-		Vector3(0.0, s_inv, -s_inv), Vector3(0.0, -s_inv, s_inv),
-	]
-
 	_head_ve = Node3D.new()
 	_head_ve.name = "HeadTensegrityVE"
-	_head_ve.position = Vector3(0.0, 0.0, 0.0)
+	_head_ve.position = Vector3.ZERO
 	var head_mi: MeshInstance3D = _parts.get("head")
 	if head_mi != null:
 		head_mi.add_child(_head_ve)
 	else:
 		model.add_child(_head_ve)
 
-	# 1. Six 3D Cylindrical Compression Struts of the VE Brain (one per hexagram line L1..L6)
+	# 1. Twelve Cyan/Gold Neural Synapse Tips at the 12 VE Vertices (pointing at the 12 RD face centres)
+	_head_tips.clear()
+	_head_ve_pts.resize(12)
+	var tip_mat: StandardMaterial3D = Members.material(Color(0.22, 0.92, 1.0))
+	for i in range(12):
+		var p0: Vector3 = VE_REST_VERTS[i] * VE_R
+		_head_ve_pts[i] = p0
+		var tip: MeshInstance3D = Members.tip(_head_ve, "VETip_%d" % i, p0, 0.017, tip_mat.duplicate())
+		_head_tips.append(tip)
+
+	# 2. Six Floating Tensegrity Compression Struts across the 6 Square Faces (VE_STRUT_PAIRS)
+	#    Each strut sits at distance VE_A * VE_R from (0,0,0), leaving a 100% hollow void core!
 	_head_struts.clear()
 	_head_strut_mats.clear()
-	for line_idx in range(6):
-		var a_pos: Vector3 = ve_unit[line_idx * 2] * r_ve
-		var b_pos: Vector3 = ve_unit[line_idx * 2 + 1] * r_ve
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = 0.012
-		cyl.bottom_radius = 0.012
-		cyl.height = a_pos.distance_to(b_pos)
-		cyl.radial_segments = 8
-		cyl.rings = 1
-		var sm := StandardMaterial3D.new()
-		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		sm.albedo_color = Color(0.98, 0.82, 0.30)
-		var rod := MeshInstance3D.new()
-		rod.name = "VEStrut_%d" % (line_idx + 1)
-		rod.mesh = cyl
-		rod.material_override = sm
-		var up_dir: Vector3 = (b_pos - a_pos).normalized()
-		var ref: Vector3 = Vector3.FORWARD if absf(up_dir.dot(Vector3.UP)) > 0.9 else Vector3.UP
-		var rx: Vector3 = up_dir.cross(ref).normalized()
-		var rz: Vector3 = rx.cross(up_dir).normalized()
-		rod.transform = Transform3D(Basis(rx, up_dir, rz), Vector3.ZERO)
-		_head_ve.add_child(rod)
+	for i in range(6):
+		var sm: StandardMaterial3D = Members.material(Color(0.96, 0.76, 0.22))
+		var rod: MeshInstance3D = Members.rod(_head_ve, "VEStrut_%d" % (i + 1), 0.012, sm)
+		var a: int = VE_STRUT_PAIRS[i][0]
+		var b: int = VE_STRUT_PAIRS[i][1]
+		Members.endpoints(rod, _head_ve_pts[a], _head_ve_pts[b])
 		_head_struts.append(rod)
 		_head_strut_mats.append(sm)
 
-	# 2. Twenty-Four Cuboctahedron Tension Cords inside the Head VE Brain
-	var st_cords := SurfaceTool.new()
-	st_cords.begin(Mesh.PRIMITIVE_LINES)
-	for i in range(12):
-		for j in range(i + 1, 12):
-			if absf(ve_unit[i].distance_to(ve_unit[j]) - 1.0) < 0.05:
-				st_cords.set_color(Color(0.38, 0.94, 1.0, 0.85))
-				st_cords.add_vertex(ve_unit[i] * r_ve)
-				st_cords.add_vertex(ve_unit[j] * r_ve)
-	var cord_mesh: ArrayMesh = st_cords.commit()
+	# 3. Twenty-Four 3D Cylindrical Tension Cords of the Vector Equilibrium (8 triangles + 6 squares)
+	_head_cords.clear()
+	_head_cord_mats.clear()
+	for c in range(VE_CORDS.size()):
+		var cm: StandardMaterial3D = Members.material(Color(0.22, 0.88, 1.0, 0.85))
+		cm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		var c_rod: MeshInstance3D = Members.rod(_head_ve, "VECord_%d" % c, 0.0038, cm)
+		var ca: int = VE_CORDS[c][0]
+		var cb: int = VE_CORDS[c][1]
+		Members.endpoints(c_rod, _head_ve_pts[ca], _head_ve_pts[cb])
+		_head_cords.append(c_rod)
+		_head_cord_mats.append(cm)
+
+	_update_head_ve_geometry(0.0, "float_idle")
+
+	# 4. Ancient Bagua Armillary / Astrolabe Rings around the Sacred Pearl
 	var cord_mat := StandardMaterial3D.new()
 	cord_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	cord_mat.vertex_color_use_as_albedo = true
 	cord_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	cord_mesh.surface_set_material(0, cord_mat)
-	_head_cords = MeshInstance3D.new()
-	_head_cords.name = "VECords"
-	_head_cords.mesh = cord_mesh
-	_head_ve.add_child(_head_cords)
-
-	# 3. Twelve Golden Neural Synapse Hubs at the 12 VE Vertices of the Brain
-	_head_tips.clear()
-	var tip_mesh := SphereMesh.new()
-	tip_mesh.radius = 0.020
-	tip_mesh.height = 0.040
-	tip_mesh.radial_segments = 8
-	tip_mesh.rings = 4
-	var tip_mat := StandardMaterial3D.new()
-	tip_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	tip_mat.albedo_color = Color(1.0, 0.86, 0.34)
-	for i in range(12):
-		var tip := MeshInstance3D.new()
-		tip.name = "VETip_%d" % i
-		tip.mesh = tip_mesh
-		tip.material_override = tip_mat
-		tip.position = ve_unit[i] * r_ve
-		_head_ve.add_child(tip)
-		_head_tips.append(tip)
-
-	# 4. Ancient Bagua Armillary / Astrolabe Rings around the Sacred Pearl
 	var st_pearl := SurfaceTool.new()
 	st_pearl.begin(Mesh.PRIMITIVE_LINES)
 	for ring_idx in range(3):
@@ -469,6 +432,69 @@ func _build_head_ve_and_astrolabe() -> void:
 		skel.add_child(_meridian_mi)
 	else:
 		model.add_child(_meridian_mi)
+
+
+## Updates the 12 tips, 6 non-intersecting square-face struts, and 24 tension cords of the
+## Tensegrity Vector Equilibrium (VE / Cuboctahedron Jitterbug) Brain inside Hexy's RD Head.
+func _update_head_ve_geometry(flow_s: float, st_key: String) -> void:
+	if _head_ve == null or _head_struts.size() < 6 or _head_tips.size() < 12:
+		return
+	var breath: float = 0.025 * sin(flow_s * 2.4)
+	var ext: float = VE_EXT + breath
+	var fold: float = 0.035 * sin(flow_s * 1.5) + (0.16 if st_key == "coil_rest" else 0.0)
+	_head_ve_pts.resize(12)
+	for i in range(6):
+		var a: int = VE_STRUT_PAIRS[i][0]
+		var b: int = VE_STRUT_PAIRS[i][1]
+		var centre: Vector3 = (VE_REST_VERTS[a] + VE_REST_VERTS[b]) * 0.5
+		var dir: Vector3 = (VE_REST_VERTS[b] - VE_REST_VERTS[a]).normalized()
+		var base_len: float = VE_REST_VERTS[a].distance_to(VE_REST_VERTS[b])
+		var is_fed: bool = ((fresh_bits >> i) & 1) == 1
+		var is_yang: bool = ((bits >> i) & 1) == 1
+		var delta_len: float = 0.0 if not is_fed else (ext if is_yang else -ext)
+		var half: float = (base_len + delta_len) * VE_R * 0.5
+		var axis: Vector3 = centre.normalized() if centre.length_squared() > 0.001 else Vector3.UP
+		var turned: Vector3 = dir.rotated(axis, fold * PI * 0.25) if fold != 0.0 else dir
+		_head_ve_pts[a] = centre * VE_R - turned * half
+		_head_ve_pts[b] = centre * VE_R + turned * half
+
+	for k in range(12):
+		_head_tips[k].position = _head_ve_pts[k]
+
+	var pulse_mov: float = 0.5 + 0.5 * sin(flow_s * 8.0)
+	for i in range(6):
+		var a: int = VE_STRUT_PAIRS[i][0]
+		var b: int = VE_STRUT_PAIRS[i][1]
+		Members.endpoints(_head_struts[i], _head_ve_pts[a], _head_ve_pts[b])
+		var is_mov: bool = (moving_line == i)
+		var is_fed: bool = ((fresh_bits >> i) & 1) == 1
+		var is_yang: bool = ((bits >> i) & 1) == 1
+		var sm: StandardMaterial3D = _head_strut_mats[i]
+		if not is_fed:
+			sm.albedo_color = Color(0.42, 0.50, 0.58)
+		elif is_mov:
+			sm.albedo_color = Color(1.0, 0.94, 0.28).lerp(Color.WHITE, pulse_mov * 0.55)
+		elif is_yang:
+			sm.albedo_color = Color(0.96, 0.76, 0.22)
+		else:
+			sm.albedo_color = Color(0.20, 0.68, 0.96)
+
+	var cord_base := Color(0.22, 0.88, 1.0, 0.84)
+	var cord_stretch := Color(1.0, 0.28, 0.75, 0.95)
+	var cord_mov := Color(1.0, 0.95, 0.35, 0.98)
+	for c in range(_head_cords.size()):
+		var ca: int = VE_CORDS[c][0]
+		var cb: int = VE_CORDS[c][1]
+		var pa: Vector3 = _head_ve_pts[ca]
+		var pb: Vector3 = _head_ve_pts[cb]
+		Members.endpoints(_head_cords[c], pa, pb)
+		var strain: float = clampf((pa.distance_to(pb) - VE_R) / (0.25 * VE_R), 0.0, 1.0)
+		var col: Color = cord_base.lerp(cord_stretch, strain)
+		if moving_line >= 0 and moving_line < 6:
+			var m_pair: Array = VE_STRUT_PAIRS[moving_line]
+			if ca == m_pair[0] or ca == m_pair[1] or cb == m_pair[0] or cb == m_pair[1]:
+				col = col.lerp(cord_mov, 0.72)
+		_head_cord_mats[c].albedo_color = col
 
 
 ## Helper: builds a flat-shaded faceted Rhombic-Octahedral crystal limb segment mesh along -Y (0 .. -seg_len).
@@ -748,25 +774,10 @@ func _apply_moving_tint() -> void:
 			nm.albedo_color = Color(0.26, 0.58, 1.0)
 			nm.emission = Color(0.20, 0.50, 0.98)
 
-	# 2. Synchronize the 6 Tensegrity VE Brain Struts inside Hexy's Head with the 6 Hexagram Lines!
-	for i in range(mini(_head_strut_mats.size(), 6)):
-		var is_yang: bool = ((bits >> i) & 1) == 1
-		var is_mov: bool = (moving_line == i)
-		var is_fed: bool = ((fresh_bits >> i) & 1) == 1
-		var sm: StandardMaterial3D = _head_strut_mats[i]
-		var rod: MeshInstance3D = _head_struts[i]
-		if is_mov:
-			sm.albedo_color = Color(1.0, 0.90, 0.36)
-			rod.scale = Vector3(1.45, 1.0, 1.45)
-		elif not is_fed:
-			sm.albedo_color = Color(0.45, 0.52, 0.60)
-			rod.scale = Vector3(0.75, 1.0, 0.75)
-		elif is_yang:
-			sm.albedo_color = Color(0.30, 0.96, 1.0)
-			rod.scale = Vector3(1.10, 1.0, 1.10)
-		else:
-			sm.albedo_color = Color(0.88, 0.68, 0.24)
-			rod.scale = Vector3(0.88, 1.0, 0.88)
+	# 2. Synchronize the 6 Tensegrity VE Brain Struts & 24 Cords inside Hexy's RD Head!
+	var flow_now: float = (wire.torus_phase if wire != null else _local_phase) + _torus_phi
+	var st_now: String = clip if STATE_TORUS.has(clip) else _base_clip
+	_update_head_ve_geometry(flow_now, st_now)
 
 
 func shown() -> PackedStringArray:
@@ -938,11 +949,10 @@ func _apply_torus_pose(sync_attachments: bool = false) -> void:
 	_pearl_pos = p_pearl
 	_set_torus_bone("pearl_2", p_pearl, Basis.IDENTITY)
 
-	# Rotate the Head Tensegrity VE Brain & Pearl Bagua Astrolabe (Jitterbug pulse in think / moving_line)
+	# Update and rotate the Head Tensegrity VE Brain & Pearl Bagua Astrolabe (Jitterbug pulse in think / moving_line)
 	if _head_ve != null:
-		var jb_scale: float = 1.0 + (0.08 * sin(flow_s * 5.0) if (st_key == "think" or moving_line >= 0) else 0.03 * sin(flow_s * 2.0))
-		_head_ve.rotation = Vector3(flow_s * 0.55, flow_s * 0.85, sin(flow_s * 0.7) * 0.35)
-		_head_ve.scale = Vector3.ONE * jb_scale
+		_update_head_ve_geometry(flow_s, st_key)
+		_head_ve.rotation = Vector3(flow_s * 0.45, flow_s * 0.75, sin(flow_s * 0.6) * 0.25)
 	if _pearl_ve != null:
 		_pearl_ve.rotation = Vector3(flow_s * 0.7, -flow_s * 1.1, flow_s * 0.5)
 

@@ -63,8 +63,12 @@ func run() -> void:
 		z_min = minf(z_min, minf(p_a.z, p_b.z))
 		z_max = maxf(z_max, maxf(p_a.z, p_b.z))
 	check(min_sep > 0.25 and (z_max - z_min) > 0.35, "Yin-Yang Torus separates all 6 segments in 2D and 3D depth (min_sep=%.2f dz=%.2f)" % [min_sep, z_max - z_min])
-	check(b._glass_mat != null and b._eye_mat != null and b._head_ve != null and b._head_ve.get_parent() == b._parts.get("head") and b._head_struts.size() == 6 and b._head_tips.size() == 12 and b._limb_roots.size() == 4 and b._limb_elbows.size() == 4 and b._limb_paws.size() == 4 and b._pearl_ve != null and b._meridian_mi != null,
-		"design: RD body configuration, 6-strut/12-tip Tensegrity VE Brain inside head, 4 articulated RD dragon limbs with 4-talon claws, and Bagua astrolabe Pearl built")
+	var min_strut_center_dist: float = 999.0
+	for rod: MeshInstance3D in b._head_struts:
+		min_strut_center_dist = minf(min_strut_center_dist, rod.position.length())
+	var head_mi: MeshInstance3D = b._parts.get("head")
+	check(b._glass_mat != null and b._eye_mat != null and head_mi != null and head_mi.mesh.get_surface_count() == 1 and b._head_ve != null and b._head_ve.get_parent() == head_mi and b._head_struts.size() == 6 and b._head_cords.size() == 24 and b._head_tips.size() == 12 and min_strut_center_dist > 0.12 and b._limb_roots.size() == 4 and b._limb_elbows.size() == 4 and b._limb_paws.size() == 4 and b._pearl_ve != null and b._meridian_mi != null,
+		"design: RD head (inner RD core stripped) & RD body shells, hollow-core 6-strut/12-tip/24-cord Tensegrity VE Brain inside head (min_strut_r=%.3f), 4 articulated RD dragon limbs with 4-talon claws, and Bagua astrolabe Pearl built" % min_strut_center_dist)
 	b.face_keys(1.0, 0.0, 0.6, 0.8)
 	check(b.face.get_blend_shape_value(int(b._keys["Smile"])) > 0.5 and b.face.get_blend_shape_value(int(b._keys["Open"])) > 0.3,
 		"design: all 6 facial blend shapes (including Smile and Open) are wired")
