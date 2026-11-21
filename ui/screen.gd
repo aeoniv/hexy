@@ -230,11 +230,11 @@ func layout() -> void:
 	cube.call("layout_scene")
 	var pr: Dictionary = layout_proof()
 	if phase_debug != null:
-		var hr: Rect2 = pr.hexy
-		var top: float = hr.end.y if hr.has_area() else sr.position.y
-		var pw: float = minf(column.size.x, size.x - 32.0)
-		phase_debug.size = Vector2(pw, maxf(22.0, 2.2 * u))
-		phase_debug.position = Vector2((size.x - pw) * 0.5, top + 2.0)
+		# (b173) small, at the scene's bottom edge (the chat stays at the bottom)
+		var pw: float = minf(column.size.x, size.x - 32.0) * 0.5
+		var ph: float = maxf(16.0, 1.4 * u)
+		phase_debug.size = Vector2(pw, ph)
+		phase_debug.position = Vector2((size.x - pw) * 0.5, sr.end.y - ph - 2.0)
 	var said: String = "cube=%s hexy=%s chat=%s" % [_rs(pr.cube), _rs(pr.hexy), _rs(pr.chat)]
 	if said != _layout_said:
 		_layout_said = said

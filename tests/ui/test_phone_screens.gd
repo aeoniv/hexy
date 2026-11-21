@@ -127,7 +127,7 @@ func _creature(name: String, sz: Vector2) -> void:
 		screen.refresh(2000)
 		await process_frame
 		var hx: Rect2 = cube.hexy_rect()
-		check(hx.has_area() and hx.end.y <= cube.centre.y - R + 0.5, "%s: (gd7) on Connect Hexy sits above the cube's disc" % name)
+		check(hx.has_area() and hx.get_center().distance_to(cube.creature_centre(5)) < 0.5, "%s: (b173) on Connect Hexy rides its S path" % name)
 		screen.queue_free()
 		stage.queue_free()
 		await process_frame

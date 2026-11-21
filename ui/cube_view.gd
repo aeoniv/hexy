@@ -222,38 +222,105 @@ static func masked(st: int) -> bool:
 	return st >= 1 and st <= 7
 
 
-## (gd7, owner go 2026-11-19) HEXY ON TOP, THE CUBE BELOW: the scene splits into Hexy's band
-## (the top, never under the disc) and the cube's field (the rest, the disc centred in it).
-## (build 162, owner: "they have to use the maximum screen size, then divide the screen by two:
-## half for Hexy, half for the cube") the scene (the dials to the chat's resting zone) splits in
-## two equal halves: Hexy's band on top, the cube's field below (its disc as large as the half
-## allows, up to the full width). The same on every page.
+## (b173, owner go 2026-11-20) THE YIN-YANG LAYOUT: "the cube must fill the maximum screen
+## size on center, hexy must coil around the cube following a toroidal pathway as a yin yang
+## from the pure yang to the pure yin passing through the cube doing the S movement:
+## [circle(yin)] moon / [cube] / [circle(yang)] sun/earth". No half/half split: the cube's disc
+## sits at the scene's centre, as large as the width allows; the Moon's circle in the room above
+## it (pure yin), the Sun/Earth's below (pure yang); Hexy rides a figure-eight through the cube's
+## centre, one loop round each circle. `hexy_band` is kept (empty) for older callers.
 var hexy_band: Rect2 = Rect2()
 
 
-static func hexy_band_h(sz: Vector2, _uu: float = 1.0) -> float:
-	return maxf(0.0, sz.y / 2.0)
+static func hexy_band_h(_sz: Vector2, _uu: float = 1.0) -> float:
+	return 0.0
 
 
-## (owner "move the Sun and Moon from Connect to top") on Connect the two clocks take a strip at
-## the top of Hexy's half, side by side; Hexy fills the rest of its half under them.
-const CLOCK_STRIP: float = 0.30
+## (b173) Connect's clocks fold into the Moon and Sun circles: no strip any more.
 func clock_strip_h() -> float:
-	if model == null or face_of(int(model.get("state"))) != 5 or card_open():
-		return 0.0
-	return minf(hexy_band.size.y * CLOCK_STRIP, size.x * 0.25)
+	return 0.0
 
 
 func layout_scene() -> void:
 	for l: Control in [rings_layer, content_layer, creature_layer, face_ring_layer]:
 		l.position = Vector2.ZERO
 		l.size = size
-	var hb: float = hexy_band_h(size, u)
-	hexy_band = Rect2(0.0, 0.0, size.x, hb)
-	var field: Vector2 = Vector2(size.x, maxf(0.0, size.y - hb))
-	centre = Vector2(size.x / 2.0, hb + field.y / 2.0)
-	inner = Style.disc_radius(field, u)
+	hexy_band = Rect2()
+	centre = size / 2.0
+	inner = Style.disc_radius(size, u)
 	content = face_square(int(model.get("state")) if model != null else 1)
+
+
+## (b173) The room above (and below) the cube's disc, px.
+func sky_gap() -> float:
+	return maxf(0.0, size.y / 2.0 - inner)
+
+
+## (b173) The Moon's and the Sun/Earth's circles: {c, r} in this control's px (r 0: no room).
+func sky_r() -> float:
+	return clampf(sky_gap() / 2.0 - Style.DISC_MARGIN * u * 0.5, 0.0, size.x * 0.3)
+
+
+func moon_circle() -> Dictionary:
+	return {"c": centre - Vector2(0.0, inner + sky_gap() / 2.0), "r": sky_r()}
+
+
+func sun_circle() -> Dictionary:
+	return {"c": centre + Vector2(0.0, inner + sky_gap() / 2.0), "r": sky_r()}
+
+
+## (b173) THE S PATH: a vertical figure-eight (Gerono's lemniscate) through the cube's centre,
+## p(t) = c + (W sin 2t, -L sin t): t = pi/2 the yin tip past the Moon, t = 0 and pi the
+## crossing at the cube's centre, t = 3 pi/2 the yang tip past the Sun. L reaches past each
+## circle's far rim; W wide enough that each loop rings its circle.
+static func eight_point(t: float, c: Vector2, w: float, l: float) -> Vector2:
+	return c + Vector2(w * sin(2.0 * t), -l * sin(t))
+
+
+func eight_wl() -> Vector2:
+	var reach: float = inner + sky_gap() / 2.0 + sky_r() * 1.05
+	var l: float = minf(reach, size.y / 2.0 - hexy_r() * 0.5)
+	var w: float = minf(size.x / 2.0 - hexy_r() * 0.5, maxf(inner * 0.8, sky_r() * 1.6))
+	return Vector2(maxf(w, 0.0), maxf(l, 0.0))
+
+
+func path_point(t: float) -> Vector2:
+	var wl: Vector2 = eight_wl()
+	return eight_point(t, centre, wl.x, wl.y)
+
+
+## (b173) Where Hexy sits on the S: the yang-line count n of the hexagram now (tick.rhythm.hex,
+## rhythm_lines) walks it from the pure yin (n 0, the Moon's tip) through the cube's centre
+## (n 3) to the pure yang (n 6, the Sun's tip): t = pi/2 + pi n / 6. Resting keeps it in the
+## yin loop (n at most 2), active / finding in the yang loop (n at least 4).
+const YIN_STATES: PackedStringArray = ["resting"]
+const YANG_STATES: PackedStringArray = ["finding", "thinking"]
+static func eight_t(yang: int, state: String) -> float:
+	var n: int = clampi(yang, 0, 6)
+	if state in YIN_STATES:
+		n = mini(n, 2)
+	elif state in YANG_STATES:
+		n = maxi(n, 4)
+	return PI / 2.0 + PI * float(n) / 6.0
+
+
+func yang_count() -> int:
+	var tk: Variant = model.get("tick") if model != null else null
+	var r: Variant = (tk as Dictionary).get("rhythm") if tk is Dictionary else null
+	var hx: Variant = (r as Dictionary).get("hex") if r is Dictionary else null
+	if not (hx is int or hx is float):
+		return 3
+	var n: int = 0
+	for i in range(6):
+		n += (int(hx) >> i) & 1
+	return n
+
+
+func hexy_state() -> String:
+	if creature_stage == null or not ("mascot" in creature_stage):
+		return "idle"
+	var m: Variant = creature_stage.get("mascot")
+	return String(m.get("state")) if m != null else "idle"
 
 
 ## Draw the model as it is now; the faces are rebuilt (on a tick or a
@@ -335,8 +402,12 @@ func _show_rows() -> void:
 	connect_rows.position = Vector2.ZERO
 	connect_rows.size = size
 	connect_rows.set("band_top", centre.y + inner)
-	connect_rows.set("hexy_bottom", hexy_band.end.y)
-	connect_rows.set("strip", Rect2(0.0, 0.0, size.x, clock_strip_h()))
+	connect_rows.set("hexy_bottom", 0.0)
+	connect_rows.set("strip", Rect2())
+	var mc: Dictionary = moon_circle()
+	var sc: Dictionary = sun_circle()
+	connect_rows.set("sky_moon", Vector3(Vector2(mc.c).x, Vector2(mc.c).y, float(mc.r)))
+	connect_rows.set("sky_sun", Vector3(Vector2(sc.c).x, Vector2(sc.c).y, float(sc.r)))
 	connect_rows.set("disc_c", centre)
 	connect_rows.set("disc_r", inner)
 	connect_rows.visible = not v.is_empty()
@@ -557,12 +628,7 @@ func face_action_at(p: Vector2) -> Dictionary:
 	var st: int = int(model.get("state"))
 	if not in_face(p):
 		return {}
-	# (cl1) on the creature: the original's push, and on Live its strut opens its line.
-	var off: Vector2 = Vector2.ZERO
-	if creature_stage != null and creature_stage.has_method("ball_tap") and p.distance_to(creature_centre(st) + off) <= creature_radius(st):
-		var hit: Dictionary = creature_stage.call("ball_tap", p - off, size)
-		if face_of(st) == 2 and not hit.is_empty():
-			return hit
+	# (b173) Hexy never captures the cube's taps: inside the disc the face answers.
 	if face != null and st >= 1 and st <= 7:
 		return face.call("hit_at", p - content.position)
 	return {}
@@ -993,8 +1059,8 @@ func tap(p: Vector2) -> void:
 	if not ra.is_empty():
 		_emit("face", ra)
 		return
-	# (gd7) Hexy in its band on top: the original's push.
-	if hexy_rect().has_point(p) and p.distance_to(hexy_rect().get_center()) <= hexy_rect().size.x / 2.0:
+	# (b173) Hexy on its S path, outside the cube's disc only: the original's push.
+	if not in_face(p) and hexy_rect().has_point(p) and p.distance_to(hexy_rect().get_center()) <= hexy_rect().size.x / 2.0:
 		if creature_stage != null and creature_stage.has_method("ball_tap"):
 			creature_stage.call("ball_tap", p, size)
 		return
@@ -1110,16 +1176,16 @@ func creature_radius(st: int) -> float:
 	return hexy_r()
 
 
-## (gd7) Hexy's radius in its band: the band less the screen's name under it, at most 0.3 of the width.
+## (b173) Hexy's radius: half the room above the cube, between 0.14 and 0.22 of the width.
 func hexy_r() -> float:
-	return maxf(0.0, minf((hexy_band.size.y - clock_strip_h() - fs_room()) / 2.0, size.x * 0.46))
+	if size.x <= 0.0:
+		return 0.0
+	return clampf(sky_gap() * 0.5, size.x * 0.14, size.x * 0.22)
 
 
-## (gd7) Where the stage renders Hexy on state `st`: Live the disc's centre (drawn at the chest
-## by creature_offset), every other face the middle of the band on top.
-func creature_centre(st: int) -> Vector2:
-	var top: float = clock_strip_h()
-	return Vector2(size.x / 2.0, top + hexy_r() + (hexy_band.size.y - top - fs_room() - 2.0 * hexy_r()) / 2.0)
+## (b173) Where the stage renders Hexy: its point on the S path now.
+func creature_centre(_st: int) -> Vector2:
+	return path_point(eight_t(yang_count(), hexy_state()))
 
 
 func fs_room() -> float:
@@ -1274,6 +1340,34 @@ func live_dials_drawn() -> bool:
 	return bool((hh["face"] as Control).call("dials_drawn"))
 
 
+## (b173) THE SKY CIRCLES, geometry only (Native Share's strokes): the Moon above the cube
+## (yin, LINE), the Sun/Earth below (yang, BRIGHT), each with a mark at its body's real place on
+## the rave wheel now (RaveWheel.at_unix, clockwise from 12). On Connect its own Moon and cross
+## clocks take these same circles (connect_rows sky_moon / sky_sun): none drawn here.
+const RAVE_WHEEL: String = "res://scripts/logic/q6/rave_wheel.gd"
+var _sky_min: int = -1
+var _sky_deg: Vector2 = Vector2.ZERO
+func sky_plan() -> Array:
+	if model == null or bool(model.get("config_mode")) or sky_r() <= 0.0:
+		return []
+	if face_of(int(model.get("state"))) == 5:
+		return []
+	var mn: int = int(Time.get_unix_time_from_system() / 60.0)
+	if mn != _sky_min:
+		_sky_min = mn
+		# loaded on the first draw, off the first frame's closure (test_boot_weight)
+		var at: Dictionary = (load(RAVE_WHEEL) as GDScript).call("at_unix", float(mn) * 60.0)
+		_sky_deg = Vector2(float(at.moon.wheel_index), float(at.sun.wheel_index)) * (360.0 / 64.0)
+	var out: Array = []
+	var w: float = Style.LINE_W * u
+	for k: Array in [[moon_circle(), Style.LINE, _sky_deg.x], [sun_circle(), Style.BRIGHT, _sky_deg.y]]:
+		var c: Dictionary = k[0]
+		var a: float = deg_to_rad(float(k[2]))
+		out.append({"c": c.c, "r": c.r, "color": k[1], "w": w,
+			"mark": Vector2(c.c) + Vector2(sin(a), -cos(a)) * float(c.r)})
+	return out
+
+
 ## (cl1) What the frame's rings layer draws: nothing, on every state.
 func rings_plan() -> Array:
 	return []
@@ -1290,6 +1384,9 @@ func face_ring_plan() -> Array:
 func _draw_face_ring() -> void:
 	if model == null or frame.is_empty() or bool(model.get("config_mode")):
 		return
+	for sk: Dictionary in sky_plan():
+		face_ring_layer.draw_arc(Vector2(sk.c), float(sk.r), 0.0, TAU, 96, sk.color, float(sk.w), true)
+		face_ring_layer.draw_circle(Vector2(sk.mark), float(sk.w) * 2.0, Style.BRIGHT)
 	var tp: Dictionary = title_plan()
 	if not tp.is_empty():
 		Kit.text_centre(face_ring_layer, Vector2(tp["at"]), String(tp["text"]), int(tp["size"]), Kit.MUTED, Kit.sans())

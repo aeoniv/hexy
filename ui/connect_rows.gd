@@ -61,7 +61,14 @@ func _top_r() -> float:
 	return r if r >= px(18.0) else 0.0
 
 
+## (b173) the cube view's Moon and Sun circles (x, y, r; r 0 none): the clocks fold into them.
+var sky_moon: Vector3 = Vector3.ZERO
+var sky_sun: Vector3 = Vector3.ZERO
+
+
 func moon_r() -> float:
+	if sky_moon.z > 0.0:
+		return sky_moon.z
 	if _top_r() > 0.0:
 		return _top_r()
 	var room: float = _c().y - _r() - px(GAP) * 2.0 - ceil_y()
@@ -69,6 +76,8 @@ func moon_r() -> float:
 
 
 func moon_c() -> Vector2:
+	if sky_moon.z > 0.0:
+		return Vector2(sky_moon.x, sky_moon.y)
 	if _top_r() > 0.0:
 		return Vector2(strip.position.x + strip.size.x / 4.0, strip.get_center().y)
 	return Vector2(size.x / 2.0, _c().y - _r() - px(GAP) - moon_r())
@@ -123,6 +132,8 @@ func chat_top() -> Variant:
 
 ## The cross clock: radius and centre, filling the room between the disc and the chat.
 func cross_r() -> float:
+	if sky_sun.z > 0.0:
+		return sky_sun.z
 	if _top_r() > 0.0:
 		return _top_r()
 	var room: float = floor_y() - (_c().y + _r()) - px(GAP) * 2.0
@@ -130,6 +141,8 @@ func cross_r() -> float:
 
 
 func cross_c() -> Vector2:
+	if sky_sun.z > 0.0:
+		return Vector2(sky_sun.x, sky_sun.y)
 	if _top_r() > 0.0:
 		return Vector2(strip.position.x + strip.size.x * 0.75, strip.get_center().y)
 	return Vector2(size.x / 2.0, _c().y + _r() + px(GAP) + cross_r())

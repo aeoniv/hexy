@@ -116,8 +116,8 @@ func _run() -> void:
 	# (gd6, phone build 172: Hexy missing, the skeleton over its top half) Hexy stays in its band
 	# on top like on every page; the skeleton is the disc's, below it.
 	var hr: Rect2 = cube.hexy_rect()
-	check(is_equal_approx(cube.creature_radius(2), cube.hexy_r()) and hr.size.x > 0.0 and hr.end.y <= cube.face_square(2).position.y + 1.0,
-		"on Live Hexy is drawn in its band on top, clear of the skeleton's disc (%s vs %s)" % [str(hr), str(cube.face_square(2))])
+	check(is_equal_approx(cube.creature_radius(2), cube.hexy_r()) and hr.size.x > 0.0 and hr.get_center().distance_to(cube.creature_centre(2)) < 0.5,
+		"(b173) on Live Hexy is drawn on its S path like every page (%s)" % str(hr))
 	glass.forget_pose()
 	for i in range(240):
 		glass.step(1.0 / 60.0)

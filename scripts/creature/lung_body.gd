@@ -230,6 +230,7 @@ func _init() -> void:
 				var mi: Node3D = _parts[BONE_MESH[b]] as Node3D
 				var m_rest: Transform3D = (_bone_g_rest[b] as Transform3D) * mi.transform
 				_mesh_c_rest[b] = m_rest.origin
+	_rd_shells()
 	_setup_materials()
 	_build_head_ve_and_astrolabe()
 	_build_dragon_limbs()
@@ -249,6 +250,115 @@ func _init() -> void:
 	height = maxf(box.get_longest_axis_size(), 0.001)
 	process_priority = 100
 	apply()
+
+
+## (b173, owner: "hexy has the RD as head and body") the brain's activity 0..1 (wire glow).
+var brain_glow: float = 0.0
+
+
+## (b173) THE RHOMBIC DODECAHEDRON: 14 vertices (the cube's 8 at (+-1,+-1,+-1), the
+## octahedron's 6 at +-2 on an axis) and 12 rhombic faces, one per normal (+-1,+-1,0)
+## and its permutations. Each face: {n, quad: [octa a, cube, octa b, cube]} at half-extent 1.
+static func rd_faces() -> Array:
+	var out: Array = []
+	for ax: Array in [[0, 1, 2], [0, 2, 1], [1, 2, 0]]:
+		for sa: float in [-1.0, 1.0]:
+			for sb: float in [-1.0, 1.0]:
+				var n := Vector3.ZERO
+				n[ax[0]] = sa
+				n[ax[1]] = sb
+				var oa := Vector3.ZERO
+				oa[ax[0]] = 2.0 * sa
+				var ob := Vector3.ZERO
+				ob[ax[1]] = 2.0 * sb
+				var c1: Vector3 = n
+				c1[ax[2]] = 1.0
+				var c2: Vector3 = n
+				c2[ax[2]] = -1.0
+				out.append({"n": n.normalized(), "quad": [oa * 0.5, c1 * 0.5, ob * 0.5, c2 * 0.5]})
+	return out
+
+
+## (b173) One RD surface's arrays fitted to the box `box` (scaled by `k` about its centre):
+## yang = 12 solid rhombic plates (two triangles each); yin = each rhombus split along its short
+## diagonal (cube to cube) into two triangles drawn apart, a gap down the middle.
+static func rd_arrays(box: AABB, k: float, yin: bool) -> Array:
+	var c: Vector3 = box.get_center()
+	var h: Vector3 = box.size * 0.5 * k
+	var vs := PackedVector3Array()
+	var ns := PackedVector3Array()
+	for f: Dictionary in rd_faces():
+		var q: Array = f["quad"]
+		var n: Vector3 = f["n"]
+		var tris: Array = [[q[0], q[1], q[3]], [q[2], q[3], q[1]]]
+		for t: Array in tris:
+			var g: Vector3 = (t[0] + t[1] + t[2]) / 3.0
+			var pts: Array = []
+			for v: Vector3 in t:
+				pts.append(g + (v - g) * 0.86 if yin else v)
+			var a: Vector3 = pts[0] * h + c
+			var b: Vector3 = pts[1] * h + c
+			var d: Vector3 = pts[2] * h + c
+			var wn: Vector3 = (n / h.max(Vector3.ONE * 0.0001)).normalized()
+			# Godot's front faces wind clockwise seen from outside
+			if (b - a).cross(d - a).dot(wn) > 0.0:
+				var tmp: Vector3 = b
+				b = d
+				d = tmp
+			for v2: Vector3 in [a, b, d]:
+				vs.append(v2)
+				ns.append(wn)
+	var arr: Array = []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = vs
+	arr[Mesh.ARRAY_NORMAL] = ns
+	return arr
+
+
+## (b173) The distinct face planes of a mesh surface (12 for an RD shell).
+static func face_count(mesh: Mesh, surface: int = 0) -> int:
+	if mesh == null or surface >= mesh.get_surface_count():
+		return 0
+	var a: Array = mesh.surface_get_arrays(surface)
+	var vs: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var normals: Array[Vector3] = []
+	for i in range(0, vs.size() - 2, 3):
+		var n: Vector3 = (vs[i + 1] - vs[i]).cross(vs[i + 2] - vs[i]).normalized()
+		var seen: bool = false
+		for m: Vector3 in normals:
+			if m.distance_to(n) < 0.01:
+				seen = true
+				break
+		if not seen:
+			normals.append(n)
+	return normals.size()
+
+
+## (b173, owner) the head and every segment's glb hex prisms become RD shells built here,
+## each on its own bone attachment: surface 0 the shell, surface 1 (when the glb has one) the
+## core at 0.55; the yang form solid plates, the yin form split faces at the yang's size.
+const RD_CORE: float = 0.55
+func _rd_shells() -> void:
+	var names: Array[String] = ["head", "tail"]
+	for k in range(1, 7):
+		names.append("seg%d_yang" % k)
+		names.append("seg%d_yin" % k)
+	for nm: String in names:
+		var mi: MeshInstance3D = _parts.get(nm)
+		if mi == null or mi.mesh == null:
+			continue
+		var yin: bool = nm.ends_with("_yin")
+		var box: AABB = mi.get_aabb()
+		if yin:
+			var twin: MeshInstance3D = _parts.get(nm.replace("_yin", "_yang"))
+			if twin != null and twin.mesh != null:
+				box = twin.get_aabb()
+		var rd := ArrayMesh.new()
+		for si in range(mi.mesh.get_surface_count()):
+			rd.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, rd_arrays(box, 1.0 if si == 0 else RD_CORE, yin))
+			rd.surface_set_material(si, mi.mesh.surface_get_material(si))
+		mi.mesh = rd
+		mi.set_meta("rd", true)
 
 
 func _setup_materials() -> void:
@@ -439,7 +549,8 @@ func _build_head_ve_and_astrolabe() -> void:
 func _update_head_ve_geometry(flow_s: float, st_key: String) -> void:
 	if _head_ve == null or _head_struts.size() < 6 or _head_tips.size() < 12:
 		return
-	var breath: float = 0.025 * sin(flow_s * 2.4)
+	# (b173) the brain breathes with the wires' activity (the fly brain's glow, the skill lit)
+	var breath: float = 0.025 * (1.0 + 1.5 * brain_glow) * sin(flow_s * 2.4)
 	var ext: float = VE_EXT + breath
 	var fold: float = 0.035 * sin(flow_s * 1.5) + (0.16 if st_key == "coil_rest" else 0.0)
 	_head_ve_pts.resize(12)
@@ -1099,6 +1210,7 @@ func _process(delta: float) -> void:
 		var w_pitch: float = 0.10 * cos(flow_w - float(j) * 0.85) - w.imu_pitch * 0.20 * float(j + 1)
 		_bone_add("whisker.L%d" % (j + 1), Vector3(w_pitch, w_wave, 0.0))
 		_bone_add("whisker.R%d" % (j + 1), Vector3(w_pitch, -w_wave, 0.0))
+	brain_glow = clampf(w.glow_now(), 0.0, 1.0)
 	var e: float = snappedf(0.5 + w.glow_now() + 0.4 * friend_glow, 0.02)
 	if e != _glow_last or moving_line >= 0:
 		_glow_last = e

@@ -57,8 +57,9 @@ func run() -> void:
 			srcs += 1
 	check(srcs == 0, "Live: no strut opens a line (the ball is retired for the dragon) (%d)" % srcs)
 	# (gd6 build 172) on Live Hexy is in its band on top: a tap there is the mascot's bounce
+	# (b173) Hexy crosses the cube's centre on its S path: a tap there is the cube's, never Hexy's
 	cube.tap(cube.hexy_rect().get_center())
-	check(int(stage.get("_touched_ms")) > 0, "a tap on Hexy bounces it (the mascot's tap)")
+	check(not cube.in_face(cube.hexy_rect().get_center()) or int(stage.get("_touched_ms")) == 0, "Hexy over the cube never takes its tap")
 	model.go(3, 2000)
 	model.turn_until_ms = 0
 	screen.refresh(3000)
