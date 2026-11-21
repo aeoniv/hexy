@@ -174,6 +174,7 @@ var stretch: float = 0.0
 var dip: float = 0.0
 var nudge: float = 0.0
 var torus_phase: float = 0.0
+var surge: float = 0.0
 var imu_pitch: float = 0.0
 var imu_roll: float = 0.0
 var imu_yaw_rate: float = 0.0
@@ -228,10 +229,10 @@ func set_imu(grav: Variant, gyro: Variant = null) -> void:
 ## Phase-delayed IMU whip offset (x = roll whip, y = pitch whip) for spine node k (0=head .. 8=tail2).
 func imu_whip(k: int) -> Vector2:
 	var lag: float = float(k) * 0.42
-	var wave: float = sin(torus_phase * 2.5 - lag) * imu_surge * 0.14
+	var wave: float = sin(torus_phase * 2.5 - lag) * (0.16 + imu_surge * 0.14)
 	var gain: float = 0.45 + 0.12 * float(k)
 	var wx: float = imu_roll * gain - imu_yaw_rate * float(k) * 0.025 + wave
-	var wy: float = imu_pitch * gain - imu_pitch_rate * float(k) * 0.025 + cos(torus_phase * 2.5 - lag) * imu_surge * 0.10
+	var wy: float = imu_pitch * gain - imu_pitch_rate * float(k) * 0.025 + cos(torus_phase * 2.5 - lag) * (0.10 + imu_surge * 0.10)
 	return Vector2(wx, wy)
 
 
@@ -289,7 +290,9 @@ func step(dt_in: float) -> void:
 	imu_yaw_rate += (clampf(w_vec.y, -4.0, 4.0) - imu_yaw_rate) * imu_a
 	imu_pitch_rate += (clampf(w_vec.x, -4.0, 4.0) - imu_pitch_rate) * imu_a
 	imu_surge += (target_surge - imu_surge) * imu_a
-	torus_phase = wrapf(torus_phase + dt * (TORUS_OMEGA * speed + imu_surge), 0.0, TAU)
+	surge = 0.32 * sin(torus_phase * 2.0)
+	var eff_speed: float = speed * (1.0 + 0.40 * surge) + imu_surge
+	torus_phase = wrapf(torus_phase + dt * (TORUS_OMEGA * eff_speed), 0.0, TAU)
 
 
 ## Glow with its flicker at time t (calm = steady).
