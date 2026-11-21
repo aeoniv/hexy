@@ -447,7 +447,10 @@ static func gesture_guide(m: Object, back: Dictionary) -> Dictionary:
 			text = "Missed: %s. Again in a moment %s" % [String(gs.why), dots]
 		"name":
 			text = "Learned it. Name it:"
-			for n: String in (GestureSkill.POSE_NAME_CHIPS if String(gs.mode) == "pose" else GestureSkill.NAME_CHIPS):
+			var names: Array = Array(GestureSkill.POSE_NAME_CHIPS if String(gs.mode) == "pose" else GestureSkill.NAME_CHIPS)
+			if String(gs.mode) == "pose" and int(gs.pose_sign) >= 0:
+				names.push_front("sign %d" % (int(gs.pose_sign) + 1))  # Havata's name for the same pose
+			for n: String in names:
 				chips.append({"label": n, "taps": [{"do": "learn_remote", "set": "gname", "v": n}]})
 		"action":
 			text = "What does %s do?" % String(gs.pending_name)

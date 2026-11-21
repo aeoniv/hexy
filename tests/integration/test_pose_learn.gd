@@ -84,9 +84,13 @@ func _initialize() -> void:
 		gs.learn_tick(t)
 		t += 31
 	check(gs.phase == "name" and (gs.examples as Array).size() == GestureSkill.ROUNDS, "three held rounds caught, then the name (%s, %d, %s)" % [gs.phase, (gs.examples as Array).size(), gs.why])
+	check(int(gs.pose_sign) >= 0 and (int(gs.pose_sign) >> 3) & 1 == 1, "(b176) the held pose has Havata's sign, shoulder line yang for arms up (%d)" % int(gs.pose_sign))
+	var HS = load("res://scripts/logic/body/havata_sign.gd")
+	var st: Dictionary = HS.lines(_pose("stand", Vector2(0.5, 0.3), 0.1))
+	check(int(st.lines[3]) == 0 and int(st.lines[1]) == 1, "standing: shoulder yin, knee yang (straight) %s" % str(st.lines))
 	gs.set_name("arms up")
 	var sv: Dictionary = gs.save("sound")
-	check(bool(sv.ok) and String((RemoteMap.customs()[String(sv.id)] as Dictionary).get("kind", "")) == "pose", "saved as a pose with its action (%s)" % str(sv))
+	check(bool(sv.ok) and String((RemoteMap.customs()[String(sv.id)] as Dictionary).get("kind", "")) == "pose" and int((RemoteMap.customs()[String(sv.id)] as Dictionary).get("sign", -1)) == int(gs.pose_sign), "saved as a pose with its action (%s)" % str(sv))
 	check(((RemoteMap.customs()[String(sv.id)] as Dictionary).get("columns", []) as Array).size() > 0, "its fly-brain columns are kept")
 	RemoteMap.reset_cache()
 	if FileAccess.file_exists(MAP):

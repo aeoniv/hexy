@@ -67,6 +67,11 @@ var rows: Array = []  # the last T rows (PackedFloat32Array C each)
 var prows: Array = []
 ## (b176) what the rounds learn: "gesture" (moving, arms and hand) or "pose" (the body held still)
 var mode: String = "gesture"
+## (b176) Havata's sign of the held pose (scripts/logic/body/havata_sign.gd: the six joint lines,
+## its 64 sign poses), -1 until a round caught one; saved with the pose so both twins name it alike.
+const HavataSign = preload("res://scripts/logic/body/havata_sign.gd")
+var pose_sign: int = -1
+var _cap_pose: Array = []
 const POSE_NAME_CHIPS: PackedStringArray = ["stand tall", "arms up", "tree", "warrior"]
 ## A held pose: the joints move less than this (torso units) and the wrists slower than POSE_SPEED.
 const POSE_RANGE: float = 0.35
@@ -152,6 +157,8 @@ func sample(now_ms: int) -> int:
 			prows.pop_front()
 		if phase == "now":
 			_cap.append(pr if mode == "pose" else r)
+			if mode == "pose" and not pose.is_empty():
+				_cap_pose.append(pose)
 		_next_row_ms += ROW_MS
 		added += 1
 		if added > T:  # a long gap: start the grid again from now
@@ -263,6 +270,8 @@ func learning() -> bool:
 
 func begin(now_ms: int, p_mode: String = "gesture") -> Dictionary:
 	mode = "pose" if p_mode == "pose" else "gesture"
+	pose_sign = -1
+	_cap_pose = []
 	var av: Dictionary = skills.available()
 	if not bool(av.ok):
 		phase = "failed"
@@ -320,11 +329,16 @@ func learn_tick(now_ms: int) -> String:
 				_phase_ms = now_ms
 				if bool(j.ok):
 					examples.append(pose_sweep(ex) if mode == "pose" else ex)
+					if mode == "pose":
+						var sg: int = HavataSign.sign_of(_cap_pose)
+						if sg >= 0:
+							pose_sign = sg
 					phase = "caught"
 					if examples.size() >= ROUNDS:
 						_record()
 				else:
 					phase = "missed"
+				_cap_pose = []
 		"caught", "missed":
 			if now_ms - _phase_ms >= NEXT_MS:
 				_arm(now_ms)
@@ -358,7 +372,7 @@ func set_name(name: String) -> void:
 func save(action: String) -> Dictionary:
 	if phase != "action":
 		return {"ok": false, "line": "Nothing to save."}
-	var r: Dictionary = RemoteMap.add_custom(pending_name, action, [], RemoteMap.ME, mode)
+	var r: Dictionary = RemoteMap.add_custom(pending_name, action, [], RemoteMap.ME, mode, pose_sign if mode == "pose" else -1)
 	var id: String = String(r.id)
 	# the columns carry the skill id the engine knows it by: the map id's
 	var sid: String = skill_of(id)
