@@ -85,6 +85,8 @@ const DRAGON_SHADOW_AT: Vector3 = Vector3(0.0, -0.08, -0.13)
 var _rd_gravity: Vector3 = Vector3.ZERO
 ## Tip0 through Tip11, in construction order, carry corners 1 through 12.
 const TIP_CORNER: Array[int] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+## (game) a tap on Hexy: the coil opened ("casting", line 0) or closed ("torus").
+signal hexy_cast_tap(res: Dictionary)
 var creature: Node3D = Creature.new()
 var camera := Camera3D.new()
 var key := DirectionalLight3D.new()
@@ -530,6 +532,7 @@ func cast_tap(px: Vector2, box: Vector2) -> Dictionary:
 	_touched_ms = Clock.now_ms()
 	var res: Dictionary = lung.call("on_user_click", w_pt, _touched_ms)
 	print("hexy cast_tap: ", res)
+	hexy_cast_tap.emit(res)
 	return res
 
 
@@ -753,7 +756,7 @@ func ball_tap(p: Vector2, box: Vector2) -> Dictionary:
 		mascot.tap()
 		if lung != null:
 			lung.call("play_once", "happy")
-			lung.call("on_user_click", null, Clock.now_ms())
+			hexy_cast_tap.emit(lung.call("on_user_click", null, Clock.now_ms()))
 		rd.call("apply_impulse", 1.0)
 		_touched_ms = Clock.now_ms()
 		print("hexy proof: " + mascot.proof(_mascot_t))

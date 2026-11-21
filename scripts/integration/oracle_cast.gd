@@ -112,6 +112,8 @@ signal cast_changed()
 ## Overridable so the suite never stamps on a real phone's last cast — the same
 ## idiom `ledger.state_path` and `practice.store_path` use.
 var store_path := STORE_PATH
+## (game) the line value for throw index i (6..9), from the one cast engine; unset: the old clock throw.
+var feed: Callable = Callable()
 
 ## WHO CAST IT, WHEN, AND WHERE. Plain fields rather than callbacks: the wiring
 ## sets them from the shell once a frame, and a test sets them by hand. Nothing
@@ -456,7 +458,9 @@ func release(_now_ms: int) -> void:
 	if _n >= LINES:
 		return
 	var at := synced_ms()
-	var v := throw_value(at, caster_id, _n)
+	# (game) the one cast engine (q6/cast.gd: shake + brain coins) hands the line in through
+	# `feed`; the clock throw is only the old record's replay for a caller with no feed
+	var v: int = int(feed.call(_n)) if feed.is_valid() else throw_value(at, caster_id, _n)
 	_throws[_n] = v
 	_at_ms[_n] = at
 	_n += 1

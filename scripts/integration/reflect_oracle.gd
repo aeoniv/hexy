@@ -113,6 +113,21 @@ static func _body(a: Dictionary, anchor: float) -> Dictionary:
 		"deg": fposmod(float(a.longitude) - anchor, 360.0)}
 
 
+## (game) A finished cast from the one engine (scripts/integration/hexy_game.gd): its six
+## values signed and kept as Reflect's cast (the past moves back), the tendency counted.
+func take_cast(throws: Array) -> Dictionary:
+	if throws.size() < 6:
+		return {}
+	cast.cancel()
+	var vals: Array = throws.duplicate()
+	cast.feed = func(i: int) -> int: return int(vals[i])
+	var out: Dictionary = {}
+	for i in range(6):
+		out = line_tap(Clock.now_ms())
+	cast.feed = Callable()
+	return out
+
+
 ## ONE TAP ON THE MIDDLE CELL: one line of the cast. Returns the snapshot's cast part.
 func line_tap(now_ms: int) -> Dictionary:
 	if _caster == "":
