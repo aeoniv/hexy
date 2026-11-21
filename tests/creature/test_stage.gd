@@ -86,9 +86,14 @@ func run() -> void:
 	stage.orbit(Vector2(100000, 10000))
 	check(is_equal_approx(stage.mascot._drag.x, stage.MascotScript.DRAG_YAW) and is_equal_approx(stage.mascot._drag.y, stage.MascotScript.DRAG_PITCH), "mascot: the drag is clamped")
 	stage.rd_root.rotation = Vector3.ZERO
+	# (gd7, 6391cf3) Hexy is drawn on top of every page 01..07 now: the stage renders there
+	# and stops only where no Hexy is drawn (08 Out).
 	model.state=3
 	screen.refresh(1000)
-	check(stage.render_target_update_mode==SubViewport.UPDATE_DISABLED, "(cl1) 3D stage stops rendering off Connect, 01 and Live")
+	var on_teach: bool = stage.render_target_update_mode==SubViewport.UPDATE_ALWAYS
+	model.state=8
+	screen.refresh(2000)
+	check(on_teach and stage.render_target_update_mode==SubViewport.UPDATE_DISABLED, "(gd7) 3D stage renders where Hexy is drawn (03) and stops on 08 Out")
 	var code: String = FileAccess.get_file_as_string("res://ui/cube_view.gd")
 	check(not code.contains("func _tensegrity") and not code.contains("func _tens_points"), "old hand-projected core drawing removed")
 	# run1.sh forces --headless: dummy rendering has no image to save.

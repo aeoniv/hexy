@@ -47,16 +47,16 @@ func run() -> void:
 	screen.refresh(1000)
 	check(stage.render_target_update_mode == SubViewport.UPDATE_ALWAYS and stage.transparent_bg, "Live: the stage renders, clear behind the creature")
 	await process_frame
-	var hit: Dictionary = {}
+	# (owner build 159, DRAGON_HOME) the ball stays built but hidden: Hexy is the dragon/lóng.
+	# Its struts no longer open lines (retired); a tap on Hexy is the mascot's bounce.
 	var c: Vector2 = cube.centre
+	var srcs: int = 0
 	for k in range(400):
 		var q: Vector2 = c + Vector2.from_angle(float(k) * 0.37) * R * (0.05 + 0.002 * float(k))
-		var a: Dictionary = cube.face_action_at(q)
-		if String(a.get("do", "")) == "source":
-			hit = a
-			break
-	check(hit.has("i") and int(hit["i"]) >= 0 and int(hit["i"]) < 6, "Live: a touch on a strut opens its line (%s)" % str(hit))
-	check(ball.impulse_wobble > 0.0, "a tap pushes it (the original's touch impulse)")
+		if String(cube.face_action_at(q).get("do", "")) == "source":
+			srcs += 1
+	check(srcs == 0, "Live: no strut opens a line (the ball is retired for the dragon) (%d)" % srcs)
+	check(int(stage.get("_touched_ms")) > 0, "a tap on Hexy bounces it (the mascot's tap)")
 	model.go(3, 2000)
 	model.turn_until_ms = 0
 	screen.refresh(3000)
