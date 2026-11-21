@@ -1513,9 +1513,7 @@ func _process(delta: float) -> void:
 	# Sync inter-vertebral tensegrity spine collars, Qi bead, dorsal fins, tail fan, and reaching limbs
 	for ci in range(mini(carriers.size(), _node_pos.size())):
 		_node_pos[ci] = carriers[ci].position
-	# (b179, owner: no thin lines) no spine collars, no head-to-target tether
-	if _meridian_mi != null:
-		_meridian_mi.visible = false
+	_draw_meridian(carriers.size(), _flow)
 	_animate_dragon_limbs(_flow, clip)
 	if _qi_bead != null and carriers.size() >= 2:
 		var qt: float = fmod(_flow * 1.35, float(carriers.size() - 1))
