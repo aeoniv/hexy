@@ -943,7 +943,9 @@ func _step_model(now: int) -> void:
 
 func _step_creature(now: int) -> void:
 	if creature_stage != null:
-		creature_stage.set_growth(int((last.get("growth", {}) as Dictionary).get("phase", 1)) - 1)
+		var steady: int = int((last.get("growth", {}) as Dictionary).get("phase", 1)) - 1
+		# (game step 7) the higher of the quests' xp level and the steady-days growth (size only)
+		creature_stage.set_growth(int(hexy_game.call("growth_phase", steady)) if hexy_game != null else steady)
 		creature_stage.set_corners(last.get("corners", []) as Array)
 		# (mascot) the states Hexy shows: the agent's turn, the chat, Teach's find, a friend near, the night
 		var turn_state: String = "idle"

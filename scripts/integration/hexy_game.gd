@@ -24,6 +24,12 @@ const FormsScript := preload("res://scripts/logic/q6/forms.gd")
 const HavataSign := preload("res://scripts/logic/body/havata_sign.gd")
 const KingWen := preload("res://scripts/logic/q6/king_wen.gd")
 const MeridianScript := preload("res://scripts/logic/q6/meridian.gd")
+const ProgressScript := preload("res://scripts/logic/q6/progress.gd")
+const RelationScript := preload("res://scripts/logic/q6/relation.gd")
+## (step 8) the bond's two wire kinds, over Mesh.send_wallet (a direct P2P link only)
+const BOND_M: String = "game_bond"
+const BOND_DONE_M: String = "game_bond_done"
+const BOND_RESEND_MS: int = 30000
 
 const META: String = "hexy_game"
 const DONE: String = "Done"
@@ -58,6 +64,14 @@ var _held_sign: int = -1
 var _held_s: float = 0.0
 ## The last cast: its figure and the next one (a form walks toward the next).
 var last_cast: Dictionary = {}
+## (step 9) the chosen goal hexagram (-1 none), kept in goal.json beside the journal
+var goal: int = -1
+var goal_path: String = "user://journal/goal.json"
+## (step 8) the peers' hexagrams heard {id: hex}, the last send per peer, the mesh bound
+var bond_heard: Dictionary = {}
+var _bond_sent: Dictionary = {}
+var _mesh_bound: Object = null
+var mesh_of: Callable = Callable()
 
 var session = null
 var quest: Dictionary = {}
@@ -89,6 +103,10 @@ func bind(m: Object) -> void:
 func set_journal_dir(dir: String) -> void:
 	moves = MovesScript.new(dir.path_join("moves.jsonl"))
 	forms = FormsScript.FormStore.new(dir.path_join("forms.json"))
+	goal_path = dir.path_join("goal.json")
+	_xp_cache = -1
+	goal = -1
+	_load_goal()
 
 
 func _model() -> Object:
@@ -161,6 +179,19 @@ func chip(id: String, label: String) -> Dictionary:
 func typed(text: String) -> bool:
 	var t: String = text.strip_edges()
 	var low: String = t.to_lower()
+	if low in ["path", "journal", "my path"]:
+		journal_now()
+		return true
+	if low == "today":
+		say(ProgressScript.today_line(moves.rows(), Clock.wall_now_ms()))
+		return true
+	if low in ["xp", "level"]:
+		var xp: int = xp_now()
+		say("Level %d, %d XP." % [ProgressScript.level(xp), xp])
+		return true
+	if low == "goal" or low.begins_with("goal "):
+		_goal_typed(low.substr(4).strip_edges() if low.length() > 4 else "")
+		return true
 	if low == "explore":
 		start_cast("explore")
 		return true
@@ -253,7 +284,11 @@ func _finish() -> void:
 	if ro != null and is_instance_valid(ro) and ro.has_method("take_cast"):
 		ro.call("take_cast", session.throws.duplicate())
 	last_cast = {"bits": int(r.bits), "relating": int(r.relating), "moving": int(r.moving), "question": String(session.question)}
-	if explore_next:
+	if session.source == "goal":
+		set_goal(int(r.relating) if int(r.moving) != 0 else int(r.bits))
+		var mine: int = hex_now()
+		say("Your goal: %d %s." % [KingWen.number(goal), KingWen.name(goal)], [], [goal_text(mine)] if mine >= 0 else [])
+	elif explore_next:
 		start_explore(int(r.bits), int(r.moving))
 	else:
 		give_quest(int(r.bits))
@@ -278,12 +313,17 @@ func give_quest(bits: int) -> void:
 	var levels: Array = (rh as Dictionary).get("levels", []) if rh is Dictionary else []
 	var fr: Dictionary = GoalBearing.friend(_tick())
 	var peer: Dictionary = {"id": String(fr.get("id", "")), "name": String(fr.get("name", "A Hexy near"))} if not fr.is_empty() else {}
-	var f: Dictionary = focus_of(bits)
+	var f: Dictionary = goal_focus(bits)
+	if int(f.line) < 0:
+		f = focus_of(bits)
 	quest = QuestScript.pick_line(bits, int(f.line), peer) if int(f.line) >= 0 else QuestScript.pick(bits, levels, peer)
 	_quest_ms = now_of.call()
 	_sense = {"moving_s": 0.0, "still_s": 0.0, "steps": 0, "on": 0, "peer_near": false}
 	print("hexy proof: game_quest lens=%s check=%s line=%d by=%s" % [String(quest.lens), String(quest.check), int(f.line), String(f.by)])
-	quest_drop = say("Next step: " + String(quest.text), [DONE, SKIP], [String(f.why)] if String(f.why) != "" else [])
+	var sub: Array = [String(f.why)] if String(f.why) != "" else []
+	if goal >= 0:
+		sub.append(goal_text(bits))
+	quest_drop = say("Next step: " + String(quest.text), [DONE, SKIP], sub)
 
 
 ## (step 4) Local seconds of the day (a test hands its own).
@@ -312,6 +352,8 @@ func meridian_now() -> void:
 
 
 func _quest_done(tapped: bool) -> Dictionary:
+	if String(quest.get("lens", "")) == "bond":
+		return _bond_local_done(tapped)
 	var ok: bool = FormsScript.done(quest) if String(quest.get("check", "")) == "pose" else QuestScript.checked(quest, _sense_view())
 	if ok or not bool(has_motion.call()):
 		return _quest_end("done", ok)
@@ -322,12 +364,19 @@ func _quest_done(tapped: bool) -> Dictionary:
 
 func _quest_end(result: String, sensed: bool) -> Dictionary:
 	print("hexy proof: game_quest_end result=%s sensed=%s lens=%s" % [result, str(sensed), String(quest.get("lens", ""))])
+	var lv_before: int = ProgressScript.level(xp_now())
+	_xp_cache = -1
 	moves.add({"kind": "quest", "at": Clock.wall_now_ms(), "lens": String(quest.get("lens", "")), "text": String(quest.get("text", "")),
 		"result": result, "sensed": sensed, "hex": int(quest.get("hex", 0)), "to": int(quest.get("to", quest.get("hex", 0))),
 		"poses": quest.get("poses", [])})
 	_close(quest_drop)
 	if result == "done":
-		say("Done, and I felt it." if sensed else "Done.")
+		var gain: int = ProgressScript.xp_of({"kind": "quest", "result": result, "sensed": sensed, "lens": String(quest.get("lens", ""))})
+		say(("Done, and I felt it." if sensed else "Done.") + (" +%d XP." % gain if gain > 0 else ""))
+		var lv_after: int = ProgressScript.level(xp_now())
+		if lv_after > lv_before:
+			print("hexy proof: game_level_up %d xp=%d" % [lv_after, xp_now()])
+			say("Level %d: I grow." % lv_after)
 	quest = {}
 	quest_drop = ""
 	return {"result": result, "sensed": sensed}
@@ -394,8 +443,12 @@ func _process(_delta: float) -> void:
 		_sense["peer_near"] = not GoalBearing.friend(_tick()).is_empty()
 	if not quest.is_empty() and String(quest.get("check", "")) == "pose":
 		_pose_step(dt)
+	elif not quest.is_empty() and String(quest.get("lens", "")) == "bond":
+		if not bool(quest.get("mine_done", false)) and bond_checked(quest, _sense_view()):
+			_bond_local_done(false)
 	elif not quest.is_empty() and QuestScript.checked(quest, _sense_view()):
 		_quest_end("done", true)
+	_bond_step(now)
 	if not explore.is_empty():
 		_explore_step()
 
@@ -592,3 +645,182 @@ func _pose_step(dt: float) -> void:
 			_quest_end("done", true)
 		else:
 			say(FormsScript.next_cue(quest))
+
+
+# --- (step 6) the journal of moves -------------------------------------------------------------
+
+func journal_now() -> void:
+	var ls: Array[String] = ProgressScript.journal_lines(moves.rows())
+	print("hexy proof: game_journal rows=%d" % ls.size())
+	if ls.is_empty():
+		say("Your path is empty yet. Type cast or quest to take a first step.")
+		return
+	say("Your path, newest first:", [], ls)
+
+
+# --- (step 7) xp and levels --------------------------------------------------------------------
+
+var _xp_cache: int = -1
+
+func xp_now() -> int:
+	if _xp_cache < 0:
+		_xp_cache = ProgressScript.total_xp(moves.rows())
+	return _xp_cache
+
+
+## The growth phase shown (0..5): the higher of the xp level and the steady-days phase.
+func growth_phase(steady_phase: int) -> int:
+	return ProgressScript.growth(xp_now(), steady_phase)
+
+
+# --- (step 9) the best-self goal -----------------------------------------------------------------
+
+func _load_goal() -> void:
+	if not FileAccess.file_exists(goal_path):
+		return
+	var v: Variant = JSON.parse_string(FileAccess.get_file_as_string(goal_path))
+	if v is Dictionary and (v as Dictionary).get("goal") != null:
+		goal = int(v.goal) & 63
+
+
+func set_goal(bits: int) -> void:
+	goal = bits & 63 if bits >= 0 else -1
+	DirAccess.make_dir_recursive_absolute(goal_path.get_base_dir())
+	var f: FileAccess = FileAccess.open(goal_path, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify({"goal": goal if goal >= 0 else null}))
+		f.close()
+	print("hexy proof: game_goal hex=%d" % (KingWen.number(goal) if goal >= 0 else 0))
+
+
+func goal_text(bits: int) -> String:
+	var n: int = ProgressScript.goal_distance(bits, goal)
+	if n == 0:
+		return "You are on your goal, %d %s." % [KingWen.number(goal), KingWen.name(goal)]
+	return "%d lines from your goal, %d %s." % [n, KingWen.number(goal), KingWen.name(goal)]
+
+
+## The goal's next line to tend (the shortest Q6 path's first step), {line -1} with no goal.
+func goal_focus(bits: int) -> Dictionary:
+	if goal < 0:
+		return {"line": -1, "by": "", "why": ""}
+	var ln: int = ProgressScript.goal_line(bits, goal)
+	if ln < 0:
+		return {"line": -1, "by": "", "why": ""}
+	return {"line": ln, "by": "goal", "why": "Toward your goal: tend your %s." % MeridianScript.LEVEL[ln]}
+
+
+func _goal_typed(arg: String) -> void:
+	if arg == "":
+		var mine: int = hex_now()
+		var head: String = ("Your goal: %d %s. " % [KingWen.number(goal), KingWen.name(goal)]) if goal >= 0 else "No goal yet. "
+		var sub: Array = ["goal cast: shake for it", "goal NUMBER or NAME: one of the 64", "goal clear: no goal"]
+		if goal >= 0 and mine >= 0:
+			sub.push_front(goal_text(mine))
+		say(head + "Pick the hexagram you want to become.", [], sub)
+		return
+	if arg == "clear":
+		set_goal(-1)
+		say("Goal cleared.")
+		return
+	if arg == "cast":
+		start_cast("goal")
+		return
+	var b: int = ProgressScript.parse_goal(arg)
+	if b < 0:
+		say("I do not know %s. Write a number 1 to 64 or a name, like goal peace." % arg)
+		return
+	set_goal(b)
+	var mine2: int = hex_now()
+	say("Goal set: %d %s." % [KingWen.number(b), KingWen.name(b)], [], [goal_text(mine2)] if mine2 >= 0 else [])
+
+
+# --- (step 8) the friend shared quest --------------------------------------------------------------
+
+func _mesh() -> Object:
+	if mesh_of.is_valid():
+		return mesh_of.call()
+	var r: Object = _ring()
+	return r.get("mesh") if r != null else null
+
+
+func bond_checked(q: Dictionary, s: Dictionary) -> bool:
+	if not bool(s.get("peer_near", false)):
+		return false
+	match String(q.get("check", "")):
+		"walk_near": return int(s.get("steps", 0)) >= int(q.get("steps", 70))
+		"motion_near": return float(s.get("moving_s", 0.0)) >= float(q.get("need_s", 10))
+	return true
+
+
+func _bond_step(now: int) -> void:
+	var me: Object = _mesh()
+	if me == null or not me.has_method("send_wallet"):
+		return
+	if me != _mesh_bound and me.has_signal("wallet_heard"):
+		_mesh_bound = me
+		me.connect("wallet_heard", bond_hear)
+	var mine: int = hex_now()
+	var fr: Dictionary = GoalBearing.friend(_tick())
+	if mine < 0 or fr.is_empty():
+		return
+	var id: String = String(fr.id)
+	if now - int(_bond_sent.get(id, -BOND_RESEND_MS)) < BOND_RESEND_MS:
+		return
+	if bool(me.call("send_wallet", id, {"m": BOND_M, "hex": mine})):
+		_bond_sent[id] = now
+		print("hexy proof: game_bond_sent hex=%d" % mine)
+
+
+func _my_id() -> String:
+	var me: Object = _mesh()
+	return String(me.call("my_id")) if me != null and me.has_method("my_id") else ""
+
+
+## A message from a linked Hexy: its hexagram (offer the shared quest) or its done.
+func bond_hear(peer: String, msg: Dictionary) -> void:
+	var m: String = String(msg.get("m", ""))
+	if m == BOND_M and (msg.get("hex") is int or msg.get("hex") is float):
+		bond_heard[peer] = int(msg.hex) & 63
+		var mine: int = hex_now()
+		if mine < 0 or (String(quest.get("lens", "")) == "bond" and String(quest.get("peer", "")) == peer):
+			return
+		var rel: Dictionary = RelationScript.relate(_my_id(), mine, peer, int(msg.hex))
+		if String(rel.pair_id) == "":
+			return
+		var fr: Dictionary = GoalBearing.friend(_tick())
+		var q: Dictionary = ProgressScript.bond_quest(int(rel.changing_mask), String(fr.get("name", "your friend")))
+		q["peer"] = peer
+		q["pair"] = String(rel.pair_id)
+		q["hex"] = mine
+		q["to"] = int(msg.hex) & 63
+		print("hexy proof: game_bond_quest kind=%s line=%d mask=%d" % [String(q.bond), int(q.line), int(rel.changing_mask)])
+		_give(q)
+		# answer at once so the other phone offers the same quest
+		var me: Object = _mesh()
+		if me != null:
+			me.call("send_wallet", peer, {"m": BOND_M, "hex": mine})
+			_bond_sent[peer] = int(now_of.call())
+	elif m == BOND_DONE_M and String(quest.get("lens", "")) == "bond" and String(msg.get("pair", "")) == String(quest.get("pair", "")):
+		quest["peer_done"] = true
+		print("hexy proof: game_bond_peer_done")
+		if bool(quest.get("mine_done", false)):
+			_quest_end("done", true)
+
+
+func _bond_local_done(tapped: bool) -> Dictionary:
+	if not bond_checked(quest, _sense_view()) and bool(has_motion.call()):
+		if tapped:
+			say("Not sensed yet: both of you, together, near.")
+		return {}
+	if not bool(quest.get("mine_done", false)):
+		quest["mine_done"] = true
+		var me: Object = _mesh()
+		if me != null:
+			me.call("send_wallet", String(quest.peer), {"m": BOND_DONE_M, "pair": String(quest.pair)})
+		print("hexy proof: game_bond_mine_done")
+	if bool(quest.get("peer_done", false)):
+		return _quest_end("done", true)
+	if tapped:
+		say("Done here. Waiting for your friend's phone to feel it too.")
+	return {}
