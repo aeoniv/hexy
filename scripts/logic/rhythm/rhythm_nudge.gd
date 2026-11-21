@@ -90,7 +90,35 @@ static func steadiness(mine: Array) -> Dictionary:
 	for t: int in PHASE_DAYS:
 		if run >= t:
 			phase += 1
-	return {"steady_days": run, "phase": phase, "broke": broke}
+	return {"steady_days": run, "phase": phase, "broke": broke, "lines": steady_lines(by_day, days)}
+
+
+## (b175) STEADY LINES TODAY: six bools, line i (bit i) steady when, over the hours the latest
+## day and the day before both hold, its value matched yesterday's in at least ALIKE_LINES / 6
+## of them (the same basis as a steady day). All false without two consecutive days.
+static func steady_lines(by_day: Dictionary, days: Array) -> Array:
+	var out: Array = [false, false, false, false, false, false]
+	if days.size() < 2:
+		return out
+	var d: int = int(days[days.size() - 1])
+	if int(days[days.size() - 2]) != d - 1:
+		return out
+	var today: Dictionary = by_day[d]
+	var before: Dictionary = by_day[d - 1]
+	var n: int = 0
+	var same: Array = [0, 0, 0, 0, 0, 0]
+	for h: Variant in today:
+		if not before.has(h):
+			continue
+		n += 1
+		for i in range(6):
+			if ((int(today[h]) >> i) & 1) == ((int(before[h]) >> i) & 1):
+				same[i] += 1
+	if n == 0:
+		return out
+	for i in range(6):
+		out[i] = float(same[i]) / float(n) >= ALIKE_LINES / 6.0
+	return out
 
 
 static func _alike(today: Dictionary, before: Dictionary) -> bool:

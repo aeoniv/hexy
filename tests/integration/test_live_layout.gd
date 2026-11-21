@@ -129,17 +129,11 @@ func _run() -> void:
 	tk["birth"] = {"figure": 0b101011, "king_wen": 41, "line": 3, "design": {"figure": 0b011001, "king_wen": 30, "line": 5}}
 	model.update(tk, 2000)
 	screen.refresh(2000)
-	var plan: Array = cube.birth_plan()
-	check(plan.size() == 2, "birth: personality and design, two figures (%d)" % plan.size())
-	var outside: bool = true
-	var lines_ok: bool = true
-	for fig: Dictionary in plan:
-		lines_ok = lines_ok and (fig["bars"] as Array).size() >= 6
-		for bar: Dictionary in fig["bars"]:
-			for p: Vector2 in [bar["a"], bar["b"]]:
-				outside = outside and not sq.grow(-0.5).has_point(p)
-	check(lines_ok and outside, "birth: six lines each, every mark outside the skeleton's square")
-	check(int(plan[0]["king_wen"]) == 41 and int(plan[1]["king_wen"]) == 30, "birth: the figures read tick.birth (41, 30)")
+	check(cube.birth_plan().is_empty(), "(b175) no title hexagrams on Live: the now and next figures live in the Sun and the Moon")
+	tk["birth"]["cross"] = {"p_sun": {"bits": 1, "line": 1}, "d_sun": {"bits": 2, "line": 2}, "p_earth": {"bits": 3, "line": 3}, "d_earth": {"bits": 4, "line": 4}}
+	model.update(tk, 2100)
+	screen.refresh(2100)
+	check(cube.rings_layers().sun.rings.any(func(r): return r.key == "cross_sun"), "(b175) the birth's Sun gates ring the Sun")
 
 	# proof
 	ProofScript.tail.clear()

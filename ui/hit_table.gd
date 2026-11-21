@@ -127,7 +127,7 @@ static func collect(screen: Control, face_name: String) -> Array:
 				_face_hits(out, face_name, f.get("hits"), cube.position, Rect2(cube.get("content")).position, f)
 				# (gd6) Connect's rows and the touched Hexy's acts, under the disc
 				var rows: Control = cube.get("connect_rows")
-				if rows != null and rows.visible:
+				if rows != null and bool(rows.get_meta("live", false)):
 					_face_hits(out, face_name, rows.get("hits"), cube.position, rows.position, rows)
 			if st == 7:
 				_seats(out, cube)
