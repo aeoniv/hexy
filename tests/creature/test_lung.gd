@@ -73,6 +73,35 @@ func run() -> void:
 	b.face_keys(1.0, 0.0, 0.6, 0.8)
 	check(b.face.get_blend_shape_value(int(b._keys["Smile"])) > 0.5 and b.face.get_blend_shape_value(int(b._keys["Open"])) > 0.3,
 		"design: all 6 facial blend shapes (including Smile and Open) are wired")
+	# The casting coil: a tap opens it empty; the cast engine lands the lines (cast_land)
+	var torus_head_sc: float = b.carriers[0].scale.x
+	var c1: Dictionary = b.on_user_click(null, 1000)
+	check(b.cast_mode and b.cast_count == 0 and int(c1.get("line", -1)) == 0, "a tap opens the casting coil with no line yet (no clock throw)")
+	var vals: Array[int] = [7, 9, 8, 6, 7, 8]
+	for i in range(5):
+		b.cast_land(i, vals[i])
+	b.on_user_click(null, 1100)
+	b.cast_land(5, vals[5])
+	check(b.cast_mode and b.cast_throws == vals, "a tap while casting never changes a landed line")
+	for f in range(30):
+		b._process(0.05)
+	var ha: int = b.cast_primary_bits()
+	var hb: int = b.cast_relating_bits()
+	var mv: int = b.cast_moving_bits()
+	var cast_head_sc: float = b.carriers[0].scale.x
+	var head_center_d: float = Vector2(b.carriers[0].position.x, b.carriers[0].position.y).length()
+	var opp_dot: float = Vector2(b.carriers[1].position.x, b.carriers[1].position.y).normalized().dot(Vector2(b.carriers[4].position.x, b.carriers[4].position.y).normalized())
+	check(b.cast_count == 6 and ha == 0b010011 and mv == 0b001010 and mv == (ha ^ hb) and head_center_d < 0.05 and opp_dot < -0.95 and cast_head_sc > torus_head_sc * 1.6 and b._cast_spokes.size() == 6 and b._cast_spoke_beads.size() == 18 and b._cast_glyph_rings.size() == 6 and b._cast_glyph_crosses.size() == 6,
+		"casting coil: head centred (sc %.2f -> %.2f), ring opp=%.2f, H_A=%d H_B=%d M=%d" % [torus_head_sc, cast_head_sc, opp_dot, ha, hb, mv])
+	var seg6_pt := Vector2(b.carriers[1].position.x, b.carriers[1].position.y)
+	var foc_res: Dictionary = b.on_user_click(seg6_pt, 1800)
+	check(b.cast_focus_line == 5 and int(foc_res.get("focused_line", 0)) == 6 and int(foc_res.get("ying_partner", 0)) == 3, "a tap on segment L6 focuses it and its partner L3")
+	b.on_user_click(seg6_pt, 1850)
+	check(b.cast_throws[5] == vals[5], "a second tap on a focused line never re-throws it")
+	b.on_user_click(Vector2.ZERO, 1900)
+	check(b.cast_mode and b.cast_focus_line == -1, "tapping the head while focused clears the focus first")
+	b.on_user_click(Vector2.ZERO, 2000)
+	check(not b.cast_mode, "tapping the head again returns to the torus")
 	b.queue_free()
 	# the stage shows the long
 	StageScript.lung_home = true

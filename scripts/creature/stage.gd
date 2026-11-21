@@ -499,6 +499,40 @@ func head_px() -> Vector2:
 	return Vector2(w.x + scene_box.x * 0.5, scene_box.y * 0.5 - w.y)
 
 
+## True while Hexy is in the screen-filling casting coil.
+func is_casting() -> bool:
+	return lung != null and bool(lung.get("cast_mode"))
+
+
+## True when screen point `px` lands on any of Hexy's 7 live 3D carriers (head or seg6..seg1).
+func hit_hexy(px: Vector2, box: Vector2) -> bool:
+	if lung == null or box.x <= 0.0 or scene_box.x <= 0.0:
+		return false
+	var w_pt := Vector2(px.x - scene_box.x * 0.5, scene_box.y * 0.5 - px.y) / SCENE_PX
+	var hit_r: float = maxf(0.55, float(lung.get("spacing")) * 1.1)
+	var cs: Array = lung.get("carriers")
+	for c in cs:
+		if c is Node3D:
+			var cp := Vector2((c as Node3D).position.x, (c as Node3D).position.y)
+			if w_pt.distance_to(cp) <= hit_r:
+				return true
+	return false
+
+
+## Handles a click/tap on Hexy for the torus <-> casting coil.
+func cast_tap(px: Vector2, box: Vector2) -> Dictionary:
+	if lung == null or box.x <= 0.0:
+		return {}
+	var w_pt: Variant = null
+	if scene_box.x > 0.0:
+		w_pt = Vector2(px.x - scene_box.x * 0.5, scene_box.y * 0.5 - px.y) / SCENE_PX
+	mascot.tap()
+	_touched_ms = Clock.now_ms()
+	var res: Dictionary = lung.call("on_user_click", w_pt, _touched_ms)
+	print("hexy cast_tap: ", res)
+	return res
+
+
 ## (lung_wire) One tick's data for the wires (hexy_view hands the ring's tick).
 func wire_tick(tick: Dictionary) -> void:
 	wire.tick(LungWireScript.read(tick))
@@ -715,10 +749,11 @@ func _frame_ball() -> void:
 func ball_tap(p: Vector2, box: Vector2) -> Dictionary:
 	var point: Vector2 = p * Vector2(size) / box
 	if DRAGON_HOME and ball_disc.has_point(point):
-		# (mascot) look at you and bounce; the original push stays (the body's own impulse)
+		# (mascot) look at you and switch between torus and the casting coil!
 		mascot.tap()
 		if lung != null:
 			lung.call("play_once", "happy")
+			lung.call("on_user_click", null, Clock.now_ms())
 		rd.call("apply_impulse", 1.0)
 		_touched_ms = Clock.now_ms()
 		print("hexy proof: " + mascot.proof(_mascot_t))
