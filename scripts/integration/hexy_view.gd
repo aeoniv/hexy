@@ -594,6 +594,7 @@ func _process(_delta: float) -> void:
 	_attach_live_glass()
 	_attach_teach_find()
 	_attach_reflect_oracle()
+	_attach_game()
 	_attach_learn_pipes()
 	_attach_share_pipes()
 	_attach_agent_chat()
@@ -702,6 +703,21 @@ func _attach_reflect_oracle() -> void:
 	reflect_oracle.model_of = func() -> Object: return model
 	reflect_oracle.screen_of = func() -> Object: return screen
 	add_child(reflect_oracle)
+
+
+## (game, owner GO 2026-11-21) The game on the 64-hexagram board: one cast from shakes, quests,
+## explore (scripts/integration/hexy_game.gd), bound to the model the chat and taps reach.
+const HEXY_GAME_PATH: String = "res://scripts/integration/hexy_game.gd"
+var hexy_game: Node = null
+func _attach_game() -> void:
+	if hexy_game != null or model == null or ring == null or (boot_stage != "" and boot_stage != "done"):
+		return
+	hexy_game = (load(HEXY_GAME_PATH) as GDScript).new()
+	hexy_game.name = "HexyGame"
+	hexy_game.ring_of = func() -> Object: return ring
+	hexy_game.stage_of = func() -> Object: return creature_stage
+	hexy_game.call("bind", model)
+	add_child(hexy_game)
 
 
 ## (gd6, owner-approved Learn redesign: "remove the rectangle inside dashboard; six skill slots

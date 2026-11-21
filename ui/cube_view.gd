@@ -998,6 +998,8 @@ func handle_key_at(p: Vector2) -> Variant:
 	if card_open():
 		var ca: Dictionary = sense_card.call("hit_at", p) if sense_card.call("on_panel", p) else {}
 		return ["card", ca] if sense_card.call("on_panel", p) else ["card_out"]
+	if creature_stage != null and creature_stage.has_method("is_casting") and bool(creature_stage.call("is_casting")):
+		return ["hexy_cast"]
 	var s: int = seat_at(p)
 	if s >= 0:
 		return ["seat", s]
@@ -1054,6 +1056,10 @@ func tap(p: Vector2) -> void:
 		else:
 			_emit("face", {"do": "sense_close", "outside": true})
 		return
+	# When Hexy is in the screen-filling casting coil, route taps to cast_tap()
+	if creature_stage != null and creature_stage.has_method("is_casting") and bool(creature_stage.call("is_casting")):
+		creature_stage.call("cast_tap", p, size)
+		return
 	var st: int = int(model.get("state"))
 	var tf: int = tile_at(p)
 	if tf >= 0:
@@ -1073,11 +1079,16 @@ func tap(p: Vector2) -> void:
 	if not ra.is_empty():
 		_emit("face", ra)
 		return
-	# (b173) Hexy on its S path, outside the cube's disc only: the original's push.
+	# (b173) Hexy on its S path, outside the cube's disc: clicking Hexy enters Casting Mandala!
 	if not in_face(p) and hexy_rect().has_point(p) and p.distance_to(hexy_rect().get_center()) <= hexy_rect().size.x / 2.0:
-		if creature_stage != null and creature_stage.has_method("ball_tap"):
+		if creature_stage != null and creature_stage.has_method("cast_tap"):
+			creature_stage.call("cast_tap", p, size)
+		elif creature_stage != null and creature_stage.has_method("ball_tap"):
 			var hr: Rect2 = hexy_rect()
 			creature_stage.call("ball_tap", p - hr.position, hr.size)
+		return
+	if not in_face(p) and creature_stage != null and creature_stage.has_method("hit_hexy") and bool(creature_stage.call("hit_hexy", p, size)):
+		creature_stage.call("cast_tap", p, size)
 		return
 	if in_face(p):
 		var a: Dictionary = face_action_at(p)
@@ -1535,13 +1546,11 @@ func sky_data() -> Dictionary:
 		dials.append(vals)
 		needles.append(R.call("live_arc", hist, i) if any and hist is Array and not (hist as Array).is_empty() else null)
 	var cm: GDScript = load(CONNECT_MODEL)
-	var cross: Dictionary = {}
 	var mp: Dictionary = {}
 	if model != null and model.get("tick") is Dictionary:
-		cross = cm.call("cross", model)
 		mp = cm.call("moon_pair", model)
 	return {"now": rd.get("hex"), "next": ft.get("figure"), "next_from": ft.get("now"),
-		"dials": dials, "needles": needles, "steady": st.get("lines"), "cross": cross,
+		"dials": dials, "needles": needles, "steady": st.get("lines"),
 		"cast": _cast_now(), "match": mp if mp.get("theirs") is Dictionary else null,
 		"dip": _dip_near(rd.get("nudge")), "radar": _radar_goal(tk)}
 
@@ -1557,7 +1566,11 @@ func _dip_near(n: Variant) -> Variant:
 
 
 ## (b175) The friend near: GoalBearing.goal {deg, m}; null with no peer or no bearing.
+## (game: explore) with no friend's bearing, the ring's goal (tick.goal: the explore walk).
 func _radar_goal(tk: Dictionary) -> Variant:
+	var tg: Variant = tk.get("goal")
+	if tg is Dictionary and String((tg as Dictionary).get("src", "")) == "explore" and (tg as Dictionary).get("deg") != null:
+		return tg
 	var g: Dictionary = (load("res://scripts/integration/goal_bearing.gd") as GDScript).call("goal", tk)
 	return g if String(g.get("id", "")) != "" and g.get("deg") != null else null
 

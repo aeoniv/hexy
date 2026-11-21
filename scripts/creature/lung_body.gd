@@ -175,6 +175,28 @@ var _dorsal_fins: Array[MeshInstance3D] = []
 var _dorsal_fin_mats: Array[StandardMaterial3D] = []
 var _tail_fan: Node3D = null
 var _tap_ripple: float = 0.0
+## Bi-Modal Yin-Yang Torus <-> casting coil:
+## - Outer Ring (60 deg Ouroboros Hexagon around Head): Body RD seg6..seg1 = Primary Hexagram H_A (64)
+## - Center (0,0): Enlarged RD Head + Hollow-Core 6-Strut VE Brain = Relating Hexagram H_B (64)
+## - 6 radial spokes: the moving lines M = H_A XOR H_B
+const CAST_HEX_DEG: Array[float] = [90.0, 30.0, -30.0, -90.0, -150.0, 150.0]
+const SPOKE_BEADS_PER_LINE: int = 3
+var cast_mode: bool = false
+var cast_morph: float = 0.0
+var cast_throws: Array[int] = [0, 0, 0, 0, 0, 0]
+var cast_count: int = 0
+var cast_focus_line: int = -1
+var cast_phase: float = 0.0
+var _cast_pulse_line: int = -1
+var _cast_pulse_amt: float = 0.0
+var _cast_spokes: Array[MeshInstance3D] = []
+var _cast_spoke_mats: Array[StandardMaterial3D] = []
+var _cast_spoke_beads: Array[MeshInstance3D] = []
+var _cast_spoke_bead_mats: Array[StandardMaterial3D] = []
+var _cast_glyph_rings: Array[MeshInstance3D] = []
+var _cast_glyph_ring_mats: Array[StandardMaterial3D] = []
+var _cast_glyph_crosses: Array[MeshInstance3D] = []
+var _cast_glyph_cross_mats: Array[StandardMaterial3D] = []
 ## Four Articulated RD Dragon Limbs with 4-Talon Golden Claws (FL, FR on seg5; BL, BR on seg2):
 var _limb_roots: Array[Node3D] = []
 var _limb_elbows: Array[Node3D] = []
@@ -472,7 +494,7 @@ func _build_head_ve_and_astrolabe() -> void:
 	else:
 		model.add_child(_head_ve)
 
-	# 1. Twelve Cyan/Gold Neural Synapse Tips at the 12 VE Vertices (pointing at the 12 RD face centres)
+	# 1. Twelve Cyan/Gold Neural Synapse Tips at the 12 VE Vertices
 	_head_tips.clear()
 	_head_ve_pts.resize(12)
 	var tip_mat: StandardMaterial3D = Members.material(Color(0.22, 0.92, 1.0))
@@ -634,6 +656,31 @@ func _build_head_ve_and_astrolabe() -> void:
 	_meridian_mi.material_override = m_mat
 	add_child(_meridian_mi)
 
+	# 8. Six 3D Cylindrical Radial Qi Resonance Spokes + 3 Directional Streaming Beads per Spoke
+	_cast_spokes.clear()
+	_cast_spoke_mats.clear()
+	_cast_spoke_beads.clear()
+	_cast_spoke_bead_mats.clear()
+	for si in range(6):
+		var sp_mat: StandardMaterial3D = Members.material(Color(0.24, 0.90, 1.0, 0.72))
+		sp_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		sp_mat.emission_enabled = true
+		sp_mat.emission = Color(0.20, 0.84, 1.0)
+		sp_mat.emission_energy_multiplier = 0.90
+		var sp_rod: MeshInstance3D = Members.rod(self, "CastSpoke_%d" % (si + 1), 0.014, sp_mat)
+		sp_rod.visible = false
+		_cast_spokes.append(sp_rod)
+		_cast_spoke_mats.append(sp_mat)
+		for bi in range(SPOKE_BEADS_PER_LINE):
+			var bd_mat: StandardMaterial3D = Members.material(Color(1.0, 0.92, 0.38))
+			bd_mat.emission_enabled = true
+			bd_mat.emission = Color(1.0, 0.80, 0.22)
+			bd_mat.emission_energy_multiplier = 2.2
+			var bd: MeshInstance3D = Members.tip(self, "CastSpokeBead_%d_%d" % [si + 1, bi], Vector3.ZERO, 0.025, bd_mat)
+			bd.visible = false
+			_cast_spoke_beads.append(bd)
+			_cast_spoke_bead_mats.append(bd_mat)
+
 
 ## Updates the 12 tips, 6 non-intersecting square-face struts, and 24 tension cords of the
 ## Tensegrity Vector Equilibrium (VE / Cuboctahedron Jitterbug) Brain inside Hexy's RD Head.
@@ -641,9 +688,10 @@ func _update_head_ve_geometry(flow_s: float, st_key: String) -> void:
 	if _head_ve == null or _head_struts.size() < 6 or _head_tips.size() < 12:
 		return
 	# (b173) the brain breathes with the wires' activity (the fly brain's glow, the skill lit)
-	var breath: float = 0.025 * (1.0 + 1.5 * brain_glow) * sin(flow_s * 2.4)
-	var ext: float = VE_EXT + breath
-	var fold: float = 0.035 * sin(flow_s * 1.5) + (0.16 if st_key == "coil" else 0.0)
+	var in_cast: bool = cast_mode or cast_morph > 0.08
+	var breath: float = 0.025 * (1.0 + 1.5 * brain_glow) * sin(flow_s * 2.4) + _tap_ripple * 0.10
+	var ext: float = VE_EXT * (1.28 if in_cast else 1.0) + breath
+	var fold: float = 0.035 * sin(flow_s * 1.5) + (0.16 if st_key == "coil" else 0.0) + _tap_ripple * 0.22
 	_head_ve_pts.resize(12)
 	for i in range(6):
 		var a: int = VE_STRUT_PAIRS[i][0]
@@ -651,9 +699,16 @@ func _update_head_ve_geometry(flow_s: float, st_key: String) -> void:
 		var centre: Vector3 = (VE_REST_VERTS[a] + VE_REST_VERTS[b]) * 0.5
 		var dir: Vector3 = (VE_REST_VERTS[b] - VE_REST_VERTS[a]).normalized()
 		var base_len: float = VE_REST_VERTS[a].distance_to(VE_REST_VERTS[b])
-		var is_fed: bool = ((fresh_bits >> i) & 1) == 1
-		var is_yang: bool = ((bits >> i) & 1) == 1
-		var delta_len: float = 0.0 if not is_fed else (ext if is_yang else -ext)
+		var delta_len: float = 0.0
+		if in_cast:
+			var tv: int = cast_throws[i]
+			if tv != 0:
+				var fut_yang: bool = (tv == 6 or tv == 7) # Head VE Strut encodes Relating Hexagram H_B (64)!
+				delta_len = ext if fut_yang else -ext
+		else:
+			var is_fed: bool = ((fresh_bits >> i) & 1) == 1
+			var is_yang: bool = ((bits >> i) & 1) == 1
+			delta_len = 0.0 if not is_fed else (ext if is_yang else -ext)
 		var half: float = (base_len + delta_len) * VE_R * 0.5
 		var axis: Vector3 = centre.normalized() if centre.length_squared() > 0.001 else Vector3.UP
 		var turned: Vector3 = dir.rotated(axis, fold * PI * 0.25) if fold != 0.0 else dir
@@ -668,22 +723,66 @@ func _update_head_ve_geometry(flow_s: float, st_key: String) -> void:
 		var a: int = VE_STRUT_PAIRS[i][0]
 		var b: int = VE_STRUT_PAIRS[i][1]
 		Members.endpoints(_head_struts[i], _head_ve_pts[a], _head_ve_pts[b])
-		var is_mov: bool = (moving_line == i)
-		var is_fed: bool = ((fresh_bits >> i) & 1) == 1
-		var is_yang: bool = ((bits >> i) & 1) == 1
 		var sm: StandardMaterial3D = _head_strut_mats[i]
-		if not is_fed:
-			sm.albedo_color = Color(0.42, 0.50, 0.58)
-		elif is_mov:
-			sm.albedo_color = Color(1.0, 0.94, 0.28).lerp(Color.WHITE, pulse_mov * 0.55)
-		elif is_yang:
-			sm.albedo_color = Color(0.96, 0.76, 0.22)
+		if in_cast:
+			var tv: int = cast_throws[i]
+			var is_mov_c: bool = (tv == 6 or tv == 9)
+			var fut_yang: bool = (tv == 6 or tv == 7)
+			var is_just: bool = (_cast_pulse_line == i and _cast_pulse_amt > 0.1)
+			var has_focus: bool = (cast_focus_line >= 0)
+			var is_foc: bool = (cast_focus_line == i)
+			var is_ying_p: bool = (has_focus and i == ((cast_focus_line + 3) % 6))
+			var col_s: Color
+			var em_e: float = 1.0
+			if tv == 0:
+				col_s = Color(0.34, 0.44, 0.56)
+				em_e = 0.25
+			elif is_just or is_foc:
+				col_s = Color(1.0, 0.96, 0.52) if is_mov_c else Color(0.75, 0.98, 1.0)
+				em_e = 2.2
+			elif is_mov_c:
+				col_s = Color(1.0, 0.90, 0.26).lerp(Color(1.0, 0.98, 0.78), pulse_mov * 0.55)
+				em_e = 1.75 + 0.45 * pulse_mov
+			elif fut_yang:
+				col_s = Color(0.98, 0.78, 0.22)
+				em_e = 1.15
+			else:
+				col_s = Color(0.20, 0.72, 1.0)
+				em_e = 1.10
+			if has_focus and not is_foc and not is_ying_p:
+				col_s = col_s.darkened(0.45)
+				em_e *= 0.35
+			elif is_ying_p:
+				em_e *= 1.35
+			sm.albedo_color = col_s
+			sm.emission = col_s
+			sm.emission_energy_multiplier = em_e
 		else:
-			sm.albedo_color = Color(0.20, 0.68, 0.96)
+			var is_mov: bool = (moving_line == i)
+			var is_fed: bool = ((fresh_bits >> i) & 1) == 1
+			var is_yang: bool = ((bits >> i) & 1) == 1
+			if not is_fed:
+				sm.albedo_color = Color(0.42, 0.50, 0.58)
+				sm.emission = Color(0.20, 0.28, 0.38)
+				sm.emission_energy_multiplier = 0.30
+			elif is_mov:
+				var mc: Color = Color(1.0, 0.94, 0.28).lerp(Color.WHITE, pulse_mov * 0.55)
+				sm.albedo_color = mc
+				sm.emission = mc
+				sm.emission_energy_multiplier = 1.85
+			elif is_yang:
+				sm.albedo_color = Color(0.96, 0.76, 0.22)
+				sm.emission = Color(0.96, 0.74, 0.20)
+				sm.emission_energy_multiplier = 1.05
+			else:
+				sm.albedo_color = Color(0.20, 0.68, 0.96)
+				sm.emission = Color(0.16, 0.64, 0.96)
+				sm.emission_energy_multiplier = 0.95
 
 	var cord_base := Color(0.22, 0.88, 1.0, 0.84)
 	var cord_stretch := Color(1.0, 0.28, 0.75, 0.95)
 	var cord_mov := Color(1.0, 0.95, 0.35, 0.98)
+	var mv_mask: int = cast_moving_bits() if in_cast else ((1 << moving_line) if (moving_line >= 0 and moving_line < 6) else 0)
 	for c in range(_head_cords.size()):
 		var ca: int = VE_CORDS[c][0]
 		var cb: int = VE_CORDS[c][1]
@@ -692,10 +791,12 @@ func _update_head_ve_geometry(flow_s: float, st_key: String) -> void:
 		Members.endpoints(_head_cords[c], pa, pb)
 		var strain: float = clampf((pa.distance_to(pb) - VE_R) / (0.25 * VE_R), 0.0, 1.0)
 		var col: Color = cord_base.lerp(cord_stretch, strain)
-		if moving_line >= 0 and moving_line < 6:
-			var m_pair: Array = VE_STRUT_PAIRS[moving_line]
-			if ca == m_pair[0] or ca == m_pair[1] or cb == m_pair[0] or cb == m_pair[1]:
-				col = col.lerp(cord_mov, 0.72)
+		for li in range(6):
+			if ((mv_mask >> li) & 1) == 1:
+				var m_pair: Array = VE_STRUT_PAIRS[li]
+				if ca == m_pair[0] or ca == m_pair[1] or cb == m_pair[0] or cb == m_pair[1]:
+					col = col.lerp(cord_mov, 0.78)
+					break
 		_head_cord_mats[c].albedo_color = col
 
 
@@ -978,10 +1079,43 @@ func _make_fin_mesh(fin_len: float, fin_h: float, fin_w: float) -> ArrayMesh:
 	return st.commit()
 
 
+## Helper: builds a 3D Golden Converging Cross-Star (`x` for Old Yin 6) in the XY plane
+## with 4 beveled diamond rods framing the RD cell without obscuring its fusing crystal core.
+func _make_cross_star_mesh(r_inner: float, r_outer: float, arm_w: float, half_z: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for ai in range(4):
+		var ang: float = PI * 0.25 + float(ai) * PI * 0.5
+		var d := Vector3(cos(ang), sin(ang), 0.0)
+		var p := Vector3(-sin(ang), cos(ang), 0.0)
+		var v_in: Vector3 = d * r_inner
+		var v_out: Vector3 = d * r_outer
+		var v_mid: Vector3 = d * ((r_inner + r_outer) * 0.52)
+		var v_l: Vector3 = v_mid + p * arm_w
+		var v_r: Vector3 = v_mid - p * arm_w
+		var v_f: Vector3 = v_mid + Vector3(0.0, 0.0, half_z)
+		var v_b: Vector3 = v_mid + Vector3(0.0, 0.0, -half_z)
+		var tris: Array = [
+			[v_in, v_l, v_f], [v_in, v_f, v_r], [v_out, v_f, v_l], [v_out, v_r, v_f],
+			[v_in, v_b, v_l], [v_in, v_r, v_b], [v_out, v_l, v_b], [v_out, v_b, v_r],
+		]
+		for tri in tris:
+			var a: Vector3 = tri[0]
+			var b: Vector3 = tri[1]
+			var c: Vector3 = tri[2]
+			var n: Vector3 = (b - a).cross(c - a).normalized()
+			st.set_normal(n)
+			st.add_vertex(a)
+			st.add_vertex(b)
+			st.add_vertex(c)
+	return st.commit()
+
+
 ## Builds the Sculpted Blue & Gold Lóng Silhouette Anatomy:
 ## - Branching Golden-Rimmed Crystal Stag Antlers & Sapphire Mane Fins on the RD Head
 ## - Dorsal Crystal Spine Ridge Fins along seg6..seg1
 ## - 3-Frond Layered Imperial Lotus / Phoenix Crystal Tail Fan on tail1
+## - 3D Traditional I Ching Changing-Line Halos (o Ring for Old Yang 9, x Cross-Star for Old Yin 6)
 func _build_long_anatomy() -> void:
 	_dorsal_fins.clear()
 	_dorsal_fin_mats.clear()
@@ -1059,6 +1193,48 @@ func _build_long_anatomy() -> void:
 			_tail_fan.add_child(fr)
 		var t_rib: MeshInstance3D = Members.rod(_tail_fan, "TailGoldSpine", 0.0085, gold_mat)
 		Members.endpoints(t_rib, Vector3.ZERO, Vector3(0.0, 0.05, -0.35))
+
+	# 4. 3D Traditional I Ching Changing-Line Halos on carriers[1..6] (indexed by line_idx 0..5):
+	#    - Old Yang (9): 3D Golden Open Solar Ring (o) pulsing outward
+	#    - Old Yin (6):  3D Golden Converging Cross-Star (x) drawing inward
+	_cast_glyph_rings.clear()
+	_cast_glyph_ring_mats.clear()
+	_cast_glyph_crosses.clear()
+	_cast_glyph_cross_mats.clear()
+	if carriers.size() >= 7:
+		var ring_mesh := TorusMesh.new()
+		ring_mesh.inner_radius = 0.215
+		ring_mesh.outer_radius = 0.252
+		ring_mesh.rings = 28
+		ring_mesh.ring_segments = 10
+		var cross_mesh: ArrayMesh = _make_cross_star_mesh(0.185, 0.285, 0.022, 0.018)
+		for line_idx in range(6):
+			var ci: int = 6 - line_idx # line 0 -> carriers[6] (seg1) .. line 5 -> carriers[1] (seg6)
+			var r_mat: StandardMaterial3D = Members.material(Color(1.0, 0.88, 0.30))
+			r_mat.emission_enabled = true
+			r_mat.emission = Color(1.0, 0.80, 0.20)
+			r_mat.emission_energy_multiplier = 1.9
+			var r_mi := MeshInstance3D.new()
+			r_mi.name = "CastGlyphRing_%d" % (line_idx + 1)
+			r_mi.mesh = ring_mesh
+			r_mi.material_override = r_mat
+			r_mi.visible = false
+			carriers[ci].add_child(r_mi)
+			_cast_glyph_rings.append(r_mi)
+			_cast_glyph_ring_mats.append(r_mat)
+
+			var x_mat: StandardMaterial3D = Members.material(Color(1.0, 0.86, 0.28))
+			x_mat.emission_enabled = true
+			x_mat.emission = Color(1.0, 0.78, 0.22)
+			x_mat.emission_energy_multiplier = 1.9
+			var x_mi := MeshInstance3D.new()
+			x_mi.name = "CastGlyphCross_%d" % (line_idx + 1)
+			x_mi.mesh = cross_mesh
+			x_mi.material_override = x_mat
+			x_mi.visible = false
+			carriers[ci].add_child(x_mi)
+			_cast_glyph_crosses.append(x_mi)
+			_cast_glyph_cross_mats.append(x_mat)
 
 
 ## Shows the phase's parts, each segment in its line's form; every _yin hidden
@@ -1280,6 +1456,7 @@ func _setup_trail_body() -> void:
 	# (the lóng chases it); the Moon pole follows behind the tail: both ride the trail too
 	_pearl_mi = _parts.get("pearl")
 	if _pearl_mi != null:
+		_pearl_mi.owner = null
 		_pearl_mi.reparent(self, false)
 	if _moon_pole != null:
 		_moon_pole.reparent(self, false)
@@ -1414,7 +1591,199 @@ static func _num(v: Variant, dflt: float) -> float:
 	return float(v) if (v is float or v is int) and is_finite(float(v)) else dflt
 
 
-## Places the seven parts on the trail (no allocation).
+## ── THE CASTING COIL API ────────────────────────────────────────────────────
+
+## Primary Hexagram H_A (64 states, bit i = line i+1), displayed by the 6 outer Body RD Cells seg1..seg6.
+func cast_primary_bits() -> int:
+	var ha: int = 0
+	for i in range(6):
+		var v: int = cast_throws[i]
+		if v == 7 or v == 9:
+			ha |= 1 << i
+	return ha
+
+
+## Relating / Future Hexagram H_B (64 states), displayed by the 6 inner Head Tensegrity VE Brain Struts.
+func cast_relating_bits() -> int:
+	var hb: int = 0
+	for i in range(6):
+		var v: int = cast_throws[i]
+		if v == 6 or v == 7:
+			hb |= 1 << i
+	return hb
+
+
+## Moving / Changing Line Mask M = H_A XOR H_B (64 states), displayed by the 6 Radial Qi Resonance Spokes.
+func cast_moving_bits() -> int:
+	var mv: int = 0
+	for i in range(6):
+		var v: int = cast_throws[i]
+		if v == 6 or v == 9:
+			mv |= 1 << i
+	return mv
+
+
+
+
+## Tap on Hexy: the torus opens into the casting coil (empty: the lines land from the cast
+## engine through cast_land, one per shake), a tap on a landed segment focuses that line and
+## its opposite partner, a tap on the head clears the focus, then returns to the torus.
+func on_user_click(world_pt: Variant = null, _seed_ms: int = -1) -> Dictionary:
+	_tap_ripple = 1.0
+	if not cast_mode:
+		cast_begin()
+		return {"mode": "casting", "line": 0}
+	if cast_count < 6:
+		return {"mode": "casting", "line": cast_count}
+	if world_pt is Vector2 and carriers.size() >= 7:
+		var pt: Vector2 = world_pt as Vector2
+		var hit_r: float = maxf(0.35, minf(scene_size.x, scene_size.y) * 0.14)
+		for ci in range(1, 7):
+			var cpos := Vector2(carriers[ci].position.x, carriers[ci].position.y)
+			if pt.distance_to(cpos) <= hit_r:
+				var line_idx: int = 6 - ci # carriers[1]=seg6 (line 5) .. carriers[6]=seg1 (line 0)
+				if cast_focus_line != line_idx:
+					cast_focus_line = line_idx
+					_cast_pulse_line = line_idx
+					_cast_pulse_amt = 1.0
+					_sync_cast_to_body()
+					return {"mode": "casting", "focused_line": line_idx + 1,
+						"ying_partner": ((line_idx + 3) % 6) + 1, "throw": cast_throws[line_idx]}
+				return {"mode": "casting", "focused_line": line_idx + 1, "throw": cast_throws[line_idx]}
+	if cast_focus_line >= 0:
+		cast_focus_line = -1
+		_sync_cast_to_body()
+		return {"mode": "casting", "focused_line": 0}
+	cast_end()
+	return {"mode": "torus"}
+
+
+## The coil opens with no line yet.
+func cast_begin() -> void:
+	cast_mode = true
+	cast_throws = [0, 0, 0, 0, 0, 0]
+	cast_count = 0
+	cast_focus_line = -1
+	_sync_cast_to_body()
+
+
+## One line lands (0 = bottom), its value 6/7/8/9 from the cast engine.
+func cast_land(line_idx: int, value: int) -> void:
+	if not cast_mode:
+		cast_begin()
+	if line_idx < 0 or line_idx > 5 or not (value in [6, 7, 8, 9]):
+		return
+	cast_throws[line_idx] = value
+	cast_count = maxi(cast_count, line_idx + 1)
+	_cast_pulse_line = line_idx
+	_cast_pulse_amt = 1.0
+	_sync_cast_to_body()
+
+
+## Back to the torus, the cast kept on the body.
+func cast_end() -> void:
+	cast_mode = false
+	cast_focus_line = -1
+	_sync_cast_to_body()
+
+
+func _sync_cast_to_body() -> void:
+	var ha: int = cast_primary_bits()
+	var mv: int = cast_moving_bits()
+	var first_mov: int = -1
+	for i in range(6):
+		if ((mv >> i) & 1) == 1:
+			first_mov = i
+			break
+	if bits != ha:
+		bits = ha
+	var on: PackedStringArray = LungScript.visible_nodes(phase, bits)
+	for n: String in _parts:
+		(_parts[n] as Node3D).visible = on.has(n)
+	moving_line = first_mov
+	_apply_moving_tint()
+
+
+## Drives live directional 3D core metamorphosis in Casting Mode:
+## - x6 (Old Yin -> Yang): twin Yin crystal breathes toward center and fuses into solid golden Yang at cast_phase >= 0.50!
+## - o9 (Old Yang -> Yin): solid golden Yang crystal splits into twin golden-sapphire Yin plates at cast_phase >= 0.50!
+## - 7 / 8 (Static lines): remain completely calm and invariant.
+func _update_cast_metamorphosis() -> void:
+	var in_cast: bool = cast_mode or cast_morph > 0.25
+	if not in_cast:
+		var on: PackedStringArray = LungScript.visible_nodes(phase, bits)
+		for idx in range(1, 7):
+			var yang_mi: MeshInstance3D = _parts.get("seg%d_yang" % idx)
+			var yin_mi: MeshInstance3D = _parts.get("seg%d_yin" % idx)
+			if yang_mi != null:
+				yang_mi.visible = on.has("seg%d_yang" % idx)
+			if yin_mi != null:
+				yin_mi.visible = on.has("seg%d_yin" % idx)
+		return
+	var has_focus: bool = (cast_focus_line >= 0)
+	var ying_line: int = (cast_focus_line + 3) % 6 if has_focus else -1
+	var mid_flare: float = 1.0 - absf(cast_phase * 2.0 - 1.0) # peaks 1.0 right at the 0.50 polarity flip!
+	for line_idx in range(6):
+		var seg_num: int = line_idx + 1
+		var tv: int = cast_throws[line_idx]
+		var yang_mi: MeshInstance3D = _parts.get("seg%d_yang" % seg_num)
+		var yin_mi: MeshInstance3D = _parts.get("seg%d_yin" % seg_num)
+		var show_yang: bool = true
+		if tv == 7:
+			show_yang = true
+		elif tv == 8:
+			show_yang = false
+		elif tv == 6:
+			# x6 Fusing: Yin (0) -> Yang (1)
+			show_yang = (cast_phase >= 0.50)
+		elif tv == 9:
+			# o9 Splitting: Yang (1) -> Yin (0)
+			show_yang = (cast_phase < 0.50)
+		else:
+			show_yang = ((bits >> line_idx) & 1) == 1
+		if yang_mi != null:
+			yang_mi.visible = show_yang
+		if yin_mi != null:
+			yin_mi.visible = not show_yang
+		var is_mov_c: bool = (tv == 6 or tv == 9)
+		var is_foc: bool = (cast_focus_line == line_idx)
+		var is_ying_p: bool = (has_focus and line_idx == ying_line)
+		var focus_e: float = 1.45 if is_foc else (1.15 if is_ying_p else (0.38 if has_focus else 1.0))
+		if line_idx < _yang_mats.size():
+			var ym: StandardMaterial3D = _yang_mats[line_idx]
+			if tv == 0:
+				ym.albedo_color = Color(0.32, 0.42, 0.54)
+				ym.emission = Color(0.10, 0.18, 0.28)
+				ym.emission_energy_multiplier = 0.45 * focus_e
+			elif is_mov_c:
+				var gold_a := Color(1.0, 0.86, 0.26)
+				var gold_hi := Color(1.0, 0.98, 0.72)
+				ym.albedo_color = gold_a.lerp(gold_hi, mid_flare * 0.75)
+				ym.emission = Color(1.0, 0.78, 0.18).lerp(gold_hi, mid_flare * 0.55)
+				ym.emission_energy_multiplier = (1.85 + 0.95 * mid_flare) * focus_e
+			else:
+				ym.albedo_color = Color(0.22, 0.95, 1.0)
+				ym.emission = Color(0.14, 0.86, 0.98)
+				ym.emission_energy_multiplier = 1.35 * focus_e
+		if line_idx < _yin_mats.size():
+			var nm: StandardMaterial3D = _yin_mats[line_idx]
+			if tv == 0:
+				nm.albedo_color = Color(0.28, 0.36, 0.48)
+				nm.emission = Color(0.08, 0.14, 0.24)
+				nm.emission_energy_multiplier = 0.40 * focus_e
+			elif is_mov_c:
+				var col_m: Color = Color(1.0, 0.80, 0.28).lerp(Color(0.36, 0.82, 1.0), 0.30 if tv == 9 else 0.18)
+				nm.albedo_color = col_m.lerp(Color(1.0, 0.96, 0.68), mid_flare * 0.65)
+				nm.emission = Color(1.0, 0.74, 0.20).lerp(Color(0.30, 0.76, 1.0), 0.22 if tv == 9 else 0.08)
+				nm.emission_energy_multiplier = (1.75 + 0.90 * mid_flare) * focus_e
+			else:
+				nm.albedo_color = Color(0.24, 0.56, 1.0)
+				nm.emission = Color(0.18, 0.48, 0.98)
+				nm.emission_energy_multiplier = 1.25 * focus_e
+
+
+## Places the seven parts on the trail, smoothly morphing into the screen-filling Head-Centered
+## 60-degree casting coil when cast_morph > 0 (no allocation).
 func place_body() -> void:
 	if carriers.is_empty():
 		return
@@ -1442,6 +1811,11 @@ func place_body() -> void:
 		part_tan[k] = part_tan[k - 1]
 		part_pos[k] = part_pos[k - 1] - part_tan[k] * spacing
 		k += 1
+	var m_s: float = cast_morph * cast_morph * (3.0 - 2.0 * cast_morph)
+	var cast_span: float = minf(scene_size.x, scene_size.y)
+	var r_cast: float = cast_span * 0.365
+	var head_cast_sc: float = maxf(_part_scale * 2.15, (cast_span * 0.32) / maxf(_carrier_size, 0.01))
+	var body_cast_sc: float = maxf(_part_scale * 1.48, (cast_span * 0.175) / maxf(_carrier_size, 0.01))
 	var n_last: float = float(TRAIL_PARTS.size() - 1)
 	for i in range(TRAIL_PARTS.size()):
 		var tan: Vector2 = part_tan[i]
@@ -1459,22 +1833,186 @@ func place_body() -> void:
 		var breath: float = 1.0 + 0.04 * sin(_t * 2.0 - float(i) * 0.7)
 		if i >= 1 and moving_line == 6 - i:
 			breath *= 1.08
-		var bas := Basis(x, fwd.cross(x).normalized(), fwd).scaled(Vector3.ONE * (_part_scale * breath))
-		carriers[i].transform = Transform3D(bas, Vector3(p2.x, p2.y, -0.02 * float(i)))
+		var torus_pos := Vector3(p2.x, p2.y, -0.02 * float(i))
+		var torus_q: Quaternion = Basis(x, fwd.cross(x).normalized(), fwd).get_rotation_quaternion()
+		var torus_sc: float = _part_scale * breath
+
+		if m_s <= 0.001:
+			carriers[i].transform = Transform3D(Basis(torus_q).scaled(Vector3.ONE * torus_sc), torus_pos)
+		else:
+			var cast_pos: Vector3
+			var cast_q: Quaternion
+			var cast_sc: float
+			if i == 0:
+				# Enlarged RD Head + Hollow-Core VE Brain locked at EXACT CENTER (0,0,+0.35)!
+				cast_pos = Vector3(0.0, 0.0, 0.35)
+				cast_q = Quaternion.from_euler(Vector3(0.18 + sin(_t * 0.7) * 0.05, 0.12 + cos(_t * 0.6) * 0.05, 0.0))
+				cast_sc = head_cast_sc * (1.0 + 0.03 * sin(_t * 2.4) + _tap_ripple * 0.08)
+			else:
+				# 6 Outer Body RD Cells on the 60-degree Ouroboros Hexagon around the centered Head!
+				var line_idx: int = 6 - i # i=1 -> seg6 (line 5) .. i=6 -> seg1 (line 0)
+				var ang: float = deg_to_rad(CAST_HEX_DEG[i - 1]) + sin(_t * 0.55) * 0.025
+				var tv: int = cast_throws[line_idx]
+				var is_ghost: bool = (tv == 0)
+				var is_mov_c: bool = (tv == 6 or tv == 9)
+				var is_next: bool = (cast_count == line_idx and cast_count < 6)
+				var has_focus: bool = (cast_focus_line >= 0)
+				var is_foc: bool = (cast_focus_line == line_idx)
+				var is_ying_p: bool = (has_focus and line_idx == ((cast_focus_line + 3) % 6))
+				var z_pop: float = 0.16 if is_foc else (0.06 if is_ying_p else (-0.06 if has_focus else 0.0))
+				cast_pos = Vector3(cos(ang) * r_cast, sin(ang) * r_cast, 0.08 * sin(ang * 3.0 + _t) + z_pop)
+				# Orient each outer RD cell along the Ouroboros tangent with a clear 3/4 showcase tilt
+				var tang_ring := Vector3(sin(ang), -cos(ang), 0.0)
+				var out_rad := Vector3(cos(ang), sin(ang), 0.45).normalized()
+				var side_ring: Vector3 = out_rad.cross(tang_ring).normalized()
+				cast_q = Basis(side_ring, tang_ring.cross(side_ring).normalized(), tang_ring).get_rotation_quaternion()
+				var mult_c: float = 0.66 if is_ghost else (1.12 + 0.05 * sin(_t * 6.0) if is_mov_c else 1.0)
+				if is_next:
+					mult_c = 0.76 + 0.08 * sin(_t * 5.0)
+				if is_foc:
+					mult_c *= 1.22
+				elif is_ying_p:
+					mult_c *= 1.08
+				elif has_focus:
+					mult_c *= 0.80
+				cast_sc = body_cast_sc * mult_c
+			var fin_pos: Vector3 = torus_pos.lerp(cast_pos, m_s)
+			var fin_q: Quaternion = torus_q.slerp(cast_q, m_s)
+			var fin_sc: float = lerpf(torus_sc, cast_sc, m_s)
+			carriers[i].transform = Transform3D(Basis(fin_q).scaled(Vector3.ONE * fin_sc), fin_pos)
+
+	# Update 3D Traditional I Ching Halos (o Solar Ring for Old Yang 9, x Converging Cross-Star for Old Yin 6)
+	if _cast_glyph_rings.size() == 6 and _cast_glyph_crosses.size() == 6 and carriers.size() >= 7:
+		var has_focus_h: bool = (cast_focus_line >= 0)
+		var ying_h: int = (cast_focus_line + 3) % 6 if has_focus_h else -1
+		for line_idx in range(6):
+			var ci: int = 6 - line_idx
+			var r_mi: MeshInstance3D = _cast_glyph_rings[line_idx]
+			var x_mi: MeshInstance3D = _cast_glyph_crosses[line_idx]
+			var tv: int = cast_throws[line_idx]
+			if m_s <= 0.15 or (tv != 6 and tv != 9):
+				r_mi.visible = false
+				x_mi.visible = false
+				continue
+			var inv_b: Basis = carriers[ci].basis.orthonormalized().inverse()
+			var focus_boost: float = 1.35 if cast_focus_line == line_idx else (1.10 if line_idx == ying_h else (0.55 if has_focus_h else 1.0))
+			if tv == 9:
+				# o9 Old Yang (1 -> 0): pulsing outward golden solar ring facing the viewer
+				r_mi.visible = true
+				x_mi.visible = false
+				var sc_r: float = (0.98 + 0.12 * cast_phase) * m_s
+				r_mi.transform = Transform3D(inv_b * Basis.from_euler(Vector3(PI * 0.5, 0.0, 0.0)).scaled(Vector3.ONE * sc_r), Vector3.ZERO)
+				_cast_glyph_ring_mats[line_idx].emission_energy_multiplier = (1.85 + 0.65 * cast_phase) * focus_boost
+			else:
+				# x6 Old Yin (0 -> 1): converging golden cross-star drawing inward toward fusion
+				r_mi.visible = false
+				x_mi.visible = true
+				var sc_x: float = (1.12 - 0.14 * cast_phase) * m_s
+				x_mi.transform = Transform3D(inv_b.scaled(Vector3.ONE * sc_x), Vector3.ZERO)
+				_cast_glyph_cross_mats[line_idx].emission_energy_multiplier = (1.85 + 0.75 * (1.0 - absf(cast_phase * 2.0 - 1.0))) * focus_boost
+
 	var lead: Vector2 = head_p + Vector2.from_angle(head_ang) * spacing * 1.6
 	var bob: Vector2 = Vector2(0.0, spacing * 0.15 * sin(_t * 2.6))
 	if _pearl_mi != null:
 		_pearl_mi.visible = phase >= 0
-		var pp: Vector2 = lead + bob
-		_pearl_mi.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * _part_scale), Vector3(pp.x, pp.y, 0.05))
+		var pp_torus := Vector3(lead.x + bob.x, lead.y + bob.y, 0.05)
+		var pp_cast := Vector3(r_cast * 1.05, r_cast * 1.05, 0.10)
+		var pp_fin: Vector3 = pp_torus.lerp(pp_cast, m_s)
+		var sc_p: float = lerpf(_part_scale, body_cast_sc * 0.72, m_s)
+		_pearl_mi.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * sc_p), pp_fin)
 	if _moon_pole != null:
 		var tail: Vector2 = part_pos[part_pos.size() - 1] - part_tan[part_tan.size() - 1] * spacing * 1.4 - bob
 		_moon_pole.visible = phase >= 1
-		_moon_pole.transform = Transform3D(Basis.from_euler(Vector3(-_t * 0.55, _t * 0.9, _t * 0.35)).scaled(Vector3.ONE * _part_scale), Vector3(tail.x, tail.y, -0.2))
+		var mp_torus := Vector3(tail.x, tail.y, -0.2)
+		var mp_cast := Vector3(-r_cast * 1.05, -r_cast * 1.05, -0.10)
+		var mp_fin: Vector3 = mp_torus.lerp(mp_cast, m_s)
+		var sc_m: float = lerpf(_part_scale, body_cast_sc * 0.72, m_s)
+		_moon_pole.transform = Transform3D(Basis.from_euler(Vector3(-_t * 0.55, _t * 0.9, _t * 0.35)).scaled(Vector3.ONE * sc_m), mp_fin)
+
+	# Update 6 Radial 3D Qi Resonance Spokes + 3 Directional Streaming Beads per Spoke:
+	# - x6 (0 -> 1): streams golden Qi beads OUTWARD (Head VE -> Body RD)
+	# - o9 (1 -> 0): streams azure-gold Qi beads INWARD (Body RD -> Head VE)
+	if _cast_spokes.size() == 6 and _cast_spoke_beads.size() == 6 * SPOKE_BEADS_PER_LINE and carriers.size() >= 7:
+		var hc: Vector3 = carriers[0].position
+		var has_focus_s: bool = (cast_focus_line >= 0)
+		var ying_s: int = (cast_focus_line + 3) % 6 if has_focus_s else -1
+		for ci in range(1, 7):
+			var line_idx: int = 6 - ci
+			var sp_rod: MeshInstance3D = _cast_spokes[line_idx]
+			var sp_mat: StandardMaterial3D = _cast_spoke_mats[line_idx]
+			var bead_base: int = line_idx * SPOKE_BEADS_PER_LINE
+			if m_s <= 0.06:
+				sp_rod.visible = false
+				for bi in range(SPOKE_BEADS_PER_LINE):
+					_cast_spoke_beads[bead_base + bi].visible = false
+				continue
+			sp_rod.visible = true
+			var bp: Vector3 = carriers[ci].position
+			var dir_r: Vector3 = (bp - hc).normalized()
+			var p_start: Vector3 = hc + dir_r * (cast_span * 0.145)
+			var p_end: Vector3 = bp - dir_r * (cast_span * 0.088)
+			if p_start.distance_to(p_end) < 0.02:
+				sp_rod.visible = false
+				for bi in range(SPOKE_BEADS_PER_LINE):
+					_cast_spoke_beads[bead_base + bi].visible = false
+				continue
+			Members.endpoints(sp_rod, p_start, p_end)
+			var tv: int = cast_throws[line_idx]
+			var is_mov_c: bool = (tv == 6 or tv == 9)
+			var is_just: bool = (_cast_pulse_line == line_idx and _cast_pulse_amt > 0.05)
+			var is_foc_s: bool = (cast_focus_line == line_idx)
+			var is_ying_s: bool = (has_focus_s and line_idx == ying_s)
+			var dim_a: float = 1.0 if (not has_focus_s or is_foc_s or is_ying_s) else 0.24
+			var rad_mult: float = 1.75 if (is_mov_c or is_just or is_foc_s) else (1.05 if is_ying_s else (0.90 if tv != 0 else 0.45))
+			sp_rod.scale = Vector3(sp_rod.scale.x * rad_mult, sp_rod.scale.y, sp_rod.scale.z * rad_mult)
+			if tv == 0:
+				sp_mat.albedo_color = Color(0.45, 0.58, 0.72, 0.22 * m_s * dim_a)
+				sp_mat.emission = Color(0.25, 0.38, 0.52)
+				sp_mat.emission_energy_multiplier = 0.25
+				for bi in range(SPOKE_BEADS_PER_LINE):
+					_cast_spoke_beads[bead_base + bi].visible = false
+			elif is_mov_c:
+				var is_old_yin: bool = (tv == 6)
+				var sp_col: Color = Color(1.0, 0.88, 0.28, 0.94 * m_s * dim_a) if is_old_yin else Color(0.96, 0.82, 0.42, 0.92 * m_s * dim_a)
+				sp_mat.albedo_color = sp_col
+				sp_mat.emission = Color(1.0, 0.80, 0.22) if is_old_yin else Color(0.55, 0.86, 1.0)
+				sp_mat.emission_energy_multiplier = (1.65 if is_foc_s else 1.25) * dim_a
+				for bi in range(SPOKE_BEADS_PER_LINE):
+					var bd: MeshInstance3D = _cast_spoke_beads[bead_base + bi]
+					var bd_mat: StandardMaterial3D = _cast_spoke_bead_mats[bead_base + bi]
+					bd.visible = dim_a > 0.3
+					var t_raw: float = fmod(_flow * 0.55 + float(bi) / float(SPOKE_BEADS_PER_LINE) + float(line_idx) * 0.13, 1.0)
+					# x6 (0 -> 1): OUTWARD (Head -> Body); o9 (1 -> 0): INWARD (Body -> Head)
+					var prog: float = t_raw if is_old_yin else (1.0 - t_raw)
+					bd.position = p_start.lerp(p_end, prog)
+					var b_sc: float = (1.30 if is_just or is_foc_s else 1.0) * (0.78 + 0.32 * sin(prog * PI)) * m_s
+					bd.scale = Vector3.ONE * b_sc
+					if is_old_yin:
+						bd_mat.albedo_color = Color(1.0, 0.96, 0.48)
+						bd_mat.emission = Color(1.0, 0.82, 0.20)
+					else:
+						bd_mat.albedo_color = Color(0.76, 0.96, 1.0)
+						bd_mat.emission = Color(0.42, 0.86, 1.0)
+					bd_mat.emission_energy_multiplier = 2.4 * dim_a
+			else:
+				sp_mat.albedo_color = Color(0.24, 0.90, 1.0, 0.60 * m_s * dim_a)
+				sp_mat.emission = Color(0.18, 0.82, 1.0)
+				sp_mat.emission_energy_multiplier = 0.85 * dim_a
+				for bi in range(SPOKE_BEADS_PER_LINE):
+					var bd: MeshInstance3D = _cast_spoke_beads[bead_base + bi]
+					var bd_mat: StandardMaterial3D = _cast_spoke_bead_mats[bead_base + bi]
+					bd.visible = (bi == 0 and is_just)
+					if bd.visible:
+						bd.position = p_start.lerp(p_end, 1.0 - _cast_pulse_amt)
+						bd.scale = Vector3.ONE * 1.15 * m_s
+						bd_mat.albedo_color = Color(0.55, 0.96, 1.0)
+						bd_mat.emission = Color(0.20, 0.86, 1.0)
 
 
 ## The head's place in the stage's plane, for the cube view's taps.
 func head_world() -> Vector2:
+	if carriers.size() > 0:
+		return Vector2(carriers[0].position.x, carriers[0].position.y)
 	return head_p
 
 
@@ -1544,11 +2082,26 @@ func _draw_meridian(vis_count: int, flow_s: float) -> void:
 			_meridian_mesh.surface_set_color(c_x)
 			_meridian_mesh.surface_add_vertex(pa + o_cur * 0.78)
 			_meridian_mesh.surface_add_vertex(pb + o_opp * 0.78)
-	# Subtle Qi tether from Head VE Brain toward the nearby active target pole (Sun/Moon on cube view)
+	# In Casting Mandala mode, close the sacred 60-deg Hexagon loop (seg1 -> seg6) + opposite Ying chords
+	if cast_morph > 0.15 and vis_count >= 7:
+		var c_hex := Color(0.98, 0.84, 0.34, 0.52 * cast_morph)
+		_meridian_mesh.surface_set_color(c_hex)
+		_meridian_mesh.surface_add_vertex(_node_pos[6])
+		_meridian_mesh.surface_add_vertex(_node_pos[1])
+		for pair_i in range(3):
+			# pair_i=0: ci 1(L6) <-> 4(L3); pair_i=1: ci 2(L5) <-> 5(L2); pair_i=2: ci 3(L4) <-> 6(L1)
+			var l_a: int = 5 - pair_i
+			var l_b: int = 2 - pair_i
+			var is_foc_pair: bool = (cast_focus_line == l_a or cast_focus_line == l_b)
+			var c_ying: Color = Color(1.0, 0.90, 0.34, 0.92 * cast_morph) if is_foc_pair else Color(0.28, 0.88, 1.0, (0.10 if cast_focus_line >= 0 else 0.26) * cast_morph)
+			_meridian_mesh.surface_set_color(c_ying)
+			_meridian_mesh.surface_add_vertex(_node_pos[1 + pair_i])
+			_meridian_mesh.surface_add_vertex(_node_pos[4 + pair_i])
+	# Subtle Qi tether from Head VE Brain toward the nearby active target pole (Torus mode only)
 	var pulse_a: float = 0.38 + 0.16 * sin(flow_s * 3.0)
 	var target_3d := Vector3(target.x, target.y, 0.0)
 	var d_target: float = _node_pos[0].distance_to(target_3d)
-	if d_target > spacing * 0.65 and d_target < spacing * 3.2:
+	if cast_morph < 0.25 and d_target > spacing * 0.65 and d_target < spacing * 3.2:
 		var arc_col: Color = Color(1.0, 0.86, 0.34, pulse_a) if target.x >= 0.0 else Color(0.45, 0.86, 1.0, pulse_a)
 		var mid_arc: Vector3 = (_node_pos[0] + target_3d) * 0.5 + Vector3(0.0, 0.0, 0.08)
 		_meridian_mesh.surface_set_color(arc_col)
@@ -1569,6 +2122,12 @@ func _process(delta: float) -> void:
 	var dt: float = clampf(delta, 0.0, 0.25)
 	_flow = wrapf(_flow + dt * spd * 1.6, 0.0, TAU * 8.0)
 	_tap_ripple = maxf(0.0, _tap_ripple - dt * 1.6)
+	_cast_pulse_amt = maxf(0.0, _cast_pulse_amt - dt * 1.8)
+	var target_m: float = 1.0 if cast_mode else 0.0
+	cast_morph = lerpf(cast_morph, target_m, 1.0 - exp(-dt * 7.5))
+	if absf(cast_morph - target_m) < 0.002:
+		cast_morph = target_m
+	cast_phase = (0.5 - 0.5 * cos(_flow * 0.85)) if (cast_mode or cast_morph > 0.25) else 0.0
 	if _surge_left > 0.0:
 		_surge_left -= dt
 		if _surge_left <= 0.0:
@@ -1577,12 +2136,14 @@ func _process(delta: float) -> void:
 	for i in range(sub):
 		steer(dt * (1.0 if clip != "coil" else 0.5) * clampf(spd, 0.5, 1.6) / float(sub))
 	place_body()
+	_update_cast_metamorphosis()
 	# Sync inter-vertebral tensegrity spine collars, Qi bead, dorsal fins, tail fan, and reaching limbs
 	for ci in range(mini(carriers.size(), _node_pos.size())):
 		_node_pos[ci] = carriers[ci].position
 	_draw_meridian(carriers.size(), _flow)
 	_animate_dragon_limbs(_flow, clip)
 	if _qi_bead != null and carriers.size() >= 2:
+		_qi_bead.visible = cast_morph < 0.55
 		var qt: float = fmod(_flow * 1.35, float(carriers.size() - 1))
 		var qi: int = clampi(int(floor(qt)), 0, carriers.size() - 2)
 		var qf: float = qt - float(qi)
@@ -1592,18 +2153,26 @@ func _process(delta: float) -> void:
 		_tail_fan.rotation = Vector3(0.0, sin(_flow * 3.8) * 0.25 + clampf(_turn_now * 0.18, -0.35, 0.35), cos(_flow * 2.4) * 0.12)
 	for fi in range(_dorsal_fin_mats.size()):
 		var seg_line_idx: int = 5 - fi # carriers[1] = seg6 (line 5) .. carriers[6] = seg1 (line 0)
-		var is_mov: bool = (moving_line == seg_line_idx)
+		var is_mov: bool = (((cast_moving_bits() >> seg_line_idx) & 1) == 1) if (cast_mode or cast_morph > 0.2) else (moving_line == seg_line_idx)
 		var ripple_boost: float = _tap_ripple * maxf(0.0, sin(_flow * 12.0 - float(fi) * 0.9))
-		var base_c: Color = Color(1.0, 0.88, 0.32, 0.88) if is_mov else Color(0.24, 0.88, 1.0, 0.68)
-		_dorsal_fin_mats[fi].albedo_color = base_c.lerp(Color(1.0, 0.94, 0.42, 0.95), clampf(ripple_boost, 0.0, 1.0))
+		var base_c: Color = Color(1.0, 0.88, 0.32, 0.88) if is_mov else Color(0.24, 0.88, 1.0, 0.70)
+		var fin_c: Color = base_c.lerp(Color(1.0, 0.94, 0.42, 0.95), clampf(ripple_boost, 0.0, 1.0))
+		_dorsal_fin_mats[fi].albedo_color = fin_c
+		_dorsal_fin_mats[fi].emission = Color(fin_c.r, fin_c.g, fin_c.b)
+		_dorsal_fin_mats[fi].emission_energy_multiplier = 1.45 if is_mov else 0.78
 	if _pearl_ve != null:
 		_pearl_ve.rotation = Vector3(_flow * 0.7, -_flow * 1.1, _flow * 0.5)
 	if _head_ve != null:
 		_update_head_ve_geometry(_flow, clip)
-		_head_ve.rotation = Vector3(_flow * 0.45, _flow * 0.75, sin(_flow * 0.6) * 0.25)
+		var rot_torus := Vector3(_flow * 0.45, _flow * 0.75, sin(_flow * 0.6) * 0.25)
+		# Canonical (1,1,1) isometric hexagonal Cuboctahedron view in Casting Mode!
+		var rot_cast := Vector3(0.615 + sin(_flow * 0.45) * 0.08, PI * 0.25 + cos(_flow * 0.35) * 0.08, 0.0)
+		_head_ve.rotation = rot_torus.lerp(rot_cast, cast_morph)
 	if w == null:
 		return
 	brain_glow = clampf(w.glow_now(), 0.0, 1.0)
+	if cast_mode or cast_morph > 0.25:
+		return
 	var e: float = snappedf(0.5 + w.glow_now() + 0.4 * friend_glow, 0.02)
 	if e != _glow_last or moving_line >= 0:
 		_glow_last = e
@@ -1615,9 +2184,9 @@ func _process(delta: float) -> void:
 			var is_fed: bool = ((fresh_bits >> idx) & 1) == 1
 			var mult: float = (mov_pulse if is_mov else (0.30 if not is_fed else 1.0)) * e
 			if idx < _yang_mats.size():
-				_yang_mats[idx].emission_energy_multiplier = 1.40 * mult
+				_yang_mats[idx].emission_energy_multiplier = 1.45 * mult
 			if idx < _yin_mats.size():
-				_yin_mats[idx].emission_energy_multiplier = 1.25 * mult
+				_yin_mats[idx].emission_energy_multiplier = 1.30 * mult
 
 
 ## A rotation laid over the bone's clip pose; a bone the clip does not rewrite keeps

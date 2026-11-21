@@ -6,11 +6,9 @@ extends RefCounted
 ##                          ring human dial (readings.gd dial 0: steps, cadence, calm, sleep,
 ##                               stillness, light)
 ##                          ring steadiness (tick.rhythm.steady.lines: a line steady today lit)
-##                          ring cross of incarnation, the SUN gates (personality, design)
 ##   EARTH = the cube       ring world dial (dial 1: hour, lux, Hexys near, battery, charging,
 ##                               room clock)
-##                          ring cross of incarnation, the EARTH gates
-##                          ring radar: the friend near, a mark at its bearing (clockwise from
+##                          ring radar: the friend near or the explore goal, a mark at its bearing (clockwise from
 ##                               12), longer the nearer; absent with no peer near
 ##   MOON (top) / Hexy      centre the NEXT hexagram (tick.forecast_today.figure, DTW)
 ##                          ring hexy dial (dial 2: arousal, reward, calm, energy, growth, company)
@@ -50,12 +48,8 @@ static func layers(d: Dictionary) -> Dictionary:
 	var sun: Array = [_dial("human", dials[0], needles[0])]
 	var steady: Variant = _six(d.get("steady"))
 	sun.append({"key": "steady", "kind": "lit", "lit": steady})
-	var cross: Variant = d.get("cross")
-	if cross is Dictionary and not (cross as Dictionary).is_empty():
-		sun.append({"key": "cross_sun", "kind": "cross", "gates": [(cross as Dictionary).get("p_sun"), (cross as Dictionary).get("d_sun")]})
+	# (game, owner 2026-11-21) the birth-gate (cross) rings are off the screen: they serve no move
 	var earth: Array = [_dial("world", dials[1], needles[1])]
-	if cross is Dictionary and not (cross as Dictionary).is_empty():
-		earth.append({"key": "cross_earth", "kind": "cross", "gates": [(cross as Dictionary).get("p_earth"), (cross as Dictionary).get("d_earth")]})
 	var g: Variant = d.get("radar")
 	if g is Dictionary and (g as Dictionary).get("deg") != null:
 		earth.append({"key": "radar", "kind": "radar", "deg": float(g["deg"]), "m": g.get("m")})

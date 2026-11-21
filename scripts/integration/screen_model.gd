@@ -1122,6 +1122,11 @@ func send(text: String, now_ms: int) -> bool:
 		return false
 	_append_drop({"kind": "me", "text": t, "buttons": []}, now_ms)
 	# (bg2) a typed line keeps the sheet at rest: the disc never vanishes.
+	# (game) a question typed to Hexy ("...?", "cast", "explore", "quest") is the game's
+	var game: Object = get_meta("hexy_game") if has_meta("hexy_game") else null
+	if not together and game != null and is_instance_valid(game) and bool(game.call("typed", t)):
+		typing = 0.0
+		return true
 	if together:
 		# (mc1) The two people talk: the line goes to the other phone, Hexy
 		# listens (its model is not asked). A refusal (too long, too soon) is said.
@@ -1996,6 +2001,9 @@ func _fold_offer_on_join(by: String) -> void:
 
 
 func drop_pressed(id: Variant, label: String, now_ms: int) -> Dictionary:
+	var game: Object = get_meta("hexy_game") if has_meta("hexy_game") else null
+	if game != null and is_instance_valid(game) and bool(game.call("owns", String(id))):
+		return game.call("chip", String(id), label)
 	if Trigger.owns(self, String(id)):
 		return Trigger.answer(self, String(id), label, now_ms)  # (gd3) "Wave? → start rhythm" [yes] [no]
 	if String(id).begins_with("together:"):

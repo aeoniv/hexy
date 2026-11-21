@@ -106,6 +106,10 @@ static func wheel_tap(m: Object, a: Dictionary, now_ms: int) -> void:
 			var r: Dictionary = Hour.reading_of_seconds(posmod(k * 7200 - 3600, 86400))
 			var start: int = posmod(k * 2 - 1, 24)
 			said = "%02d to %02d h: figure %d, %s%s." % [start, (start + 2) % 24, int(r.king_wen), r.name, ", the hour now" if k == int(w.hour) else ""]
+		"rf_line" when m.has_meta("hexy_game") and is_instance_valid(m.get_meta("hexy_game")):
+			# (game) the middle cell starts the one cast: six shakes, never six thumb taps
+			if not bool(m.get_meta("hexy_game").call("casting")):
+				m.get_meta("hexy_game").call("start_cast", "tap")
 		"rf_line":
 			var t: Dictionary = CtlScript.of(m).line_tap(now_ms)
 			var now: Dictionary = CtlScript.of(m).snapshot().now

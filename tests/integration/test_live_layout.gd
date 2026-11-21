@@ -133,7 +133,7 @@ func _run() -> void:
 	tk["birth"]["cross"] = {"p_sun": {"bits": 1, "line": 1}, "d_sun": {"bits": 2, "line": 2}, "p_earth": {"bits": 3, "line": 3}, "d_earth": {"bits": 4, "line": 4}}
 	model.update(tk, 2100)
 	screen.refresh(2100)
-	check(cube.rings_layers().sun.rings.any(func(r): return r.key == "cross_sun"), "(b175) the birth's Sun gates ring the Sun")
+	check(not cube.rings_layers().sun.rings.any(func(r): return r.key == "cross_sun"), "(game) no birth-gate ring on the Sun")
 
 	# proof
 	ProofScript.tail.clear()
