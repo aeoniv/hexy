@@ -27,6 +27,11 @@ const MeridianScript := preload("res://scripts/logic/q6/meridian.gd")
 const ProgressScript := preload("res://scripts/logic/q6/progress.gd")
 const RelationScript := preload("res://scripts/logic/q6/relation.gd")
 const GameIntent := preload("res://scripts/logic/q6/game_intent.gd")
+const SignPoses := preload("res://scripts/logic/body/sign_poses.gd")
+## (b184 a) a held pose counts after this many still seconds; the next needs a move first
+const SIGN_HOLD_S: float = 2.0
+const SIGN_STILL: float = 0.05
+const SIGN_MOVED: float = 0.25
 const OnlineScript := preload("res://scripts/integration/online_llm.gd")
 ## (b184 b) Qwen's answers count only inside this window (the A22's 6-10 s).
 const WORD_WAIT_MS: int = 10000
@@ -80,6 +85,13 @@ var mesh_of: Callable = Callable()
 var mnn_of: Callable = Callable()
 var online: Node = null
 var _word_serial: int = 0
+## (b184 a) the user's own sign poses, and the sign being taught (-1 none)
+var signs = SignPoses.new()
+var teach_sign: int = -1
+var _teach_prev: PackedFloat32Array = PackedFloat32Array()
+var _teach_still_s: float = 0.0
+var _teach_need_move: bool = false
+var _teach_last_held: PackedFloat32Array = PackedFloat32Array()
 
 var session = null
 var quest: Dictionary = {}
@@ -113,6 +125,7 @@ func set_journal_dir(dir: String) -> void:
 	forms = FormsScript.FormStore.new(dir.path_join("forms.json"))
 	goal_path = dir.path_join("goal.json")
 	_set_online(OnlineScript.new(dir.path_join("gemini.bin")))
+	signs = SignPoses.new(dir.path_join("sign_poses.json"))
 	_xp_cache = -1
 	goal = -1
 	_load_goal()
@@ -214,6 +227,9 @@ func typed(text: String) -> bool:
 	var low: String = t.to_lower()
 	if low == "gemini" or low.begins_with("gemini "):
 		_gemini_typed(t)
+		return true
+	if low == "signs" or low.begins_with("sign "):
+		_sign_typed(t, low)
 		return true
 	if low in ["path", "journal", "my path"]:
 		journal_now()
@@ -610,6 +626,8 @@ func _process(_delta: float) -> void:
 	_bond_step(now)
 	if not explore.is_empty():
 		_explore_step()
+	if teach_sign >= 0:
+		_teach_step(dt)
 
 
 func _shake_step(mag: float, now: int) -> void:
@@ -769,10 +787,16 @@ func _give(q: Dictionary) -> void:
 	quest_drop = say("Next step: " + String(quest.text), [DONE, SKIP], ["The camera checks each pose: open Live so it sees you."] if String(quest.check) == "pose" else [])
 
 
-## The sign the camera reads now, -1 none.
+## The sign the camera reads now FOR THIS USER (their own versions first), -1 none.
 func sign_now() -> int:
 	if sign_of.is_valid():
 		return int(sign_of.call())
+	var n: PackedFloat32Array = skeleton_now()
+	return signs.read(n) if n.size() == 33 * 4 else -1
+
+
+## The held skeleton now, 33 x (x, y, z, vis), or empty.
+func skeleton_now() -> PackedFloat32Array:
 	var n: PackedFloat32Array = PackedFloat32Array()
 	if pose_of.is_valid():
 		n = pose_of.call()
@@ -782,10 +806,78 @@ func sign_now() -> int:
 			var gs: Object = m.get_meta("gesture_skill")
 			if gs != null and Clock.now_ms() - int(gs.get("_pose_ms")) <= 500:
 				n = gs.get("_pose")
-	if n.size() != 33 * 4:
-		return -1
-	var r: Dictionary = HavataSign.lines(n)
-	return int(r.mask) if int(r.seen) >= 3 else -1
+	return n
+
+
+# --- (b184 a) the 64 sign poses, editable ------------------------------------------------------
+
+func _sign_typed(t: String, low: String) -> void:
+	if low == "signs":
+		var mine: Array = []
+		for k in signs.own:
+			if (signs.own[k] as Dictionary).has("pose"):
+				mine.append("%s (%s)" % [String(signs.card(int(k)).name), String(signs.card(int(k)).area)])
+		say("64 sign poses. Yours: " + (", ".join(PackedStringArray(mine)) if not mine.is_empty() else "none yet."), [],
+			["sign N: see one", "sign N teach: hold your own version 3 times", "sign N name WORD / sign N area feet|knees|hips|chest|arms|head / sign N reset"])
+		return
+	var parts: PackedStringArray = t.substr(5).strip_edges().split(" ", false)
+	if parts.is_empty() or not parts[0].is_valid_int() or int(parts[0]) < 0 or int(parts[0]) > 63:
+		say("Write sign and a number 0 to 63, like sign 12.")
+		return
+	var sg: int = int(parts[0])
+	var verb: String = parts[1].to_lower() if parts.size() > 1 else ""
+	var rest: String = " ".join(parts.slice(2)) if parts.size() > 2 else ""
+	match verb:
+		"teach":
+			teach_sign = sg
+			_teach_prev = PackedFloat32Array()
+			_teach_still_s = 0.0
+			_teach_need_move = false
+			print("hexy proof: game_sign_teach sign=%d" % sg)
+			say("Show me your sign %d: hold it still, 3 times, moving between. Open Live so the camera sees you." % sg)
+			return
+		"name":
+			if rest == "":
+				say("Write sign %d name WORD." % sg)
+				return
+			signs.rename(sg, rest)
+		"area":
+			if not signs.set_area(sg, rest.to_lower()):
+				say("Areas: " + ", ".join(SignPoses.AREAS))
+				return
+		"reset":
+			signs.reset(sg)
+	var c: Dictionary = signs.card(sg)
+	say("%s: %s. Trains the %s. %s" % [String(c.name), FormsScript.describe(sg), String(c.area),
+		"Your own version." if bool(c.own) else "Havata's default."])
+
+
+func _teach_step(dt: float) -> void:
+	var n: PackedFloat32Array = skeleton_now()
+	var z: PackedFloat32Array = SignPoses.normalise(n)
+	if z.is_empty():
+		_teach_still_s = 0.0
+		return
+	var moved: float = SignPoses.distance(z, Array(_teach_prev)) if _teach_prev.size() == z.size() else INF
+	_teach_prev = z
+	if _teach_need_move:
+		if SignPoses.distance(z, Array(_teach_last_held)) > SIGN_MOVED:
+			_teach_need_move = false
+		return
+	_teach_still_s = _teach_still_s + dt if moved < SIGN_STILL else 0.0
+	if _teach_still_s < SIGN_HOLD_S:
+		return
+	_teach_still_s = 0.0
+	_teach_need_move = true
+	_teach_last_held = z
+	var held: int = int(signs.card(teach_sign).holds) + 1
+	var c: Dictionary = signs.hold(teach_sign, n)
+	print("hexy proof: game_sign_hold sign=%d n=%d own=%s" % [teach_sign, held, str(c.own)])
+	if bool(c.own) and int(c.holds) == 0:
+		say("Your sign %d is saved. Forms now use your version." % teach_sign)
+		teach_sign = -1
+	else:
+		say("Held %d of %d. Move, then hold it again." % [held, SignPoses.HOLDS])
 
 
 func _pose_step(dt: float) -> void:
