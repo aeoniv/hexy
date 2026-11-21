@@ -28,6 +28,7 @@ const ProgressScript := preload("res://scripts/logic/q6/progress.gd")
 const RelationScript := preload("res://scripts/logic/q6/relation.gd")
 const GameIntent := preload("res://scripts/logic/q6/game_intent.gd")
 const SignPoses := preload("res://scripts/logic/body/sign_poses.gd")
+const HdChart := preload("res://scripts/logic/q6/hd_chart.gd")
 ## (b184 a) a held pose counts after this many still seconds; the next needs a move first
 const SIGN_HOLD_S: float = 2.0
 const SIGN_STILL: float = 0.05
@@ -87,6 +88,10 @@ var online: Node = null
 var _word_serial: int = 0
 ## (b184 a) the user's own sign poses, and the sign being taught (-1 none)
 var signs = SignPoses.new()
+## (b184 c) the stamped birth's figure (tick_time.birth_figure), a test's stand-in; the chart cached
+var figure_of: Callable = Callable()
+var _hd: Dictionary = {}
+var _hd_unix: int = -1
 var teach_sign: int = -1
 var _teach_prev: PackedFloat32Array = PackedFloat32Array()
 var _teach_still_s: float = 0.0
@@ -227,6 +232,9 @@ func typed(text: String) -> bool:
 	var low: String = t.to_lower()
 	if low == "gemini" or low.begins_with("gemini "):
 		_gemini_typed(t)
+		return true
+	if low in ["profile", "my profile", "human design", "my design"]:
+		profile_now()
 		return true
 	if low == "signs" or low.begins_with("sign "):
 		_sign_typed(t, low)
@@ -495,6 +503,10 @@ func give_quest(bits: int) -> void:
 	_sense = {"moving_s": 0.0, "still_s": 0.0, "steps": 0, "on": 0, "peer_near": false}
 	print("hexy proof: game_quest lens=%s check=%s line=%d by=%s" % [String(quest.lens), String(quest.check), int(f.line), String(f.by)])
 	var sub: Array = [String(f.why)] if String(f.why) != "" else []
+	var hd: Dictionary = hd_chart()
+	if not hd.is_empty():
+		quest["strategy"] = String(hd.strategy)
+		sub.append("As a %s: %s." % [HdChart.TYPE_WORDS[hd.type], String(hd.strategy)])
 	if goal >= 0:
 		sub.append(goal_text(bits))
 	quest_drop = say("Next step: " + String(quest.text), [DONE, SKIP], sub)
@@ -1075,3 +1087,32 @@ func _bond_local_done(tapped: bool) -> Dictionary:
 	if tapped:
 		say("Done here. Waiting for your friend's phone to feel it too.")
 	return {}
+
+
+# --- (b184 c) the full Human Design profile -----------------------------------------------------
+
+## The chart of the stamped birth ({} with none), computed once per birth.
+func hd_chart() -> Dictionary:
+	var fig: Variant = null
+	if figure_of.is_valid():
+		fig = figure_of.call()
+	else:
+		var r: Object = _ring()
+		var tt: Object = r.get("tick_time") if r != null else null
+		fig = tt.call("birth_figure") if tt != null and tt.has_method("birth_figure") else null
+	if not (fig is Dictionary) or not (fig as Dictionary).has("design") or is_nan(float(fig.design.get("jd", NAN))):
+		return {}
+	if int(fig.get("birth_unix", -1)) != _hd_unix:
+		_hd = HdChart.chart(fig)
+		_hd_unix = int(fig.get("birth_unix", -1))
+	return _hd
+
+
+func profile_now() -> void:
+	var c: Dictionary = hd_chart()
+	if c.is_empty():
+		say("Tell me your birth first: date, time and city in one line, like 1985-03-14 07:30 Lisbon.")
+		return
+	var ls: Array[String] = HdChart.lines(c)
+	print("hexy proof: game_profile type=%s authority=%s centres=%d" % [String(c.type), String(c.authority), (c.centres as Array).size()])
+	say(ls[0], [], ls.slice(1) + ["Computed on this phone; the birth never leaves it."])
