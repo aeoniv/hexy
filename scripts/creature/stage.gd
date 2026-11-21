@@ -507,18 +507,30 @@ func is_casting() -> bool:
 
 
 ## True when screen point `px` lands on any of Hexy's 7 live 3D carriers (head or seg6..seg1).
+## (b185) Against the carriers' LIVE screen positions (the camera's projection of each one's
+## global position, the elevated orbit camera included), radius >= HIT_MIN_PX.
 func hit_hexy(px: Vector2, box: Vector2) -> bool:
 	if lung == null or box.x <= 0.0 or scene_box.x <= 0.0:
 		return false
-	var w_pt := Vector2(px.x - scene_box.x * 0.5, scene_box.y * 0.5 - px.y) / SCENE_PX
-	var hit_r: float = maxf(0.55, float(lung.get("spacing")) * 1.1)
-	var cs: Array = lung.get("carriers")
-	for c in cs:
-		if c is Node3D:
-			var cp := Vector2((c as Node3D).position.x, (c as Node3D).position.y)
-			if w_pt.distance_to(cp) <= hit_r:
-				return true
+	var r: float = maxf(HIT_MIN_PX, float(lung.get("spacing")) * SCENE_PX * 0.6)
+	for sp in carrier_px():
+		if px.distance_to(sp) <= r:
+			return true
 	return false
+
+
+const HIT_MIN_PX: float = 48.0
+
+## (b185) The 7 carriers on screen, in the cube view's px (the scene box).
+func carrier_px() -> Array:
+	var out: Array = []
+	if lung == null or scene_box.x <= 0.0 or size.x <= 0:
+		return out
+	var k: Vector2 = scene_box / Vector2(size)
+	for c in lung.get("carriers"):
+		if c is Node3D and (c as Node3D).is_inside_tree() and not camera.is_position_behind((c as Node3D).global_position):
+			out.append(camera.unproject_position((c as Node3D).global_position) * k)
+	return out
 
 
 ## Handles a click/tap on Hexy for the torus <-> casting coil.

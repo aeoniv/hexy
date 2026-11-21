@@ -1079,6 +1079,17 @@ func tap(p: Vector2) -> void:
 	if not ra.is_empty():
 		_emit("face", ra)
 		return
+	# (b185) the fixed cast handle beside the Sun: always starts a cast
+	var chd: Dictionary = cast_handle()
+	if not chd.is_empty() and p.distance_to(Vector2(chd.c)) <= maxf(float(chd.r) * 2.0, 24.0 * u):
+		var gm: Object = model.get_meta("hexy_game") if model.has_meta("hexy_game") else null
+		if gm != null and is_instance_valid(gm) and not bool(gm.call("casting")):
+			gm.call("start_cast", "handle")
+		return
+	# (b185) Hexy's live carriers first (the dragon moves; the rect below is only a fallback)
+	if not in_face(p) and creature_stage != null and creature_stage.has_method("hit_hexy") and bool(creature_stage.call("hit_hexy", p, size)):
+		creature_stage.call("cast_tap", p, size)
+		return
 	# (b173) Hexy on its S path, outside the cube's disc: clicking Hexy enters Casting Mandala!
 	if not in_face(p) and hexy_rect().has_point(p) and p.distance_to(hexy_rect().get_center()) <= hexy_rect().size.x / 2.0:
 		if creature_stage != null and creature_stage.has_method("cast_tap"):
@@ -1419,6 +1430,18 @@ func body_glyphs() -> Array:
 	return out
 
 
+## (b185) THE CAST HANDLE: a small fixed hexagon beside the Sun's circle (Share's native line,
+## no icon set) that starts a cast; {c, r, w, color} or {} with no room / in settings.
+func cast_handle() -> Dictionary:
+	if model == null or bool(model.get("config_mode")):
+		return {}
+	var sc: Dictionary = sun_circle()
+	if float(sc.r) <= 0.0:
+		return {}
+	var r: float = 9.0 * u
+	return {"c": Vector2(sc.c) + Vector2(-float(sc.r) - r * 3.0, float(sc.r) * 0.55), "r": r, "w": Style.LINE_W * u, "color": Kit.GOLD}
+
+
 ## (gd2) THE SCREEN'S NAME, small and quiet above the disc on every face (01 shows
 ## Connect's radar: Connect): {text, at (centre of the words), size}; {} in 08.
 func title_plan() -> Dictionary:
@@ -1636,6 +1659,13 @@ func _draw_face_ring() -> void:
 	for fig: Dictionary in birth_plan():
 		for bar: Dictionary in fig["bars"]:
 			face_ring_layer.draw_line(bar["a"], bar["b"], bar["color"], float(bar["w"]), true)
+	var chd: Dictionary = cast_handle()
+	if not chd.is_empty():
+		var hx: PackedVector2Array = PackedVector2Array()
+		for k in range(7):
+			hx.append(Vector2(chd.c) + Vector2.from_angle(TAU * float(k) / 6.0 + PI / 6.0) * float(chd.r))
+		face_ring_layer.draw_polyline(hx, chd.color, float(chd.w), true)
+		face_ring_layer.draw_line(Vector2(chd.c) - Vector2(float(chd.r) * 0.45, 0.0), Vector2(chd.c) + Vector2(float(chd.r) * 0.45, 0.0), chd.color, float(chd.w), true)
 	for g: Dictionary in body_glyphs():
 		if String(g.kind) == "sun":
 			face_ring_layer.draw_arc(g.c, float(g.r), 0.0, TAU, 24, g.color, float(g.w), true)
