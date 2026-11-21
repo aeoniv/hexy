@@ -225,12 +225,12 @@ func _cast(clock: Clock) -> void:
 func _birth(clock: Clock) -> void:
 	var tt = TickTimeScript.new(clock)
 	check(not tt.birth_set({}).ok, "birth with no date: refused")
-	var r: Dictionary = tt.birth_set({"date": "1988-07-04", "hour": "14:30", "place": "Sao Paulo"})
+	var r: Dictionary = tt.birth_set({"by": "chat", "date": "1988-07-04", "hour": "14:30", "place": "Sao Paulo"})
 	check(not r.ok and String(r.reason).contains("UTC offset"), "a place name: refused, no list of places (%s)" % r.reason)
-	r = tt.birth_set({"date": "1988-13-04", "hour": "14:30", "place": "-03:00"})
+	r = tt.birth_set({"by": "chat", "date": "1988-13-04", "hour": "14:30", "place": "-03:00"})
 	check(not r.ok and String(r.reason).contains("month"), "a month out of range: refused (%s)" % r.reason)
 	check(tt.tick(_levels(0), _fig(0)).birth == null and not FileAccess.file_exists(BIRTH), "nothing kept by a refusal")
-	r = tt.birth_set({"date": "1988-07-04", "hour": "14:30", "place": "-03:00"})
+	r = tt.birth_set({"by": "chat", "date": "1988-07-04", "hour": "14:30", "place": "-03:00"})
 	var b: Dictionary = r.get("birth", {})
 	check(r.ok and int(b.king_wen) == 39 and int(b.line) == 4 and b.design != null and int(b.design.king_wen) == 21
 		and int(b.design.line) == 6 and b.profile == "4/6", "the known birth: Sun 39.4, design Sun 21.6, profile 4/6 (%s)" % str(b))
@@ -265,12 +265,12 @@ func _through_the_ring() -> void:
 	for key in ["hour", "periods", "forecast", "forecast_score", "cast", "birth", "dial_figures", "addons", "download", "sound_skill"]:
 		check(out.has(key), "the ring's tick carries %s" % key)
 	check(int(out.hour.double_hour) == 5 and out.periods.present == 5, "10:00 on the ring's clock: period 5")
-	var r: Dictionary = ring.act("birth_set", {"date": "1988-07-04", "hour": "14:30", "place": "-03:00"})
+	var r: Dictionary = ring.act("birth_set", {"by": "chat", "date": "1988-07-04", "hour": "14:30", "place": "-03:00"})
 	check(r.ok and ring.tick(90_001_000).birth != null, "birth_set through the seam: kept, on the tick")
 	var original_place: Object = ring.actions.place
 	var rules := RulesPlace.new()
 	ring.actions.place = rules
-	var city: Dictionary = ring.act("birth_set", {"date": "1990-07-01", "hour": "14:30", "tz": "Europe/Lisbon", "city": "Porto, Portugal"})
+	var city: Dictionary = ring.act("birth_set", {"by": "chat", "date": "1990-07-01", "hour": "14:30", "tz": "Europe/Lisbon", "city": "Porto, Portugal"})
 	ring.actions.place = original_place
 	check(bool(city.ok) and int(city.offset_s) == 3600 and rules.asked == ["Europe/Lisbon", 1990, 7, 1, 14, 30],
 		"city birth through the action seam asks the rules for that date and hour")

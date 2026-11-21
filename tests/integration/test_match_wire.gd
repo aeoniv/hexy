@@ -173,7 +173,7 @@ func _initialize() -> void:
 	b.match_wish.cancel(ma.my_id())
 	ma.sent.clear()
 	mb.sent.clear()
-	check(bool(b.tick_time.birth_set({"date": "1985-06-15", "hour": "08:30", "place": 60}).ok), "B keeps proof birth locally (Lisbon UTC+01:00)")
+	check(bool(b.tick_time.birth_set({"by": "chat", "date": "1985-06-15", "hour": "08:30", "place": 60}).ok), "B keeps proof birth locally (Lisbon UTC+01:00)")
 	ma.refuse_wallet = true
 	var refused: Dictionary = a.act("match_tap", {"peer": mb.my_id()})
 	check(not refused.ok and refused.reason == "wallet refused" and not a.actions.match_view(a.clock_ms())[mb.my_id()].mine,

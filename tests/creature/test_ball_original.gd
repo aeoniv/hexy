@@ -40,8 +40,8 @@ func run() -> void:
 	var R: float = float(cube.inner)
 	var hr: float = cube.hexy_r()
 	check(hr > 0.0 and is_equal_approx(cube.creature_radius(1), hr) and is_equal_approx(cube.creature_radius(5), hr)
-		and is_equal_approx(cube.creature_radius(2), 0.35 * R) and is_equal_approx(cube.creature_radius(3), hr) and is_equal_approx(cube.creature_radius(7), hr),
-		"(gd7) Hexy on top above the cube on every face, on the skeleton's chest at 0.35 of the disc on Live")
+		and is_equal_approx(cube.creature_radius(2), hr) and is_equal_approx(cube.creature_radius(3), hr) and is_equal_approx(cube.creature_radius(7), hr),
+		"(gd7) Hexy on top above the cube on every face, Live too (gd6 build 172)")
 	model.go(2, 0)
 	model.turn_until_ms = 0
 	screen.refresh(1000)
@@ -56,6 +56,8 @@ func run() -> void:
 		if String(cube.face_action_at(q).get("do", "")) == "source":
 			srcs += 1
 	check(srcs == 0, "Live: no strut opens a line (the ball is retired for the dragon) (%d)" % srcs)
+	# (gd6 build 172) on Live Hexy is in its band on top: a tap there is the mascot's bounce
+	cube.tap(cube.hexy_rect().get_center())
 	check(int(stage.get("_touched_ms")) > 0, "a tap on Hexy bounces it (the mascot's tap)")
 	model.go(3, 2000)
 	model.turn_until_ms = 0

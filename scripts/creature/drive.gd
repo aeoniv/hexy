@@ -76,7 +76,7 @@ static func lean_bearing(tick: Dictionary) -> Variant:
 
 
 ## (gd6 connect, owner 2026-11-17) The friend Hexy walks toward: the brain's steering output
-## toward the goal the ring set (tick.goal, scripts/logic/mesh/goal_bearing.gd: the friend's REAL
+## toward the goal the ring set (tick.goal, scripts/integration/goal_bearing.gd: the friend's REAL
 ## direction from GPS or the meeting chirp's ears). {id, bearing (the steering error, degrees
 ## clockwise from the top: where the goal lies against the brain's heading), m, scale (1 at 0.5 m
 ## or closer, 0.2 at 10 m or with no metres)}; {} with no measured goal: nothing pretends.

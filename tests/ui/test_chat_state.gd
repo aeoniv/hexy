@@ -496,7 +496,7 @@ func _birth_first_launch() -> void:
 		"here asks the city; today's offset is not the birth's offset")
 	s.gesture("send", "-03:00")
 	var sets: Array = b.calls.filter(func(c): return c[0] == "birth_set")
-	check(sets.size() == 1 and sets[0][1] == {"date": "1990-04-21", "hour": "07:30", "place": -180},
+	check(sets.size() == 1 and sets[0][1] == {"by": "chat", "date": "1990-04-21", "hour": "07:30", "place": -180},
 		"birth_set once with the explicitly typed offset (%s)" % str(sets))
 	check(_last_hexy(m, 1500).begins_with("Kept on this phone: 1990-04-21, 07:30, UTC-03:00") and not m.birth_ask.active(),
 		"kept, said back, the ask ends (%s)" % _last_hexy(m, 1500))
@@ -550,7 +550,7 @@ func _birth_from_dial() -> void:
 	m.go(7, 1170)
 	m.turn_until_ms = 0
 	m.tap_dial(0, 1200)
-	check(m.birth_ask.active() and _last_hexy(m, 1200) == BirthAsk.ASK_DATE, "a tap on 07's human dial, birth absent: Hexy asks the date in the chat")
+	check(m.birth_ask.active() and _last_hexy(m, 1200).begins_with(BirthAsk.ASK_DATE), "a tap on 07's human dial, birth absent: Hexy asks the date in the chat")
 	# (ix1) The dial's own line is dl1's now: its subject and its reading, or why it is absent.
 	check(not String(m.chat_line(1200).text).contains("absent"), "(cl2) 07's dial line says nothing absent (%s)" % String(m.chat_line(1200).text))
 	m.send("later", 1300)
@@ -577,7 +577,7 @@ func _birth_from_dial() -> void:
 	m.send("Lisbon", 1990)
 	m.send("+01:00", 2000)
 	var sets: Array = b.calls.filter(func(c): return c[0] == "birth_set")
-	check(sets.size() == 1 and sets[0][1] == {"date": "1990-04-21", "hour": "07:30", "place": 60}, "birth_set once with the offset typed (%s)" % str(sets))
+	check(sets.size() == 1 and sets[0][1] == {"by": "chat", "date": "1990-04-21", "hour": "07:30", "place": 60}, "birth_set once with the offset typed (%s)" % str(sets))
 	# A refused whole asks from the date again, with the act's reason.
 	_forget_birth()
 	var b2 := BirthBackend.new(clock)

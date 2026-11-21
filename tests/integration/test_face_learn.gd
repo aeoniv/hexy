@@ -70,8 +70,9 @@ func _test_absent() -> void:
 	check(acts.count("learn_slot") == 6 and acts.count("learn_stop") == 1 and m.face_view(4).line == ScreenModel.NO_RECORD_SENSE,
 		"absent 04 (gd6): six skill slots and the centre; absent sentence stays in model (%s)" % str(acts))
 	var card: Dictionary = m.card_view()
-	check(not card["visible"] and (s.get("model").call("stream_view") as Array).is_empty(),
-		"absent %02d: no model, no card -- the row stays reserved" % n)
+	# (2ee5860) Hexy asks the birth in the chat on opening (state 1 or 5): that one line is not a card.
+	var rest: Array = (s.get("model").call("stream_view") as Array).filter(func(d): return not str(d).contains("When were you born?"))
+	check(not card["visible"] and rest.is_empty(), "absent %02d: no model, no card -- the row stays reserved, but for the birth ask (%s)" % [n, str(rest)])
 	var line: String = m.chat_line(2000)["text"]
 	check(line == (NO_VOICE if n == 1 else "Hexy · " + String(ScreenModel.STATES[n - 1]["line"])),
 		"absent %02d: the chat line is the frame text (%s)" % [n, line])
@@ -200,7 +201,7 @@ func _test_guide() -> void:
 		"guide idle: '%s' %s" % [g.text, str(_labels(g))])
 	var c: Dictionary = _chat(m, 2000)
 	check(not c.guide.is_empty() and c.guide.guide == "learn line idle" and (c.guide.chips as Array).size() == 1,
-		"guide idle: Hexy's last bubble is the line, its one chip: more (build 152 navigation)")
+		"guide idle: Hexy's last bubble is the line, its one chip: more (build 152 navigation) %s" % str((c.bubbles as Array).map(func(b): return [b.get("id",""), String(b.get("text","")).left(30)])))
 	check(not c.labels.has("learn"), "guide on 04: the chat's own 'learn' offer is not a second record chip %s" % str(c.labels))
 	m.face_tap({"do": "sense", "sense": "motion"}, 2010)
 	check(not fb.calls.any(func(x): return x[0] == "learn_record_start"), "a tap on motion opens its card; nothing starts by itself")
@@ -245,7 +246,7 @@ func _test_guide() -> void:
 	check(not bool(m.card_view().get("visible", false)), "(gd5) the WHEN pill raises no name card")
 	m.send("shake", 5310)
 	check(fb.calls.filter(func(x): return x[0] in ["learn_record_save", "skill_bind"]).slice(-2) == [["learn_record_save", {"name": "shake"}], ["skill_bind", {"name": "shake", "then": "rhythm"}]]
-		and String(m.chat_line(5310)["text"]) == "Hexy · I learned shake.", "renamed: saved and bound; Hexy says 'I learned shake.'")
+		and String(m.chat_line(5310)["text"]) == "Hexy · I learned shake.", "renamed: saved and bound; Hexy says 'I learned shake.' (%s)" % String(m.chat_line(5310)["text"]))
 	m.face_tap({"do": "sense_close"}, 5600)
 	check(m.sense_card_view().is_empty() and m.guide_view().phase == "idle", "tap outside: the card closes, the line is idle again")
 	# A sense that cannot learn yet says so, plainly.

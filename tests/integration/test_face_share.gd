@@ -198,7 +198,9 @@ func _test_absent() -> void:
 		all_dim = all_dim and st[k]["state"] == "dim"
 	check(all_dim and st["skill"]["n"] == 0 and st["coin"]["n"] == null and st["history"]["n"] == null and st["figure"]["n"] == null, "absent 06: six dim kinds, none counted (skills 0, the rest not held)")
 	var card: Dictionary = m.card_view()
-	check(not card["visible"] and (s.get("model").call("stream_view") as Array).is_empty(), "absent 06: no model, no card -- the row stays reserved")
+	# (2ee5860) Hexy asks the birth in the chat on opening (state 1 or 5): that one line is not a card.
+	var rest: Array = (s.get("model").call("stream_view") as Array).filter(func(d): return not str(d).contains("When were you born?"))
+	check(not card["visible"] and rest.is_empty(), "absent 06: no model, no card -- the row stays reserved, but for the birth ask (%s)" % str(rest))
 	var line: String = m.chat_line(2000)["text"]
 	check(line == "Hexy · " + String(ScreenModel.STATES[5]["line"]), "absent 06: the chat line is the frame text (%s)" % line)
 	check(ScreenModel.NO_SEND == Share.NO_SEND, "the model keeps the NO_SEND word its alias reads")

@@ -113,10 +113,11 @@ func _run() -> void:
 	for i in range(120):
 		glass.step(1.0 / 60.0)
 	check(glass.hexy_at().distance_to(want) < 1.0, "Hexy rides the chest (%s vs %s)" % [str(glass.hexy_at()), str(want)])
-	check((cube.get("creature_offset") as Vector2).distance_to(want - cube.centre) < 1.0, "the cube draws the creature there")
-	var hit_c: Vector2 = cube.centre + cube.creature_offset
-	check(cube.creature_radius(2) < cube.inner * 0.5, "on Live Hexy is chest-sized, not the whole disc (%.0f of %.0f)" % [cube.creature_radius(2), cube.inner])
-	check(hit_c.distance_to(want) < 1.0, "the creature's touch follows it too")
+	# (gd6, phone build 172: Hexy missing, the skeleton over its top half) Hexy stays in its band
+	# on top like on every page; the skeleton is the disc's, below it.
+	var hr: Rect2 = cube.hexy_rect()
+	check(is_equal_approx(cube.creature_radius(2), cube.hexy_r()) and hr.size.x > 0.0 and hr.end.y <= cube.face_square(2).position.y + 1.0,
+		"on Live Hexy is drawn in its band on top, clear of the skeleton's disc (%s vs %s)" % [str(hr), str(cube.face_square(2))])
 	glass.forget_pose()
 	for i in range(240):
 		glass.step(1.0 / 60.0)

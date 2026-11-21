@@ -18,7 +18,7 @@ func run_case() -> void:
 	var path: String = String(r.receipts.path) + ".lines_history.json"
 	check(h == r.actions.history and h == r.tick_time.history and h.path == path,
 		"one scoped history is built before the first tick")
-	check(r.act("birth_set", {"date": "1988-07-04", "hour": "14:30", "place": "-03:00"}).ok
+	check(r.act("birth_set", {"by": "chat", "date": "1988-07-04", "hour": "14:30", "place": "-03:00"}).ok
 		and FileAccess.file_exists(String(r.receipts.path) + ".birth.json"), "birth_set before first tick writes the scoped birth")
 	check(not r.act("cast").ok, "cast before first tick safely reports absent figure")
 	var previous: String = ""

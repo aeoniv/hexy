@@ -12,7 +12,9 @@ const ABOUT_PROMPT: String = r"(?i)\b(the system|system prompt|the prompt|prompt
 
 ## (gd6, build 738: "I am feeling something... but I don't know exactly what it is.") a line
 ## that says nothing it read is no line.
-const VAGUE: String = r"(?i)\b(i (?:don't|do not) know (?:exactly )?what|feeling something|something,? but i|i feel like i'?m going to|a good time here)\b"
+## (gd6, build 172: "I feel something... maybe I should state it directly." on every page) the
+## same empty feeling said again: feel/sense something, or a line about how it should say things.
+const VAGUE: String = r"(?i)\b(i (?:don't|do not) know (?:exactly )?what|feel(?:ing)? something|sense something|(?:should|could|must) (?:state|say|tell|express) (?:it|this|that)|something,? but i|i feel like i'?m going to|a good time here)\b"
 
 ## (gd6, build 742) the lowest line's own words are its dial's, never a voice line.
 const LOWEST: String = r"(?i)is lowest:|lines are absent|no line cells"

@@ -1106,16 +1106,20 @@ func send(text: String, now_ms: int) -> bool:
 	# A pending birth question owns the next line, even if a peer chat
 	# arrives again after the local ask left it.
 	var together: bool = together_open() and t != ""
+	# (gd6) an open sense card on 03 / 04 takes the line first: the birth, asked on opening
+	# the app, must not swallow a THEN word or a WHEN name typed into the card.
+	if t != "" and (state == 3 or state == 4) and Sense.is_open(self):
+		_tapped()
+		if Sense.typed(self, t, now_ms):
+			# (gd5) the open sense card took the line: its THEN (an action word) or its WHEN name
+			typing = 0.0
+			return true
 	if birth_ask.active() and t != "":
 		birth_answer(t, now_ms)
 		return true
 	_tapped()
 	if t == "":
 		return false
-	if (state == 3 or state == 4) and Sense.typed(self, t, now_ms):
-		# (gd5) the open sense card took the line: its THEN (an action word) or its WHEN name
-		typing = 0.0
-		return true
 	_append_drop({"kind": "me", "text": t, "buttons": []}, now_ms)
 	# (bg2) a typed line keeps the sheet at rest: the disc never vanishes.
 	if together:
@@ -1544,7 +1548,9 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 	# (f5) A gone boot offer must not leave an empty row after new speech.
 	# Its old fade stamp made the newest sent or heard line disappear at once.
 	bubbles = bubbles.filter(func(b): return String(b.text) != "" or not b.sub.is_empty() or not b.chips.is_empty())
-	if not asking:
+	# (gd6) the birth is asked on opening (01 / 05) and stays pending: it holds the guide back
+	# there only; on 02, 03, 04 and 06 the face's guide line is still Hexy's last bubble.
+	if not _first_minute and (not birth_ask.active() or not (state == 1 or state == 5)):
 		_guide_bubble(bubbles)
 	# (gd3) Hexy's open question "Wave? → start rhythm" is the newest line: the floating
 	# room keeps it whole with its [yes] [no] (an older line or the guide gives way).
@@ -1764,6 +1770,7 @@ func birth_answer(text: String, now_ms: int) -> void:
 		if String(r["say"]) != "":
 			say(String(r["say"]), now_ms)
 		return
+	args["by"] = "chat"  # (gd6 build 172) the person's own typed answer: the one road a birth is kept by
 	var done: Dictionary = act("birth_set", args)
 	print("hexy proof: %s" % ("connect_birth_saved date=%s" % String(args.get("date", "")) if bool(done["ok"]) else "connect_birth_reject why=%s" % String(done.get("reason", "")).replace(" ", "_")))
 	if bool(done["ok"]):
