@@ -324,7 +324,10 @@ func bus_tick(now_ms: int, dt_sec: float = -1.0, halteres: Array = []) -> void:
 func pump(budget_us: int) -> int:
 	var t0: int = Time.get_ticks_usec()
 	while true:
-		brain_lock.lock()
+		# (b181) the main thread never waits on the brain: busy, it tries next frame
+		if not brain_lock.try_lock():
+			main_wants = true
+			break
 		if _queue_head >= _queue.size():
 			brain_lock.unlock()
 			break
@@ -365,10 +368,7 @@ func _trim_queue() -> void:
 
 
 func brain_waiting() -> int:
-	brain_lock.lock()
-	var n: int = _queue.size() - _queue_head
-	brain_lock.unlock()
-	return n
+	return _queue.size() - _queue_head
 
 
 ## (b180) THE BRAIN THREAD: the fly brain's steps on a core of their own. It takes one queued
@@ -376,6 +376,9 @@ func brain_waiting() -> int:
 ## the ring tick reads the brain), stops at a beat's close (the main thread's), and never
 ## skips or merges an item. stop_thread() joins it.
 var brain_lock: Mutex = Mutex.new()
+## (b181) set by the main thread when it found the lock busy: the brain thread steps aside
+## for a moment after its current item so the main thread gets it next.
+var main_wants: bool = false
 var _thread: Thread = null
 var _thread_run: bool = false
 
@@ -413,7 +416,10 @@ func _thread_loop() -> void:
 			_trim_queue()
 			did = true
 		brain_lock.unlock()
-		if not did:
+		if main_wants:
+			main_wants = false
+			OS.delay_msec(6)
+		elif not did:
 			OS.delay_msec(4)
 
 
