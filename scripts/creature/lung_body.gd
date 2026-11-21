@@ -44,7 +44,7 @@ const WHISKER_R_NAMES: Array[String] = ["whisker.R1", "whisker.R2", "whisker.R3"
 const GLASS_SHADER_CODE: String = """
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_back, unshaded;
-uniform vec4 shell_tint : source_color = vec4(0.10, 0.42, 0.58, 0.55);
+uniform vec4 shell_tint : source_color = vec4(0.05, 0.26, 0.38, 0.20);
 uniform vec4 cyan_rim : source_color = vec4(0.32, 0.90, 1.0, 0.92);
 uniform vec4 gold_ridge : source_color = vec4(0.98, 0.82, 0.32, 0.96);
 varying float v_height;
@@ -1233,6 +1233,7 @@ var _trail_n: int = 0
 var _t: float = 0.0
 var part_pos: Array[Vector2] = []
 var part_tan: Array[Vector2] = []
+var _pearl_mi: Node3D = null
 
 
 ## Each of the seven parts gets a carrier; its meshes (both line forms, the head with its face
@@ -1272,6 +1273,13 @@ func _setup_trail_body() -> void:
 			mi.transform = Transform3D(rest.basis.orthonormalized(), rest.origin - anchor)
 	_carrier_size = maxf(sizes / 6.0, 0.01)
 	model.visible = false
+	# (b179, owner: keep Gemini's design) the Sun pearl with its astrolabe leads ahead of the head
+	# (the lóng chases it); the Moon pole follows behind the tail: both ride the trail too
+	_pearl_mi = _parts.get("pearl")
+	if _pearl_mi != null:
+		_pearl_mi.reparent(self, false)
+	if _moon_pole != null:
+		_moon_pole.reparent(self, false)
 	part_pos.resize(TRAIL_PARTS.size())
 	part_tan.resize(TRAIL_PARTS.size())
 	set_scene(scene_size)
@@ -1386,6 +1394,16 @@ func place_body() -> void:
 			breath *= 1.08
 		var bas := Basis(x, fwd.cross(x).normalized(), fwd).scaled(Vector3.ONE * (_part_scale * breath))
 		carriers[i].transform = Transform3D(bas, Vector3(p2.x, p2.y, -0.02 * float(i)))
+	var lead: Vector2 = head_p + Vector2.from_angle(head_ang) * spacing * 1.6
+	var bob: Vector2 = Vector2(0.0, spacing * 0.15 * sin(_t * 2.6))
+	if _pearl_mi != null:
+		_pearl_mi.visible = phase >= 0
+		var pp: Vector2 = lead + bob
+		_pearl_mi.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * _part_scale), Vector3(pp.x, pp.y, 0.05))
+	if _moon_pole != null:
+		var tail: Vector2 = part_pos[part_pos.size() - 1] - part_tan[part_tan.size() - 1] * spacing * 1.4 - bob
+		_moon_pole.visible = phase >= 1
+		_moon_pole.transform = Transform3D(Basis.from_euler(Vector3(-_t * 0.55, _t * 0.9, _t * 0.35)).scaled(Vector3.ONE * _part_scale), Vector3(tail.x, tail.y, -0.2))
 
 
 ## The head's place in the stage's plane, for the cube view's taps.
@@ -1513,6 +1531,8 @@ func _process(delta: float) -> void:
 		var ripple_boost: float = _tap_ripple * maxf(0.0, sin(_flow * 12.0 - float(fi) * 0.9))
 		var base_c: Color = Color(1.0, 0.88, 0.32, 0.88) if is_mov else Color(0.24, 0.88, 1.0, 0.68)
 		_dorsal_fin_mats[fi].albedo_color = base_c.lerp(Color(1.0, 0.94, 0.42, 0.95), clampf(ripple_boost, 0.0, 1.0))
+	if _pearl_ve != null:
+		_pearl_ve.rotation = Vector3(_flow * 0.7, -_flow * 1.1, _flow * 0.5)
 	if _head_ve != null:
 		_update_head_ve_geometry(_flow, clip)
 		_head_ve.rotation = Vector3(_flow * 0.45, _flow * 0.75, sin(_flow * 0.6) * 0.25)
