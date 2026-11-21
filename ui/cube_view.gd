@@ -281,8 +281,8 @@ static func eight_point(t: float, c: Vector2, w: float, l: float) -> Vector2:
 
 func eight_wl() -> Vector2:
 	var reach: float = inner + sky_gap() / 2.0 + sky_r() * 1.05
-	var l: float = minf(reach, size.y / 2.0 - hexy_r() * 0.5)
-	var w: float = minf(size.x / 2.0 - hexy_r() * 0.5, maxf(inner * 0.8, sky_r() * 1.6))
+	var l: float = minf(reach, size.y / 2.0 - hexy_r() * 0.2)
+	var w: float = minf(size.x / 2.0 - hexy_r() * 0.2, maxf(inner * 0.8, sky_r() * 1.6))
 	return Vector2(maxf(w, 0.0), maxf(l, 0.0))
 
 
@@ -1185,14 +1185,14 @@ func creature_radius(st: int) -> float:
 
 
 ## (b175, owner: "growth shows as Hexy's overall SIZE") tick.growth.phase 1 (egg) .. 6 (auto):
-## 0.6 of the full size at the egg, the full size at the last phase; no phase: full.
+## 0.8 of the full size at the egg, the full size at the last phase; no phase: full.
 func growth_scale() -> float:
 	var tk: Variant = model.get("tick") if model != null else null
 	var g: Variant = (tk as Dictionary).get("growth") if tk is Dictionary else null
 	var p: Variant = (g as Dictionary).get("phase") if g is Dictionary else null
 	if not (p is int or p is float):
 		return 1.0
-	return 0.6 + 0.4 * clampf((float(p) - 1.0) / 5.0, 0.0, 1.0)
+	return 0.8 + 0.2 * clampf((float(p) - 1.0) / 5.0, 0.0, 1.0)
 
 
 ## (b174, owner: "a size where it reads") Hexy's radius: half the room above the cube, between
@@ -1200,7 +1200,8 @@ func growth_scale() -> float:
 func hexy_r() -> float:
 	if size.x <= 0.0:
 		return 0.0
-	return clampf(sky_gap() * 0.5, size.x * 0.2, size.x * 0.28)
+	# (b175, Fold screenshot: the lóng a small curl) the lóng's orbit box is wide: its disc larger
+	return clampf(sky_gap() * 0.8, size.x * 0.3, size.x * 0.42)
 
 
 ## (b174, owner: "Hexy isn't hovering between the Moon and the Sun yet") HEXY DRIFTS ON THE S:
