@@ -48,8 +48,8 @@ import java.util.Locale
  */
 internal object ChirpMatch {
 	const val RATE = 48000
-	const val F0 = 2000.0
-	const val F1 = 6000.0
+	const val F0 = 18000.0
+	const val F1 = 20000.0
 	const val DURATION_MS = 50
 	/** 2400. One sweep, in samples. */
 	const val REF_SAMPLES = RATE * DURATION_MS / 1000
@@ -69,7 +69,7 @@ internal object ChirpMatch {
 	const val REFINE_RADIUS = 64
 	/** Half the envelope's main lobe at 4 kHz of band is ~0.25 ms (12 samples):
 	 * a hump nearer than this to the strongest one is the same arrival. */
-	const val LOBE_SAMPLES = 12
+	const val LOBE_SAMPLES = 24
 	/** The runner-up is looked for this far outside the train (5 ms). */
 	const val GUARD_SAMPLES = 240
 	/** Same thresholds as the first prototype's correlator (chirp_clock.gd
@@ -395,7 +395,9 @@ internal object ChirpMatch {
 		val out = FloatArray(n)
 		for (i in 0 until n) {
 			var s = 0f
-			for (j in 0 until DECIMATION) s += x[i * DECIMATION + j]
+			// (b176) sign-alternated: (-1)^n moves the 18-20 kHz sweep to 4-6 kHz and the
+			// room's low band up to 18-24 kHz, where the box average then removes it
+			for (j in 0 until DECIMATION) s += if (j % 2 == 0) x[i * DECIMATION + j] else -x[i * DECIMATION + j]
 			out[i] = s / DECIMATION
 		}
 		return out

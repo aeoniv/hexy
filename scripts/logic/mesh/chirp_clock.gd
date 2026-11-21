@@ -56,8 +56,8 @@ extends RefCounted
 ## 48 kHz mono. The rate Chirp.kt opens the microphone at, and the only rate
 ## these constants are true for.
 const RATE := 48000
-const F0 := 2000.0
-const F1 := 6000.0
+const F0 := 18000.0  # (b176) near-ultrasonic, above music
+const F1 := 20000.0
 const DURATION_MS := 50
 ## 2400 samples. Long enough for the correlation peak to stand out of a room,
 ## short enough that a phone can hold it in a hand without it being a tone.
@@ -76,9 +76,9 @@ const REF_ENERGY := 449.8125
 ## Three probes spread across the sweep. They land near 0.5 by coincidence of
 ## the Hann envelope against the sweep's phase, not by design — the point is
 ## that all three must land there, from the same arithmetic, in both languages.
-const REF_PROBES := {600: 0.500327386, 1201: 0.500092536, 1800: 0.499017844}
+const REF_PROBES := {600: 0.353784887, 1201: -0.608715809, 1800: 0.352858901}
 ## A STRUCTURAL FACT, not a measurement: by the midpoint the sweep has completed
-## exactly 75 whole cycles (2000*0.025 + 0.5*80000*0.025^2 = 50 + 25), so
+## exactly 462.5 cycles (18000*0.025 + 0.5*40000*0.025^2 = 450 + 12.5), whole half cycles, so
 ## s(1200) is exactly zero. It is the cheapest possible proof that the phase
 ## polynomial — the part easiest to get subtly wrong in a second language — is
 ## identical on both sides.
@@ -772,7 +772,9 @@ func _decimate(x: PackedFloat32Array) -> PackedFloat32Array:
 		var b := i * DECIMATION
 		var s := 0.0
 		for j in DECIMATION:
-			s += x[b + j]
+			# (b176) sign-alternated: (-1)^n folds the 18-20 kHz sweep to 4-6 kHz and the
+			# room's low band to 18-24 kHz, which the box average removes
+			s += x[b + j] if j % 2 == 0 else -x[b + j]
 		out[i] = float(s / DECIMATION)
 	return out
 

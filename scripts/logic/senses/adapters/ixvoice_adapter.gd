@@ -4,14 +4,14 @@ extends PluginAdapter
 ## N11 STEP 2 — THE ONE DOOR TO `IxVoice`: the ear, the mouth, the pulse and
 ## the chirp microphone, behind one allow-list.
 ##
-## SIGNAL SINK, NOT A POLLING CLIENT (the `ixbody_adapter.gd` rule). `ixvoice/3`
+## SIGNAL SINK, NOT A POLLING CLIENT (the `ixbody_adapter.gd` rule). `ixvoice/4`
 ## pushes words as `heard`, finishes a line with `spoke_done`, hands back a raw
 ## PCM window as `chirp_window`; the only synchronous questions are about its
 ## own state. `senses.poll_ixvoice` used to ask a `last_utterance()` that the
 ## Kotlin never had — this file replaces that poll with the real signal.
 ##
 ## THE REAL SURFACE, EXHAUSTIVELY (`android_plugin/ixvoice/.../IxVoice.kt`,
-## `PLUGIN_VERSION = "ixvoice/3"`), and [METHODS]/[SIGNALS] ARE the contract:
+## `PLUGIN_VERSION = "ixvoice/4"`), and [METHODS]/[SIGNALS] ARE the contract:
 ##
 ##   methods  plugin_version, available, has_mic_permission,
 ##            offline_asr_available, state, asr_fallback, start_listen,
@@ -63,7 +63,7 @@ extends PluginAdapter
 ##     does (a later wiring slice names who).
 
 const SINGLETON := "IxVoice"
-const REQUIRES := "ixvoice/3"
+const REQUIRES := "ixvoice/4"
 const TAG := "hexy_senses.voice"
 const REAL := "android-speech"
 const MOCK := "none"
@@ -188,7 +188,7 @@ func plugin() -> Object:
 
 func _call(method: String, args: Array = [], fallback: Variant = null) -> Variant:
 	if not METHODS.has(method):
-		push_error("ixvoice: refused an unknown method '%s' — ixvoice/3 has no such door" % method)
+		push_error("ixvoice: refused an unknown method '%s' — ixvoice/4 has no such door" % method)
 		return fallback
 	if args.size() != int(METHODS[method]):
 		push_error("ixvoice: '%s' takes %d argument(s), got %d"

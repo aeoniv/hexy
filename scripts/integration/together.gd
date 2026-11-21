@@ -1986,11 +1986,17 @@ func _air_tick() -> void:
 				_air_start(float(now), local)
 		"listening":
 			if local > int(_air["until_ms"]):
-				_air_fail("this phone's microphone gave no answer")
+				_air_fail("this phone's microphone gave no answer", true)
+		"failed":
+			if _air.has("retry") and now != null and float(now) >= float(_air.retry.at):
+				_air["plan"] = _air["retry"]
+				_air.erase("retry")
+				_air["state"] = "planned"
+				_air_start(float(now), local)
 		"sent":
 			var st: Dictionary = mesh.air_status(String(_air.peer)) if mesh.has_method("air_status") else {}
 			var reading: Dictionary = st.get("reading", {})
-			if bool(st.get("aligned", false)) and String(reading.get("round", "")) == String(_air.round):
+			if bool(st.get("aligned", false)) and String(reading.get("round", "")) == String(_air.plan.round):
 				_air["state"] = "done"
 				_drift_point(String(_air.peer), float(reading.offset_ms))
 				_chirp_fresh[String(_air.peer)] = {"at_ms": _local_ms, "err_ms": float(reading.error_bound_ms)}
@@ -1999,7 +2005,7 @@ func _air_tick() -> void:
 					float(reading.offset_ms), float(reading.error_bound_ms), int(reading.samples)])
 				print("hexy proof: h2h clock engine=native peer=%s err_ms=%.2f" % [Proof.peer8(String(_air.peer)), float(reading.error_bound_ms)])
 			elif local > int(_air["until_ms"]):
-				_air_fail("the other phone's chirp stamps never came back")
+				_air_fail("the other phone's chirp stamps never came back", true)
 
 
 func _air_start(now: float, local: int) -> void:
@@ -2048,10 +2054,10 @@ func _on_air_round(answer: Dictionary) -> void:
 	_take_loop_lag(answer)
 	var st: Dictionary = AirRoundScript.stamps(answer, int((_air.pin as Dictionary).gap_ns))
 	if not bool(st["ok"]):
-		_air_fail(String(st["why"]))
+		_air_fail(String(st["why"]), true)
 		return
-	_ear_point(String(_air.peer), String(_air.round), st.other_us)
-	if not bool(mesh.air_heard(String(_air.peer), String(_air.round), st.self_us, st.other_us, float((_air.pin as Dictionary).read_ms))):
+	_ear_point(String(_air.peer), String(_air.plan.round), st.other_us)
+	if not bool(mesh.air_heard(String(_air.peer), String(_air.plan.round), st.self_us, st.other_us, float((_air.pin as Dictionary).read_ms))):
 		_air_fail("the other phone is no longer linked")
 		return
 	_air["state"] = "sent"
@@ -2484,7 +2490,23 @@ func retry_range(peer: String) -> void:
 	range_state[peer] = "measuring"
 
 
-func _air_fail(why: String) -> void:
+## (b176) RETRY, KEEPING ONLY CLEAN PEAKS. A round whose correlation was refused (or whose
+## stamps never came back) is planned again on both phones at the same instant: the first
+## plan's instant plus k RETRY_STEP_MS, past the slower phone's own failure; the round's id
+## carries the try so the stamps of two tries never mix. At most AIR_RETRIES more tries;
+## the radio room clock stays the main sync meanwhile.
+const AIR_RETRIES: int = 2
+const RETRY_STEP_MS: int = AirRoundScript.WINDOW_MS + AirRoundScript.ANSWER_MS + AirRoundScript.PEER_MS + 2000
+
+
+static func retry_plan(p: Dictionary, k: int) -> Dictionary:
+	var q: Dictionary = p.duplicate(true)
+	q["at"] = float(p["at"]) + float(k * RETRY_STEP_MS)
+	q["round"] = String(p["round"]) + "#%d" % k
+	return q
+
+
+func _air_fail(why: String, retry: bool = false) -> void:
 	_air["state"] = "failed"
 	_air["why"] = why
 	var road: String = String(_air.get("source", "")) if not _air.is_empty() else ""
@@ -2495,6 +2517,14 @@ func _air_fail(why: String) -> void:
 		_say("shot:volume", SHOT_VOLUME_LINE)
 		Proof.raw("shot_volume_line")
 	_meet_failed()
+	# (b176) a refused correlation (or lost stamps) is tried again, both phones on one schedule
+	var tries: int = int(_air.get("tries", 0))
+	if retry and _air.has("plan") and tries < AIR_RETRIES and not String(_air.get("round", "")).begins_with("meet"):
+		var base: Dictionary = _air.get("plan0", _air.plan)
+		_air["plan0"] = base
+		_air["retry"] = retry_plan(base, tries + 1)
+		_air["tries"] = tries + 1
+		Proof.raw("chirp_sync retry %d at=%.0f" % [tries + 1, float(_air.retry.at)])
 
 
 # -- the song: hearing, the offer, the play, the result (lane ws2) -----------------------

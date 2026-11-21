@@ -1,6 +1,6 @@
 extends SceneTree
 
-## N11 step 2 — `IxVoiceAdapter` against a fake with exactly the `ixvoice/3`
+## N11 step 2 — `IxVoiceAdapter` against a fake with exactly the `ixvoice/4`
 ## surface. Pins: the version gate refuses a wrong version, `heard` reaches the
 ## words sink and the `words` signal, `say` becomes `speak`, `ping` becomes
 ## `pulse_tick`, chirp signals pass through, and EVERY recorded call is on the
@@ -32,7 +32,7 @@ class FakeVoice extends RefCounted:
 	signal chirp_fault(why: String)
 	signal chirp_round_done(json: String)
 
-	var version := "ixvoice/3"
+	var version := "ixvoice/4"
 	var calls: Array = []
 	var permission := true
 	var listening := false
@@ -123,7 +123,7 @@ func _fresh() -> void:
 func _test_wrong_version_refused() -> void:
 	_fresh()
 	_fake.version = "ixvoice/1"
-	_check(_adapter.plugin() == null, "ixvoice/1 under an ixvoice/3 script -> null")
+	_check(_adapter.plugin() == null, "ixvoice/1 under an ixvoice/4 script -> null")
 	_check(_adapter.why_unavailable() == "plugin_unavailable", "stale reads as plugin_unavailable")
 	_check(not _adapter.arm(), "stale never arms")
 	_check(_fake.calls == ["plugin_version", "plugin_version", "plugin_version", "plugin_version"] or
@@ -282,4 +282,4 @@ func _test_the_declared_surface_is_the_kotlins() -> void:
 	real.sort()
 	_check(String(info["version"]) == AdapterScript.REQUIRES and real.size() >= 20,
 		"the Kotlin in the tree is %s with %d @UsedByGodot methods" % [String(info["version"]), real.size()])
-	_check(declared == real, "METHODS is exactly ixvoice/3's @UsedByGodot surface, read from the Kotlin (%s)" % str(declared))
+	_check(declared == real, "METHODS is exactly ixvoice/4's @UsedByGodot surface, read from the Kotlin (%s)" % str(declared))
