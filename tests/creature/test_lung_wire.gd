@@ -38,12 +38,12 @@ func run() -> void:
 	check(hi.speed > lo.speed and hi.float > lo.float, "energy: speed and float height")
 	var bright: Dictionary = W.blend({"glow": 1.0}, 0.0, 0.5, 0.0)
 	check(bright.glow > lo.glow, "mood line 2: glow")
-	var tp_front: Vector3 = W.torus_point(0.0, 0.92, 0.46, 0.30, 0.0)
-	var tp_back: Vector3 = W.torus_point(PI, 0.92, 0.46, 0.30, 0.0)
-	var tp_yang: Vector3 = W.torus_point(PI * 0.5, 0.92, 0.46, 0.30, 0.0)
-	var tp_yin: Vector3 = W.torus_point(-PI * 0.5, 0.92, 0.46, 0.30, 0.0)
-	check(tp_front.z > 0.2 and tp_back.z < -0.1 and tp_yang.x > 0.3 and tp_yang.y < -0.3 and tp_yin.x < -0.3 and tp_yin.y > 0.3,
-		"(1,2) Yin-Yang Torus weaves through Yang & Yin vortices in 2D while separating front/back S-crossings in 3D depth")
+	var tp_front: Vector3 = W.torus_point(0.0, 0.96, 0.50, 0.34, 0.0)
+	var tp_back: Vector3 = W.torus_point(PI, 0.96, 0.50, 0.34, 0.0)
+	var tp_sun: Vector3 = W.torus_point(PI * 0.5, 0.96, 0.50, 0.34, 0.0)
+	var tp_moon: Vector3 = W.torus_point(-PI * 0.5, 0.96, 0.50, 0.34, 0.0)
+	check(tp_front.z > 0.25 and tp_back.z < -0.25 and tp_sun.x > 0.8 and tp_moon.x < -0.8,
+		"Yin-Yang Torus Figure-8 orbits around the Sun (+X) and Moon (-X) poles with 3D front/back crossing separation")
 	# the eased instance
 	var w = W.new()
 	w.tick(W.read({"rhythm": {"nudge": {"dip": true, "end": 3}}}))
@@ -84,9 +84,9 @@ func run() -> void:
 	st.mascot_tick({"hex": 45})
 	for i in range(30):
 		await process_frame
-	check(st.lung.wire == st.wire and st.lung.clip == "chase_pearl", "a friend goal: the long chases the pearl")
+	check(st.lung.wire == st.wire and st.lung.clip == "swim", "a friend goal: the long swims")
 	check(absf(st.lung.model.rotation.y - st.wire.sway - st.wire.chase_yaw) < 0.001 and st.wire.chase_yaw > 0.0, "the rig turns toward the bearing")
-	check(absf(st.lung.anim.speed_scale - st.wire.speed) < 0.01 and st.wire.speed > 1.0, "speed_scale follows the wires")
+	check(absf(float(st.lung.tree.get("parameters/speed/scale")) - st.wire.speed) < 0.01 and st.wire.speed > 1.0, "(b178) the tree's time scale follows the wires")
 	st.set_growth(2)
 	st.set_growth(3)
 	check(st.wire.stretching(), "the stage stretches on a phase rise")

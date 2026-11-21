@@ -130,14 +130,14 @@ static func blend(mood_in: Dictionary, rest: float, en: float, ln: float) -> Dic
 	}
 
 
-## (1,2) Yin-Yang Torus trajectory point in screen-aligned torus coordinates (u, v, w):
-## s in [-PI, PI] maps monotonically along the Taijitu S-meridian axis while weaving through
-## the Yin (+v, left) and Yang (-v, right) vortices in 2D and orbiting the 3D torus tube in w.
-static func torus_point(s: float, r_maj: float = 0.92, h_pol: float = 0.46, r_z: float = 0.30, beta: float = 0.0, flow: float = 0.0) -> Vector3:
-	var u_norm: float = clampf(s / PI, -1.25, 1.25)
-	var a0: float = r_maj * u_norm + 0.10 * r_maj * sin(s)
-	var b0: float = -h_pol * sin(s * 0.88) + 0.12 * h_pol * sin(2.0 * s - flow)
-	var w0: float = r_z * cos(s * 0.85 - 0.65 - flow * 0.6)
+## 3D Yin-Yang Torus Figure-8 orbit travelling continuously around the Sun (+X) and Moon (-X) poles:
+## theta = s + flow sweeps smoothly around the Sun Pole (+r_maj), crosses between the poles at +r_z,
+## loops around the Moon Pole (-r_maj), and returns through the back crossing at -r_z (zero overlap).
+static func torus_point(s: float, r_maj: float = 0.96, h_pol: float = 0.50, r_z: float = 0.34, beta: float = 0.0, flow: float = 0.0) -> Vector3:
+	var th: float = s + flow
+	var a0: float = r_maj * sin(th)
+	var b0: float = h_pol * sin(2.0 * th)
+	var w0: float = r_z * cos(th)
 	var cb: float = cos(beta)
 	var sb: float = sin(beta)
 	return Vector3(a0 * cb - b0 * sb, a0 * sb + b0 * cb, w0)

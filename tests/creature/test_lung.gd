@@ -13,10 +13,10 @@ func _initialize() -> void:
 
 func run() -> void:
 	# state -> clip
-	check(L.clip_for("idle", 0) == "float_idle" and L.clip_for("resting") == "coil_rest", "idle floats, resting coils")
-	check(L.clip_for("idle", 0b111110) == "rise_active", "a high rhythm (5+ yang) rises")
-	check(L.clip_for("finding") == "chase_pearl" and L.clip_for("listening") == "listen" and L.clip_for("thinking") == "think", "finding, listening, thinking clips")
-	check(L.clip_for("friend") == "float_idle", "friend loops idle after its one-shot")
+	check(L.clip_for("idle", 0) == "swim" and L.clip_for("resting") == "coil", "(b178) idle swims its path, resting coils")
+	check(L.clip_for("idle", 0b111110) == "swim", "a high rhythm (5+ yang) swims")
+	check(L.clip_for("finding") == "swim" and L.clip_for("listening") == "idle_hover" and L.clip_for("thinking") == "idle_hover", "finding swims, listening and thinking hover")
+	check(L.clip_for("friend") == "swim", "friend swims after its surge")
 	# growth
 	check(L.parts(0) == PackedStringArray(["pearl", "pearl_halo"]), "phase 0: the pearl alone")
 	check(L.parts(1).has("head") and L.parts(1).has("seg6") and not L.parts(1).has("seg5"), "phase 1: head, face, seg6")
@@ -40,30 +40,30 @@ func run() -> void:
 	check(shown.has("seg3_yang") and not shown.has("seg3_yin"), "all yang: _yang shown")
 	b.set_phase(0)
 	check(b.shown().size() == 8 and b.shown().has("head"), "(b175) phase 0 still shows the seven parts")
+	check(b.tree != null and b.tree.active and b.tree.tree_root is AnimationNodeBlendTree, "(b178) an AnimationTree drives the clips")
 	b.play_state("thinking")
-	check(b.clip == "think" and b.anim.current_animation == "think", "thinking plays think")
+	check(b.clip == "idle_hover" and b._want_active == 0.0, "thinking hovers")
+	b.play_state("resting")
+	check(b.clip == "coil" and b._want_rest == 1.0, "resting blends to the coil")
 	b.play_once("happy")
-	check(b.clip == "happy", "a tap plays happy")
+	check(b.clip == "surge", "a tap surges")
 	b.play_state("listening")
-	check(b.clip == "happy", "a one-shot finishes before the state's clip")
-	b._on_finished(&"happy")
-	check(b.clip == "listen", "then the state's clip")
+	check(b.clip == "surge", "a one-shot finishes before the state's clip")
+	b._on_finished(&"surge")
+	check(b.clip == "idle_hover", "then the state's clip")
 	b.face_keys(0.0, 0.0, 0.0, 0.0)
 	check(b.face.get_blend_shape_value(int(b._keys["Blink"])) == 1.0, "the blink drives the face's Blink key")
-	# Yin-Yang Torus geometry: 6 hexagram segments are well separated along the 3D S-meridian
+	# (b178) the clip-first body: the segments follow the clip's bones, spaced along the body
 	b.set_phase(5)
 	b.set_bits(0b101101)
 	b.set_moving(3)
+	b.play_state("idle")
+	for i in range(20):
+		b._process(0.05)
 	var min_sep: float = 999.0
-	var z_min: float = 999.0
-	var z_max: float = -999.0
 	for idx in range(1, 6):
-		var p_a: Vector3 = b._node_pos[idx]
-		var p_b: Vector3 = b._node_pos[idx + 1]
-		min_sep = minf(min_sep, p_a.distance_to(p_b))
-		z_min = minf(z_min, minf(p_a.z, p_b.z))
-		z_max = maxf(z_max, maxf(p_a.z, p_b.z))
-	check(min_sep > 0.25 and (z_max - z_min) > 0.35, "Yin-Yang Torus separates all 6 segments in 2D and 3D depth (min_sep=%.2f dz=%.2f)" % [min_sep, z_max - z_min])
+		min_sep = minf(min_sep, b._node_pos[idx].distance_to(b._node_pos[idx + 1]))
+	check(min_sep > 0.12, "the six segments stay apart on the swimming body (min_sep=%.2f)" % min_sep)
 	var min_strut_center_dist: float = 999.0
 	for rod: MeshInstance3D in b._head_struts:
 		min_strut_center_dist = minf(min_strut_center_dist, rod.position.length())
@@ -85,6 +85,6 @@ func run() -> void:
 	st.set_phase_override(2)
 	check(st.lung.growth == 2 and st.lung.phase == 5, "(b175) the growth is kept; the body stays the full seven-part form")
 	st.mascot_tick({"hex": 0b000011, "turn": "thinking"})
-	check(st.lung.bits == 3 and st.lung.clip == "think", "the tick's rhythm hexagram and state reach the long")
+	check(st.lung.bits == 3 and st.lung.clip == "idle_hover", "the tick's rhythm hexagram and state reach the long")
 	st.queue_free()
 	quit(1 if failures else 0)
