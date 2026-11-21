@@ -512,6 +512,7 @@ func animate(now_ms: int) -> void:
 	if model == null:
 		return
 	cube.call("animate", now_ms)
+	_mirror_menu()
 	chat.call("show_line", model.call("chat_line", now_ms))
 	if int(model.call("dial_shown_now", now_ms)) != _dial_shown:
 		_show_dials(now_ms)
@@ -522,6 +523,14 @@ func animate(now_ms: int) -> void:
 		cube.call("animate", now_ms)
 	if OS.is_debug_build():
 		print_hits(now_ms)
+
+
+## (b179) The menu cube mirrors the main cube: its rotation, its skin and the face in front.
+func _mirror_menu() -> void:
+	if model == null or cube == null or cube.get("cube3d") == null:
+		return
+	var c3: Object = cube.get("cube3d")
+	dials.call("show_menu", c3.call("shown"), c3.get("skin"), CubeView.face_of(int(model.get("state"))))
 
 
 ## The dials as the model has them now, with a tapped dial's six values.
@@ -536,6 +545,7 @@ func _show_dials(now: int) -> void:
 	dials.dials_on = band_dials  # (lv1) Live's dials are inside its disc (ui/faces/face_live.gd); the band holds the gear only
 	dials.call("show_view", model.call("dials_view"), u, int(model.get("state")) == 8, shown,
 		model.call("dial_values", shown) if shown >= 0 else [])
+	_mirror_menu()
 
 
 ## Every gesture of every part comes here and goes to the model.
@@ -794,7 +804,7 @@ func handle_at(p: Vector2) -> Rect2:
 		var q: Vector2 = p - dials.position
 		var t: int = int(dials.call("target_at", q))
 		if t == 3:
-			var hr: Rect2 = dials.call("handle").call("touch_rect")
+			var hr: Rect2 = dials.call("menu_rect")
 			return Rect2(hr.position + dials.position, hr.size)
 		if t >= 0:
 			var c: Vector2 = Vector2(dials.call("centre", t)) + dials.position

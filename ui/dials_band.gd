@@ -29,6 +29,18 @@ const Kit = preload("res://ui/kit.gd")
 const Ico = preload("res://ui/ico_glyph.gd")
 const DialMarks = preload("res://ui/dial_marks.gd")
 const HexHandle = preload("res://ui/hex_handle.gd")
+const SenseGlyph = preload("res://ui/sense_glyph.gd")
+const Spine = preload("res://scripts/logic/floor/spine.gd")
+## (b179, owner "replace the hexagon menu icon for a cube that mirrors the main cube": "simple
+## cube with the screen icon and title beside") THE MENU CUBE: the in / out handle drawn as a
+## small wireframe cube turned exactly as the main cube (ui/cube3d.gd shown()), the side that
+## carries the current face lit; left of it the face's mark and its name. Same tap: "gear".
+const FACE_MARK: Dictionary = {2: "body", 3: "sight", 4: "words", 5: "peer", 6: "near", 7: "clock"}
+## The view the mini cube is seen from (a fixed tilt so its depth reads), applied over the turn.
+const MENU_VIEW: Basis = Basis(Vector3(1, 0, 0), 0.42) * Basis(Vector3(0, 1, 0), -0.62)
+## The cube's sides by outward normal (the skin keys of ui/cube3d.gd).
+const SIDES: Dictionary = {5: Vector3(0, 0, 1), 3: Vector3(1, 0, 0), 4: Vector3(0, 0, -1),
+	6: Vector3(-1, 0, 0), 2: Vector3(0, 1, 0), 7: Vector3(0, -1, 0)}
 const COLORS: Array[Color] = [Kit.ACCENT, Kit.GOLD, Kit.EMERALD]
 const ARC_TAP: int = 100
 ## (hm1) The dials drawn, by the model's index: You and Hexy.
@@ -54,6 +66,11 @@ var teach: String = ""
 ## model's API; nothing of them is drawn).
 var holding: int = -1
 var vals: Array = []
+
+## (b179) The main cube's rotation now, its skin (side -> face) and the face in front.
+var menu_basis: Basis = Basis.IDENTITY
+var menu_skin: Dictionary = {5: 5, 3: 3, 4: 4, 6: 6, 2: 2, 7: 7}
+var menu_face: int = 5
 
 var _pressing: int = -2
 ## Draws done (the cost report: on a change only).
@@ -142,7 +159,7 @@ func element_rects() -> Array[Rect2]:
 	for i in shown():
 		if i < dials.size():
 			out.append(Rect2(centre(i) - Vector2(r, r), Vector2(r, r) * 2.0))
-	out.append(handle().call("touch_rect"))
+	out.append(menu_rect())
 	return out
 
 
@@ -158,11 +175,11 @@ func touch_r() -> float:
 
 ## Which dial is under p: 0 or 2 (the model's index), 3 = the handle, -1 = none.
 func target_at(p: Vector2) -> int:
+	if menu_rect().has_point(p):
+		return 3
 	for i in shown():
 		if p.distance_to(centre(i)) <= touch_r():
 			return i
-	if (handle().call("touch_rect") as Rect2).has_point(p):
-		return 3
 	return -1
 
 
@@ -222,7 +239,133 @@ func _draw() -> void:
 				draw_line(op.a, op.b, op.color, op.w, true)
 			else:
 				draw_arc(op.c, op.r, op.a0, op.a1, op.n, op.color, op.w, true)
-	handle().call("draw", self)
+	_draw_menu()
+
+
+## (b179) The menu's title: the current face's name ("" off the six faces).
+func menu_title() -> String:
+	return String(Spine.STATE_FACE_NAMES[menu_face - 2]) if menu_face >= 2 and menu_face <= 7 else ""
+
+
+func _title_px() -> int:
+	return Style.type_px(Style.SMALL, u)
+
+
+## The mark and the title's width, left of the cube.
+func _label_w() -> float:
+	var t: String = menu_title()
+	if t == "":
+		return 0.0
+	return Kit.sans().get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, _title_px()).x + 22.0 * u
+
+
+## The menu's touch box: the cube's handle box widened left over the mark and title, >= 44 px tall.
+func menu_rect() -> Rect2:
+	var hr: Rect2 = handle().call("touch_rect")
+	var lw: float = _label_w()
+	return Rect2(hr.position - Vector2(lw, 0.0), hr.size + Vector2(lw, 0.0))
+
+
+static func _corner(i: int) -> Vector3:
+	return Vector3(-1.0 if i & 1 == 0 else 1.0, -1.0 if i & 2 == 0 else 1.0, -1.0 if i & 4 == 0 else 1.0)
+
+
+## The mini cube as lines: {edges: [[a, b, color]], front (the lit side's outline), side, facing}.
+func menu_cube_plan() -> Dictionary:
+	var c: Vector2 = gear_centre()
+	var h: float = 9.0 * u
+	var b: Basis = MENU_VIEW * menu_basis
+	var pts: Array[Vector2] = []
+	var zs: Array[float] = []
+	for i in range(8):
+		var w: Vector3 = b * _corner(i)
+		pts.append(c + Vector2(w.x, -w.y) * h)
+		zs.append(w.z)
+	var edges: Array = []
+	for i in range(8):
+		for k: int in [1, 2, 4]:
+			var j: int = i | k
+			if j == i:
+				continue
+			var back: bool = zs[i] + zs[j] < -0.4
+			edges.append([pts[i], pts[j], Color(Style.DIM, 0.8) if back else Style.LINE])
+	# the side carrying the face (a face dressed on two sides: the one turned most to the viewer)
+	var side: int = 5
+	var best: float = -INF
+	for sd: int in menu_skin:
+		if int(menu_skin[sd]) == menu_face and (b * (SIDES[sd] as Vector3)).z > best:
+			best = (b * (SIDES[sd] as Vector3)).z
+			side = sd
+	var n: Vector3 = SIDES[side]
+	var quad: Array[int] = []
+	for i in range(8):
+		if is_equal_approx(_corner(i).dot(n), 1.0):
+			quad.append(i)
+	var front := PackedVector2Array()
+	for i: int in [quad[0], quad[1], quad[3], quad[2]]:
+		front.append(pts[i])
+	return {"edges": edges, "front": front, "side": side, "facing": (b * n).z > 0.0}
+
+
+func _draw_menu() -> void:
+	var plan: Dictionary = menu_cube_plan()
+	var front: PackedVector2Array = plan.front
+	if bool(plan.facing):
+		draw_colored_polygon(front, Color(Style.LINE, 0.34 if gear_on else 0.18))
+	for e: Array in plan.edges:
+		draw_line(e[0], e[1], e[2], Style.LINE_W * u, true)
+	if bool(plan.facing):
+		var loop: PackedVector2Array = front.duplicate()
+		loop.append(front[0])
+		draw_polyline(loop, Style.BRIGHT, Style.LINE_W * u, true)
+	var t: String = menu_title()
+	if t == "":
+		return
+	var fs: int = _title_px()
+	var tw: float = Kit.sans().get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var right: float = gear_centre().x - gear_radius() - 2.0 * u
+	var y: float = gear_centre().y
+	Kit.text_centre(self, Vector2(right - tw / 2.0, y), t, fs, Style.BRIGHT, Kit.sans())
+	SenseGlyph.draw(self, String(FACE_MARK.get(menu_face, "")), Vector2(right - tw - 10.0 * u, y), 5.5 * u, Style.LINE, Style.LINE_W * u)
+
+
+# The glyph pen (the calls ui/sense_glyph.gd makes).
+func line(a: Vector2, b: Vector2, color: Color, width: float = Style.LINE_W) -> void:
+	draw_line(a, b, color, width, true)
+
+
+func polyline(pts: PackedVector2Array, color: Color, width: float = Style.LINE_W) -> void:
+	draw_polyline(pts, color, width, true)
+
+
+func circle(c: Vector2, r: float, color: Color, filled: bool = false, width: float = 1.0) -> void:
+	if filled:
+		draw_circle(c, r, color)
+	else:
+		draw_arc(c, r, 0.0, TAU, 24, color, width, true)
+
+
+func arc(c: Vector2, r: float, a0: float, a1: float, color: Color, width: float) -> void:
+	draw_arc(c, r, a0, a1, 16, color, width, true)
+
+
+func poly(pts: PackedVector2Array, fill: Color, stroke: Color = Style.NONE, width: float = Style.LINE_W) -> void:
+	if fill.a > 0.0:
+		draw_colored_polygon(pts, fill)
+	if stroke.a > 0.0:
+		var loop: PackedVector2Array = pts.duplicate()
+		loop.append(pts[0])
+		draw_polyline(loop, stroke, width, true)
+
+
+## (b179) The main cube's pose and face, mirrored; redraws only on a change.
+func show_menu(p_basis: Basis, p_skin: Dictionary, p_face: int) -> void:
+	if p_basis.is_equal_approx(menu_basis) and p_skin == menu_skin and p_face == menu_face:
+		return
+	menu_basis = p_basis
+	menu_skin = p_skin.duplicate()
+	menu_face = p_face
+	queue_redraw()
 
 
 ## (hm1) Dial i's marks as arcs {kind, c, r, a0, a1, n, color, w}: kind

@@ -389,6 +389,15 @@ func _test_gestures() -> void:
 	check(m.state == 7, "(cb1) a tap outside the face's disc, on no seat, goes nowhere (%02d)" % m.state)
 	m.turn_until_ms = 0
 	var dials: Control = s.get("dials")
+	# (b179) the menu cube mirrors the main cube and names the page
+	var c3: Object = cube.get("cube3d")
+	c3.call("hold", "left", 0.4)
+	s.call("animate", 8000)
+	check((dials.get("menu_basis") as Basis).is_equal_approx(c3.call("shown")), "b179: the menu cube's rotation is the main cube's")
+	c3.call("release", "left", false, 0)
+	c3.call("step", 100000)
+	s.call("animate", 8100)
+	check((dials.get("menu_basis") as Basis).is_equal_approx(c3.call("shown")) and String(dials.call("menu_title")) == "Reflect", "b179: at rest it mirrors again; its title is the page's (%s)" % dials.call("menu_title"))
 	dials.call("press", dials.call("gear_centre"), 9000)
 	dials.call("release", 9050)
 	check(m.state == 8, "the gear opens 08")
