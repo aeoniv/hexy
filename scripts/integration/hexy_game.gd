@@ -1,6 +1,7 @@
 extends Node
-## THE GAME ON THE 64-HEXAGRAM BOARD (owner GO 2026-11-21): one cast, quests.
-## Glue only: the cast is q6/cast.gd (Cast.Session), the quest q6/quest.gd, the readings q6/readings.gd, the record journal/moves.gd.
+## THE GAME ON THE 64-HEXAGRAM BOARD (owner GO 2026-11-21): one cast, quests, explore.
+## Glue only: the cast is q6/cast.gd (Cast.Session), the quest q6/quest.gd, the walk
+## q6/explore.gd, the readings q6/readings.gd, the record journal/moves.gd.
 ##
 ##   start   a tap on Hexy (stage.hexy_cast_tap), a question typed in chat ("...?", "cast"),
 ##           or Hexy's offer when the rhythm dips (ring.rhythm_dip): the coil opens empty
@@ -9,11 +10,14 @@ extends Node
 ##           lands it (lung_body.cast_land). Six and the cast is final.
 ##   result  both King Wen names and numbers, the moving lines, the reading, the line meanings
 ##   quest   one next step for the weakest lens; [Done] [Skip]; done is checked by a sense
+##   explore the upper trigram's Later Heaven bearing, moving lines x 100 m; the ring's goal
+##           (tick.goal -> the radar's heading ring) points there; steps on course = arrived
 ## Proof lines: hexy proof: game_cast_start src=.. / game_line n=.. v=.. / game_cast hex=.. rel=..
-##   / game_quest lens=.. / game_quest_end result=.. sensed=..
+##   / game_quest lens=.. / game_quest_end result=.. sensed=.. / game_explore deg=.. m=.. / game_arrived
 
 const CastScript := preload("res://scripts/logic/q6/cast.gd")
 const QuestScript := preload("res://scripts/logic/q6/quest.gd")
+const ExploreScript := preload("res://scripts/logic/q6/explore.gd")
 const MovesScript := preload("res://scripts/logic/journal/moves.gd")
 const GoalBearing := preload("res://scripts/integration/goal_bearing.gd")
 
@@ -22,8 +26,11 @@ const DONE: String = "Done"
 const SKIP: String = "Skip"
 const CAST_CHIP: String = "Cast"
 const LATER: String = "Later"
+const EXPLORE_CHIP: String = "Explore"
 ## A shake ends after the reading stays calm this long (ms).
 const SHAKE_END_MS: int = 120
+## One guidance line per this share of the way.
+const GUIDE_EVERY: float = 0.2
 
 var model_of: Callable = Callable()
 var ring_of: Callable = Callable()
@@ -37,6 +44,7 @@ var moves = MovesScript.new()
 var session = null
 var quest: Dictionary = {}
 var quest_drop: String = ""
+var explore: Dictionary = {}
 var _offer_drop: String = ""
 var _result_drop: String = ""
 var _shake_mags: Array = []
@@ -118,6 +126,10 @@ func chip(id: String, label: String) -> Dictionary:
 		_offer_drop = ""
 		if label == CAST_CHIP:
 			start_cast("dip")
+	elif id == _result_drop and label == EXPLORE_CHIP:
+		_close(_result_drop)
+		_result_drop = ""
+		start_cast("explore")
 	return {}
 
 
@@ -125,6 +137,9 @@ func chip(id: String, label: String) -> Dictionary:
 func typed(text: String) -> bool:
 	var t: String = text.strip_edges()
 	var low: String = t.to_lower()
+	if low == "explore":
+		start_cast("explore")
+		return true
 	if low in ["quest", "next step", "what next", "what next?"]:
 		quest_now()
 		return true
@@ -149,7 +164,9 @@ func start_cast(source: String, question: String = "") -> void:
 		lung.call("cast_begin")
 	print("hexy proof: game_cast_start src=%s" % source)
 	var ask: String = "Shake the phone once for each line: 6 shakes."
-	if question != "":
+	if source == "explore":
+		ask = "Explore: shake 6 times. The top trigram gives the direction, the moving lines the distance."
+	elif question != "":
 		ask = "Hold your question. " + ask
 	say(ask, [], ["the coins: how hard you shake + Hexy's brain now"])
 
@@ -196,7 +213,8 @@ func _finish() -> void:
 	var r: Dictionary = session.result()
 	print("hexy proof: game_cast hex=%d rel=%d moving=%d src=%s" % [int(r.number), int(r.relating_number), (r.moving_lines as Array).size(), String(session.source)])
 	var lines: Array[String] = CastScript.result_lines(r)
-	_result_drop = say(lines[0], [], lines.slice(1))
+	var explore_next: bool = session.source == "explore"
+	_result_drop = say(lines[0], [] if explore_next else [EXPLORE_CHIP], lines.slice(1))
 	moves.add({"kind": "cast", "at": Clock.wall_now_ms(), "source": String(session.source), "question": String(session.question),
 		"throws": session.throws.duplicate(), "number": int(r.number), "relating_number": int(r.relating_number),
 		"moving": (r.moving_lines as Array).duplicate()})
@@ -204,7 +222,10 @@ func _finish() -> void:
 	var ro: Object = m.get_meta("reflect_ctl") if m != null and m.has_meta("reflect_ctl") else null
 	if ro != null and is_instance_valid(ro) and ro.has_method("take_cast"):
 		ro.call("take_cast", session.throws.duplicate())
-	give_quest(int(r.bits))
+	if explore_next:
+		start_explore(int(r.bits), int(r.moving))
+	else:
+		give_quest(int(r.bits))
 
 
 # --- quests ----------------------------------------------------------------------------
@@ -260,6 +281,36 @@ func _sense_view() -> Dictionary:
 	return v
 
 
+# --- explore ---------------------------------------------------------------------------
+
+func start_explore(bits: int, moving: int) -> void:
+	var g: Dictionary = ExploreScript.goal(bits, ExploreScript.moving_count(moving))
+	explore = g.duplicate()
+	explore["hex"] = bits
+	explore["steps"] = ExploreScript.steps_for(float(g.metres))
+	explore["next_guide"] = GUIDE_EVERY
+	_sense = {"moving_s": 0.0, "still_s": 0.0, "steps": 0, "on": 0, "peer_near": false}
+	_quest_ms = now_of.call()
+	var r: Object = _ring()
+	if r != null:
+		r.set("explore_goal", {"id": "explore", "deg": float(g.deg), "src": "explore", "m": float(g.metres)})
+	print("hexy proof: game_explore deg=%d m=%d trigram=%d" % [int(g.deg), int(g.metres), int(g.trigram)])
+	say("Go %s, %d deg, %d m. The ring points the way." % [String(g.dir), int(g.deg), int(g.metres)], [],
+		[ExploreScript.guide_line(_tick().get("compass"), float(g.deg), float(g.metres))])
+
+
+func _explore_end(arrived: bool) -> void:
+	moves.add({"kind": "place", "at": Clock.wall_now_ms(), "deg": int(explore.deg), "metres": int(explore.metres),
+		"steps": int(_sense.get("steps", 0)), "arrived": arrived, "hex": int(explore.hex)})
+	var r: Object = _ring()
+	if r != null:
+		r.set("explore_goal", {})
+	if arrived:
+		print("hexy proof: game_arrived steps=%d" % int(_sense.get("steps", 0)))
+		say("You are there. Look around: what is here for you?")
+	explore = {}
+
+
 # --- senses, every frame -----------------------------------------------------------------
 
 func _process(_delta: float) -> void:
@@ -272,18 +323,20 @@ func _process(_delta: float) -> void:
 	var dev: float = absf(a.length() - CastScript.GRAVITY)
 	if casting() and live:
 		_shake_step(a.length(), now)
-	if (not quest.is_empty()) and live:
+	if (not quest.is_empty() or not explore.is_empty()) and live:
 		if dev > 1.5:
 			_sense["moving_s"] = float(_sense.moving_s) + dt
 		if dev < 0.4:
 			_sense["still_s"] = float(_sense.still_s) + dt
 		else:
 			_sense["still_s"] = 0.0 if dev > 1.0 else float(_sense.still_s)
-	if not quest.is_empty():
+	if not quest.is_empty() or not explore.is_empty():
 		_walk_step(now)
 		_sense["peer_near"] = not GoalBearing.friend(_tick()).is_empty()
 	if not quest.is_empty() and QuestScript.checked(quest, _sense_view()):
 		_quest_end("done", true)
+	if not explore.is_empty():
+		_explore_step()
 
 
 func _shake_step(mag: float, now: int) -> void:
@@ -313,12 +366,24 @@ func _walk_step(now: int) -> void:
 	if added <= 0:
 		return
 	_sense["steps"] = n
-	var deg: Variant = quest.get("deg")
+	var deg: Variant = explore.get("deg", quest.get("deg"))
 	var hd: Variant = _tick().get("compass")
-	if deg != null and hd != null and QuestScript.Explore.on_course(float(hd), float(deg)):
+	if deg != null and hd != null and ExploreScript.on_course(float(hd), float(deg)):
 		_sense["on"] = int(_sense.on) + added
 	elif deg != null and hd == null:
 		_sense["on"] = int(_sense.on) + added  # no compass: steps alone count
+
+
+func _explore_step() -> void:
+	var need: int = int(explore.steps)
+	var done_frac: float = float(_sense.steps) / float(maxi(1, need))
+	if ExploreScript.arrived(need, int(_sense.steps), float(_sense_view().on_course_frac)):
+		_explore_end(true)
+		return
+	if done_frac >= float(explore.next_guide):
+		explore["next_guide"] = float(explore.next_guide) + GUIDE_EVERY
+		var left: float = float(explore.metres) * maxf(0.0, 1.0 - done_frac)
+		say(ExploreScript.guide_line(_tick().get("compass"), float(explore.deg), left))
 
 
 # --- the tap on Hexy and the rhythm's dip --------------------------------------------------

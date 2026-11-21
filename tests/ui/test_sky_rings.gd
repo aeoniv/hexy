@@ -43,10 +43,9 @@ func _initialize() -> void:
 	d["radar"] = {"deg": 90.0, "m": 2.0}
 	l = SR.layers(d)
 	check(l.sun.centre == 0b101010 and l.moon.centre == 0b101011, "the Sun's centre is NOW, the Moon's NEXT")
-	check(_keys(l, "sun") == PackedStringArray(["human", "steady", "cross_sun"]), "Sun: human, steadiness, cross (Sun gates)")
-	check(_keys(l, "earth") == PackedStringArray(["world", "cross_earth", "radar"]), "Earth: world, cross (Earth gates), radar")
+	check(_keys(l, "sun") == PackedStringArray(["human", "steady"]), "(game) Sun: human, steadiness; no birth-gate ring")
+	check(_keys(l, "earth") == PackedStringArray(["world", "radar"]), "(game) Earth: world, radar; no birth-gate ring")
 	check(_keys(l, "moon") == PackedStringArray(["hexy", "forecast", "cast", "dip", "match"]), "Moon: hexy, forecast, cast, dip, match")
-	check(l.sun.rings[2].gates == [cross.p_sun, cross.d_sun] and l.earth.rings[1].gates == [cross.p_earth, cross.d_earth], "the Sun gates on the Sun, the Earth gates on the Earth")
 	check(l.moon.rings[1].lit == [true, false, false, false, false, false], "forecast: the lines that change from now lit")
 	check(l.moon.rings[2].lit == [true, false, true, false, false, false], "cast: its changing lines lit")
 	var ops: Array = SR.ops(l.sun, Vector2(100, 100), 20.0, 5.0, 1.0)
@@ -56,7 +55,7 @@ func _initialize() -> void:
 		bars += 1 if op.op == "line" else 0
 		bright += 1 if op.op == "arc" and op.color == SR.Style.BRIGHT else 0
 	check(bars == 3 + 3 * 2, "now: three yang bars whole, three yin split")
-	check(bright >= 2 + 1 + 2, "the live arc, the steady lines and the active gate lines bright (%d)" % bright)
+	check(bright >= 2 + 1, "the live arc and the steady lines bright (%d)" % bright)
 	var dn: Array = SR.ops({"centre": null, "rings": [{"key": "dip", "kind": "dip", "near": 0.1}]}, Vector2.ZERO, 10.0, 5.0, 1.0)
 	var df: Array = SR.ops({"centre": null, "rings": [{"key": "dip", "kind": "dip", "near": 0.9}]}, Vector2.ZERO, 10.0, 5.0, 1.0)
 	check(df[0].color.a > dn[0].color.a, "the dip ring brightens as the dip nears")

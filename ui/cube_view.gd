@@ -1546,13 +1546,11 @@ func sky_data() -> Dictionary:
 		dials.append(vals)
 		needles.append(R.call("live_arc", hist, i) if any and hist is Array and not (hist as Array).is_empty() else null)
 	var cm: GDScript = load(CONNECT_MODEL)
-	var cross: Dictionary = {}
 	var mp: Dictionary = {}
 	if model != null and model.get("tick") is Dictionary:
-		cross = cm.call("cross", model)
 		mp = cm.call("moon_pair", model)
 	return {"now": rd.get("hex"), "next": ft.get("figure"), "next_from": ft.get("now"),
-		"dials": dials, "needles": needles, "steady": st.get("lines"), "cross": cross,
+		"dials": dials, "needles": needles, "steady": st.get("lines"),
 		"cast": _cast_now(), "match": mp if mp.get("theirs") is Dictionary else null,
 		"dip": _dip_near(rd.get("nudge")), "radar": _radar_goal(tk)}
 
@@ -1568,7 +1566,11 @@ func _dip_near(n: Variant) -> Variant:
 
 
 ## (b175) The friend near: GoalBearing.goal {deg, m}; null with no peer or no bearing.
+## (game: explore) with no friend's bearing, the ring's goal (tick.goal: the explore walk).
 func _radar_goal(tk: Dictionary) -> Variant:
+	var tg: Variant = tk.get("goal")
+	if tg is Dictionary and String((tg as Dictionary).get("src", "")) == "explore" and (tg as Dictionary).get("deg") != null:
+		return tg
 	var g: Dictionary = (load("res://scripts/integration/goal_bearing.gd") as GDScript).call("goal", tk)
 	return g if String(g.get("id", "")) != "" and g.get("deg") != null else null
 

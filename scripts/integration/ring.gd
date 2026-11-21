@@ -598,10 +598,15 @@ static func voice_status(runtime: Object) -> Dictionary:
 ## brain's own steering output: tick.goal {id, deg, src, m, steer, err_deg}.
 const GoalBearingScript = preload("res://scripts/integration/goal_bearing.gd")
 var _goal_said: String = ""
+## (game: explore) the walk Hexy guides you on, {id, deg, src, m}; {} none. A friend's measured
+## bearing goes first; with none, the explore goal is the ring's goal (the radar's heading ring).
+var explore_goal: Dictionary = {}
 
 
 func _brain_goal(tick: Dictionary) -> void:
 	var g: Dictionary = GoalBearingScript.goal(tick)
+	if g.get("deg") == null and not explore_goal.is_empty():
+		g = explore_goal.duplicate()
 	g["steer"] = null
 	g["err_deg"] = null
 	tick["goal"] = g
