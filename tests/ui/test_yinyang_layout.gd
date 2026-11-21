@@ -97,6 +97,28 @@ func _run() -> void:
 	check(not fa.contains("ball_tap"), "the face's action never asks Hexy (no tap capture inside the disc)")
 	check(src.contains("if not in_face(p) and hexy_rect().has_point(p)"), "Hexy's push only outside the cube's disc")
 
+	# (b174) the drift: Hexy walks the whole eight, never stops, lingers at its rest point
+	var rest: float = cube.rest_t()
+	check(CubeView.drift_speed(rest, rest) > 0.0 and CubeView.drift_speed(rest + PI, rest) > 3.0 * CubeView.drift_speed(rest, rest),
+		"never still; slowest at the rest point (yang count), fastest opposite it")
+	cube._path_t = NAN
+	var seen_top: bool = false
+	var seen_bot: bool = false
+	var seen_mid: bool = false
+	var p0: Vector2 = cube.creature_centre(3)
+	for i in range(1200):
+		cube.path_step(0.1)
+		var c: Vector2 = cube.creature_centre(3)
+		seen_top = seen_top or c.y < Vector2(mc.c).y
+		seen_bot = seen_bot or c.y > Vector2(sc.c).y
+		seen_mid = seen_mid or c.distance_to(cube.centre) < cube.inner * 0.1
+	check(seen_top and seen_bot and seen_mid, "in 120 s Hexy loops round the Moon, crosses the cube and loops round the Sun")
+	cube._path_t = NAN
+	cube.path_step(0.1)
+	check(cube.creature_centre(3).distance_to(p0) > 0.0, "one frame moves it")
+	check(src.contains("creature_layer.z_index = 4"), "Hexy drawn above the cube")
+	cube._path_t = NAN
+
 	# the sky: two circles drawn (not on Connect: its clocks take them)
 	check(cube.sky_plan().size() == 2, "the Moon and the Sun/Earth circles drawn")
 	screen.queue_free()

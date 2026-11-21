@@ -188,6 +188,8 @@ func _init() -> void:
 	creature_layer.name = "Creature"
 	creature_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	creature_layer.draw.connect(_draw_creature)
+	# (b174, owner: "Hexy is invisible") drawn above the cube, its faces and Connect's rows
+	creature_layer.z_index = 4
 	add_child(creature_layer)
 	face_ring_layer = Control.new()
 	face_ring_layer.name = "FaceRing"
@@ -893,11 +895,14 @@ func rest_cube() -> void:
 
 func _process(_dt: float) -> void:
 	var now: int = Clock.now_ms()
+	if hexy_moving():
+		path_step(_dt)
+		creature_layer.queue_redraw()
 	cube_step(now)
 	cube3d.render_target_update_mode = SubViewport.UPDATE_ALWAYS if cube_moving() else SubViewport.UPDATE_DISABLED
 	animate(now)
 	hold_step(now)
-	if _spring.is_empty() and _follow.is_empty() and not cube_moving() and _hold_from_ms < 0:
+	if _spring.is_empty() and _follow.is_empty() and not cube_moving() and _hold_from_ms < 0 and not hexy_moving():
 		set_process(false)
 
 
@@ -1062,7 +1067,8 @@ func tap(p: Vector2) -> void:
 	# (b173) Hexy on its S path, outside the cube's disc only: the original's push.
 	if not in_face(p) and hexy_rect().has_point(p) and p.distance_to(hexy_rect().get_center()) <= hexy_rect().size.x / 2.0:
 		if creature_stage != null and creature_stage.has_method("ball_tap"):
-			creature_stage.call("ball_tap", p, size)
+			var hr: Rect2 = hexy_rect()
+			creature_stage.call("ball_tap", p - hr.position, hr.size)
 		return
 	if in_face(p):
 		var a: Dictionary = face_action_at(p)
@@ -1176,16 +1182,48 @@ func creature_radius(st: int) -> float:
 	return hexy_r()
 
 
-## (b173) Hexy's radius: half the room above the cube, between 0.14 and 0.22 of the width.
+## (b174, owner: "a size where it reads") Hexy's radius: half the room above the cube, between
+## 0.2 and 0.28 of the width.
 func hexy_r() -> float:
 	if size.x <= 0.0:
 		return 0.0
-	return clampf(sky_gap() * 0.5, size.x * 0.14, size.x * 0.22)
+	return clampf(sky_gap() * 0.5, size.x * 0.2, size.x * 0.28)
 
 
-## (b173) Where the stage renders Hexy: its point on the S path now.
+## (b174, owner: "Hexy isn't hovering between the Moon and the Sun yet") HEXY DRIFTS ON THE S:
+## its parameter t walks the whole figure-eight (t 0..pi the Moon's loop, pi..2 pi the Sun's),
+## never stopping, slowest at its rest point eight_t(yang count, state): there it lingers.
+## Speed (rad/s) = DRIFT_W * (DRIFT_MIN + (1 - DRIFT_MIN) * (1 - cos(t - rest)) / 2).
+const DRIFT_W: float = 0.45
+const DRIFT_MIN: float = 0.12
+var _path_t: float = NAN
+
+
+func rest_t() -> float:
+	return eight_t(yang_count(), hexy_state())
+
+
+func hexy_t() -> float:
+	return rest_t() if is_nan(_path_t) else _path_t
+
+
+static func drift_speed(t: float, rest: float) -> float:
+	return DRIFT_W * (DRIFT_MIN + (1.0 - DRIFT_MIN) * (1.0 - cos(t - rest)) * 0.5)
+
+
+func path_step(dt: float) -> void:
+	var rest: float = rest_t()
+	var t: float = rest if is_nan(_path_t) else _path_t
+	_path_t = fposmod(t + drift_speed(t, rest) * clampf(dt, 0.0, 0.1), TAU)
+
+
+func hexy_moving() -> bool:
+	return model != null and creature_stage != null and hexy_r() > 0.0 and not bool(model.get("config_mode"))
+
+
+## (b173) Where the stage renders Hexy: its point on the S path now (b174: drifting).
 func creature_centre(_st: int) -> Vector2:
-	return path_point(eight_t(yang_count(), hexy_state()))
+	return path_point(hexy_t())
 
 
 func fs_room() -> float:
@@ -1225,10 +1263,11 @@ func _draw_creature() -> void:
 	var st: int = int(model.get("state"))
 	var off: Vector2 = Vector2.ZERO
 	var cc: Vector2 = creature_centre(st)
+	# (b174) the stage renders Hexy alone in its own square (_sync_creature): the disc maps onto it
 	for i in range(DISC_ANGLES):
-		var p: Vector2 = cc + Vector2.from_angle(TAU * float(i) / DISC_ANGLES) * float(cn["r"])
-		pts.append(p + off)
-		uvs.append(p / size)
+		var d: Vector2 = Vector2.from_angle(TAU * float(i) / DISC_ANGLES)
+		pts.append(cc + d * float(cn["r"]) + off)
+		uvs.append(d * 0.5 + Vector2(0.5, 0.5))
 	creature_layer.draw_polygon(pts, PackedColorArray([Color(Style.TINT, float(cn["a"]))]), uvs, tex)
 
 
@@ -1483,4 +1522,8 @@ func _sync_creature() -> void:
 		creature_stage.call("show_in", size, creature_square(), false, canvas_scale())
 		return
 	var rr: float = maxf(r, 1.0)
-	creature_stage.call("show_ball", size, Rect2(creature_centre(st) - Vector2(rr, rr), Vector2(rr, rr) * 2.0), r > 0.0 and not bool(model.get("config_mode")), canvas_scale())
+	# (b174) its own square, 2r a side: Hexy moves on the S without the camera re-framing
+	var box: Vector2 = Vector2(rr, rr) * 2.0
+	creature_stage.call("show_ball", box, Rect2(Vector2.ZERO, box), r > 0.0 and not bool(model.get("config_mode")), canvas_scale())
+	if hexy_moving():
+		set_process(true)
