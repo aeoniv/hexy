@@ -40,5 +40,8 @@ func _init() -> void:
 	var worst: Array = app.get("spread_worst")
 	print("worst stage %s %d us" % [worst[1], int(worst[0])])
 	check(String(worst[1]) != "", "each stage was timed")
+	# (b187, A22 13.6 fps) the ring itself is three frames: the reading, the mesh pump, the rest
+	check(int(app.get("SPREAD_STAGES")) == 6 and app.ring.has_method("tick_a") and app.ring.has_method("tick_mesh") and app.ring.has_method("tick_b"),
+		"the ring's tick is split over three frames (six stages in all)")
 	print("TOTAL: %d passed, %d failed" % [passes, failures])
 	quit(1 if failures > 0 else 0)

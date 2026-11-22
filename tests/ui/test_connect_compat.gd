@@ -170,6 +170,23 @@ func _initialize() -> void:
 	m4.state = 5
 	var mp4: Dictionary = Connect.moon_pair(m4)
 	check(mp4.theirs is Dictionary and int(mp4.theirs.king_wen) == 5 and int(mp4.theirs.line) == 3, "the friend's Moon from its hello (%s)" % str(mp4.theirs))
+	# (b187, b186: the Fold kept the A22's old Moon) a match holding an older Moon: the hello's newer one wins
+	var tk5: Dictionary = tk.duplicate(true)
+	(tk5["peers"][0] as Dictionary)["moon"] = [27, 3]
+	var m5 = ScreenModel.new()
+	m5.update(tk5, 5000)
+	var mp5: Dictionary = Connect.moon_pair(m5)
+	check(mp5.theirs is Dictionary and int(mp5.theirs.king_wen) == 27 and int(mp5.theirs.line) == 3,
+		"the friend's Moon said now in its hello wins over the match's older copy (%s)" % str(mp5.theirs))
+	# (b187, b186 Fold: Connect dim and every swipe ignored after leaving a friend chat) leaving lowers the chat
+	var m6 = ScreenModel.new()
+	var tk6: Dictionary = tk.duplicate(true)
+	tk6["together_chat"] = {"since_ms": 1000}
+	m6.update(tk6, 5000)
+	m6.open_chat(5000)
+	tk6["together_chat"] = {}
+	m6.update(tk6, 6000)
+	check(not m6.chat_open, "the friend chat left: the chat it raised is lowered, the cube takes swipes again")
 	# birth missing: Hexy asks in the chat (once on Connect, and on a hollow row)
 	var tk2: Dictionary = Fakes.nothing()
 	tk2["birth"] = null
