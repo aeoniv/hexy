@@ -1,8 +1,10 @@
 extends Node
 ## THE OPTIONAL ONLINE MODEL (b184 d, owner "Build all 4"): the user's OWN Gemini API key,
-## pasted in chat ("gemini key ..."), kept only on this phone: user://secrets/gemini.bin,
-## written with FileAccess.open_encrypted_with_pass keyed by the device id (no Android
-## keystore plugin in this build, so this is obfuscation at rest, not hardware-backed).
+## pasted in chat ("gemini key ..."), kept only on this phone: in the ANDROID KEYSTORE through
+## IxBody (ixbody/8 secret_put/get/clear: AES-256-GCM, the key generated in AndroidKeyStore).
+## With no such plugin (the desktop, a test) a vault stand-in or the old file
+## (user://secrets/gemini.bin, encrypted with the device id) holds it; on a phone with the
+## plugin an old file is moved into the keystore and deleted.
 ## Off by default; "gemini on" / "gemini off" / "gemini forget". The key is never printed,
 ## logged, said in chat or sent anywhere but Google's generateContent endpoint.
 
@@ -21,16 +23,48 @@ var transport: Callable = Callable()
 var _http: HTTPRequest = null
 
 
-func _init(p_path: String = DEFAULT_PATH) -> void:
+const ALIAS: String = "gemini"
+const VAULT_NEEDS: String = "ixbody/8"
+## The keystore: an object with secret_put(alias, value) / secret_get(alias) / secret_clear(alias),
+## or null (the file). A test hands a stand-in.
+var vault: Object = null
+
+
+func _init(p_path: String = DEFAULT_PATH, p_vault: Object = null) -> void:
 	path = p_path
+	vault = p_vault if p_vault != null else _plugin_vault()
 	_load()
+
+
+static func _plugin_vault() -> Object:
+	if not Engine.has_singleton("IxBody"):
+		return null
+	var s: Object = Engine.get_singleton("IxBody")
+	return s if s != null and String(s.call("plugin_version")) == VAULT_NEEDS else null
+
+
+func _load() -> void:
+	if vault != null:
+		_load_file()
+		if _key != "":
+			# migrate the old file into the keystore, then delete it
+			_save()
+			DirAccess.remove_absolute(path)
+			print("hexy proof: gemini_key_migrated")
+			return
+		var v: Variant = JSON.parse_string(String(vault.call("secret_get", ALIAS)))
+		if v is Dictionary:
+			_key = String((v as Dictionary).get("key", ""))
+			enabled = bool((v as Dictionary).get("on", false)) and _key != ""
+		return
+	_load_file()
 
 
 func _pass() -> String:
 	return "hexy-" + OS.get_unique_id()
 
 
-func _load() -> void:
+func _load_file() -> void:
 	if not FileAccess.file_exists(path):
 		return
 	var f: FileAccess = FileAccess.open_encrypted_with_pass(path, FileAccess.READ, _pass())
@@ -44,6 +78,9 @@ func _load() -> void:
 
 
 func _save() -> void:
+	if vault != null:
+		vault.call("secret_put", ALIAS, JSON.stringify({"key": _key, "on": enabled}))
+		return
 	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	var f: FileAccess = FileAccess.open_encrypted_with_pass(path, FileAccess.WRITE, _pass())
 	if f != null:
@@ -83,6 +120,8 @@ func set_on(on: bool) -> void:
 func forget() -> void:
 	_key = ""
 	enabled = false
+	if vault != null:
+		vault.call("secret_clear", ALIAS)
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(path)
 

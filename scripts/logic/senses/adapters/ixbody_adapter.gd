@@ -113,7 +113,7 @@ const SINGLETON := "IxBody"
 ## The version string `scripts/core/senses.gd` was written against. Same
 ## constant, one source: a seam that disagreed with the organ would be two
 ## contracts for one aar.
-const REQUIRES := "ixbody/7"
+const REQUIRES := "ixbody/8"
 const TAG := "hexy_senses.body"
 const REAL := "mediapipe"
 const MOCK := "none"

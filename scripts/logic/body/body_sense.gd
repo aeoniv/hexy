@@ -101,7 +101,7 @@ const BodyAdapterScript = preload("res://scripts/logic/senses/adapters/body_adap
 ## THE AAR THIS SCRIPT WAS WRITTEN AGAINST. Compared with the plugin's own
 ## `plugin_version()` at attach; see `scripts/seam.gd` for why a mismatch is
 ## worth a loud line and a degrade rather than a shrug.
-const NEEDS := "ixbody/7"
+const NEEDS := "ixbody/8"
 ## PHASE 12. The one door onto the hardware; see the broker section at the
 ## foot of this file.
 const BrokerScript = preload("res://scripts/logic/mesh/broker.gd")

@@ -1513,6 +1513,13 @@ func steer(dt: float) -> void:
 	arousal_now = lerpf(arousal_now, drive_arousal, k)
 	gain_now = lerpf(gain_now, drive_gain, k)
 	var to: Vector2 = target - head_p
+	# (b185) the whole lóng stays on screen: within a body length of an edge, the head turns
+	# back toward the middle (the tail follows the head's trail, so the head keeps it in)
+	var body_l: float = spacing * float(TRAIL_PARTS.size() - 1)
+	var inner: Vector2 = (scene_size * 0.5 - Vector2.ONE * body_l).max(Vector2.ZERO)
+	var over: Vector2 = Vector2(maxf(0.0, absf(head_p.x) - inner.x) * signf(head_p.x), maxf(0.0, absf(head_p.y) - inner.y) * signf(head_p.y))
+	if over != Vector2.ZERO:
+		to = to.lerp(-head_p, clampf(over.length() / maxf(body_l, 0.001), 0.0, 1.0))
 	var dist: float = to.length()
 	var turn: float = 0.0
 	var rate: float = TURN_RATE * gain_now
@@ -1811,6 +1818,10 @@ func place_body() -> void:
 		part_tan[k] = part_tan[k - 1]
 		part_pos[k] = part_pos[k - 1] - part_tan[k] * spacing
 		k += 1
+	# (b185) the trail clamped: no carrier past the screen's edge (half a part inside)
+	var edge: Vector2 = scene_size * 0.5 - Vector2.ONE * spacing * 0.5
+	for j in range(1, TRAIL_PARTS.size()):
+		part_pos[j] = part_pos[j].clamp(-edge, edge)
 	var m_s: float = cast_morph * cast_morph * (3.0 - 2.0 * cast_morph)
 	var cast_span: float = minf(scene_size.x, scene_size.y)
 	var r_cast: float = cast_span * 0.365
