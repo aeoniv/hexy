@@ -727,11 +727,20 @@ static func faces_of(keys: Array) -> String:
 
 # --- the tick -----------------------------------------------------------------------
 
+var _was_together: bool = false
+
+
 func update(p_tick: Dictionary, now_ms: int) -> void:
 	tick = p_tick
 	_now_ms = now_ms
 	_chat_drops(_dict("chat"), now_ms)  # (ch1) Hexy's answers and thoughts
 	_together_drops(now_ms)  # (mc1) the meeting and the chat together
+	# (b187, b186 Fold: after leaving a friend chat the raised chat kept covering Connect and ate every
+	# swipe) the friend chat ending lowers the chat it raised
+	var tog_now: bool = together_open()
+	if _was_together and not tog_now and chat_open:
+		close_chat(now_ms)
+	_was_together = tog_now
 	_chips_tick = null  # (ch2) the chips are read again from this tick
 	_hand_acts()  # (cr2) the acts possible now, for the next typed line
 	_wake(now_ms)  # (ch2) the first launch: Hexy greets in the chat
