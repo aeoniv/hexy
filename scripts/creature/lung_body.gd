@@ -236,6 +236,7 @@ var _cast_spokes: Array[MeshInstance3D] = []
 var _cast_spoke_mats: Array[StandardMaterial3D] = []
 var _cast_spoke_beads: Array[MeshInstance3D] = []
 var _cast_spoke_bead_mats: Array[StandardMaterial3D] = []
+var _head_ve_q: Quaternion = Quaternion.IDENTITY  # (b188 restore)
 var _cast_glyph_rings: Array[MeshInstance3D] = []
 var _cast_glyph_ring_mats: Array[StandardMaterial3D] = []
 var _cast_glyph_crosses: Array[MeshInstance3D] = []
@@ -1969,6 +1970,8 @@ var head_p: Vector2 = Vector2.ZERO
 var head_ang: float = 0.0
 var head_speed: float = 0.0
 var target: Vector2 = Vector2.ZERO
+var cube_keepout_c: Vector2 = Vector2.ZERO
+var cube_keepout_r: float = 0.0
 var _turn_now: float = 0.0
 var _trail: PackedVector2Array = PackedVector2Array()
 var _trail_head: int = 0
@@ -2051,6 +2054,11 @@ func set_target(world: Vector2) -> void:
 	target = world
 
 
+func set_cube_keepout(centre_world: Vector2, radius_world: float) -> void:
+	cube_keepout_c = centre_world
+	cube_keepout_r = maxf(0.0, radius_world)
+
+
 func _reset_trail() -> void:
 	_trail.resize(TRAIL_CAP)
 	_trail_n = 0
@@ -2077,16 +2085,30 @@ func steer(dt: float) -> void:
 	arousal_now = lerpf(arousal_now, drive_arousal, k)
 	gain_now = lerpf(gain_now, drive_gain, k)
 	var to: Vector2 = target - head_p
-	# (b185) the whole lóng stays on screen: within a body length of an edge, the head turns
-	# back toward the middle (the tail follows the head's trail, so the head keeps it in)
-	var body_l: float = spacing * float(TRAIL_PARTS.size() - 1)
-	var inner: Vector2 = (scene_size * 0.5 - Vector2.ONE * body_l).max(Vector2.ZERO)
-	var over: Vector2 = Vector2(maxf(0.0, absf(head_p.x) - inner.x) * signf(head_p.x), maxf(0.0, absf(head_p.y) - inner.y) * signf(head_p.y))
-	if over != Vector2.ZERO:
-		to = to.lerp(-head_p, clampf(over.length() / maxf(body_l, 0.001), 0.0, 1.0))
+	if cube_keepout_r > 0.01 and cast_morph < 0.25:
+		# Triple-Loop Caduceus Cube-Exclusion Shield: deflects head smoothly along the Cube's outer bezel rim
+		# so the dragon NEVER cuts chords across the inner Cube face!
+		var rel_c: Vector2 = head_p - cube_keepout_c
+		var d_c: float = rel_c.length()
+		var guard_r: float = cube_keepout_r + spacing * 0.32
+		if d_c < guard_r:
+			var n_out: Vector2 = rel_c / maxf(d_c, 0.001) if d_c > 0.001 else Vector2.RIGHT
+			var t_cw := Vector2(n_out.y, -n_out.x)
+			if t_cw.dot(to) < 0.0:
+				t_cw = -t_cw
+			var push: float = clampf((guard_r - d_c) / maxf(spacing * 0.35, 0.05), 0.0, 1.0)
+			to = to.lerp((t_cw * 0.85 + n_out * 0.55).normalized() * maxf(to.length(), spacing), push)
+	else:
+		# (b185) the whole lóng stays on screen: within a body length of an edge, the head turns
+		# back toward the middle (the tail follows the head's trail, so the head keeps it in)
+		var body_l: float = spacing * float(TRAIL_PARTS.size() - 1)
+		var inner: Vector2 = (scene_size * 0.5 - Vector2.ONE * body_l).max(Vector2.ZERO)
+		var over: Vector2 = Vector2(maxf(0.0, absf(head_p.x) - inner.x) * signf(head_p.x), maxf(0.0, absf(head_p.y) - inner.y) * signf(head_p.y))
+		if over != Vector2.ZERO:
+			to = to.lerp(-head_p, clampf(over.length() / maxf(body_l, 0.001), 0.0, 1.0))
 	var dist: float = to.length()
 	var turn: float = 0.0
-	var rate: float = TURN_RATE * gain_now
+	var rate: float = (TURN_RATE * 1.65 if cube_keepout_r > 0.01 else TURN_RATE) * gain_now
 	if dist > 0.001:
 		var diff: float = wrapf(to.angle() - head_ang, -PI, PI)
 		turn = clampf(diff, -rate * dt, rate * dt)
@@ -2100,12 +2122,18 @@ func steer(dt: float) -> void:
 	head_ang = wrapf(head_ang + turn, -PI, PI)
 	_turn_now = lerpf(_turn_now, turn / maxf(dt, 0.001), 1.0 - exp(-dt * 6.0))
 	var w: float = scene_size.x
-	var want: float = clampf(dist * 1.1, w * 0.12, w * 0.5) * (0.75 + 0.8 * arousal_now)
-	head_speed = lerpf(head_speed, want, 1.0 - exp(-dt * 2.0))
+	var want: float = clampf(dist * (1.35 if cube_keepout_r > 0.01 else 1.1), w * 0.12, w * 0.54) * (0.75 + 0.8 * arousal_now)
+	head_speed = lerpf(head_speed, want, 1.0 - exp(-dt * 2.6))
 	head_p += Vector2.from_angle(head_ang) * head_speed * dt
-	var m: Vector2 = scene_size * 0.5 - Vector2.ONE * spacing * 0.8
+	if cube_keepout_r > 0.01 and cast_morph < 0.25:
+		var rel_p: Vector2 = head_p - cube_keepout_c
+		var dp: float = rel_p.length()
+		if dp < cube_keepout_r:
+			var np: Vector2 = rel_p / maxf(dp, 0.001) if dp > 0.001 else Vector2.RIGHT
+			head_p = cube_keepout_c + np * cube_keepout_r
+	var m: Vector2 = scene_size * 0.5 - Vector2.ONE * (spacing * 0.42 if cube_keepout_r > 0.01 else spacing * 0.8)
 	head_p = head_p.clamp(-m, m)
-	if head_p.distance_to(_trail[_trail_head]) > spacing * 0.12:
+	if head_p.distance_to(_trail[_trail_head]) > spacing * 0.06:
 		_trail_push(head_p)
 
 
@@ -2382,10 +2410,17 @@ func place_body() -> void:
 		part_tan[k] = part_tan[k - 1]
 		part_pos[k] = part_pos[k - 1] - part_tan[k] * spacing
 		k += 1
-	# (b185) the trail clamped: no carrier past the screen's edge (half a part inside)
-	var edge: Vector2 = scene_size * 0.5 - Vector2.ONE * spacing * 0.5
+	# (b185) the trail clamped: no carrier past the screen's edge, and keep trailing body segments
+	# strictly outside the Cube's circular keep-out disc so they hug its outer bezel channel!
+	var edge: Vector2 = scene_size * 0.5 - Vector2.ONE * (spacing * 0.36 if cube_keepout_r > 0.01 else spacing * 0.5)
 	for j in range(1, TRAIL_PARTS.size()):
 		part_pos[j] = part_pos[j].clamp(-edge, edge)
+		if cube_keepout_r > 0.01 and cast_morph < 0.25:
+			var rel_j: Vector2 = part_pos[j] - cube_keepout_c
+			var dj: float = rel_j.length()
+			if dj < cube_keepout_r * 0.96:
+				var nj: Vector2 = rel_j / maxf(dj, 0.001) if dj > 0.001 else Vector2.RIGHT
+				part_pos[j] = (cube_keepout_c + nj * (cube_keepout_r * 0.96)).clamp(-edge, edge)
 	var m_s: float = cast_morph * cast_morph * (3.0 - 2.0 * cast_morph)
 	var cast_span: float = minf(scene_size.x, scene_size.y)
 	var r_cast: float = cast_span * 0.365
@@ -2396,9 +2431,15 @@ func place_body() -> void:
 		var tan: Vector2 = part_tan[i]
 		var lat := Vector2(-tan.y, tan.x)
 		var g: float = float(i) / n_last
-		var wave: float = spacing * 0.28 * g * sin(_t * 3.4 - float(i) * 0.9)
-		var flick: float = (spacing * 0.10 * clampf(_turn_now, -3.0, 3.0) * g * g) if i >= 4 else 0.0
+		var near_bezel: bool = (cube_keepout_r > 0.01 and absf(part_pos[i].y - cube_keepout_c.y) < cube_keepout_r * 0.85)
+		var wave: float = spacing * (0.12 if near_bezel else 0.28) * g * sin(_t * 3.4 - float(i) * 0.9)
+		var flick: float = (spacing * (0.04 if near_bezel else 0.10) * clampf(_turn_now, -3.0, 3.0) * g * g) if i >= 4 else 0.0
 		var p2: Vector2 = part_pos[i] + lat * (wave - flick)
+		if cube_keepout_r > 0.01 and cast_morph < 0.25:
+			var rel_w: Vector2 = p2 - cube_keepout_c
+			var dw: float = rel_w.length()
+			if dw < cube_keepout_r * 0.95:
+				p2 = cube_keepout_c + (rel_w / maxf(dw, 0.001)) * (cube_keepout_r * 0.95)
 		var t_next: Vector2 = part_tan[mini(i + 1, TRAIL_PARTS.size() - 1)]
 		var curv: float = tan.angle_to(part_tan[maxi(i - 1, 0)]) + t_next.angle_to(tan)
 		var roll: float = clampf(curv * 1.2, -0.7, 0.7) + 0.25 * sin(_t * 1.3 - float(i) * 0.5)
@@ -2465,7 +2506,8 @@ func place_body() -> void:
 			var r_mi: MeshInstance3D = _cast_glyph_rings[line_idx]
 			var x_mi: MeshInstance3D = _cast_glyph_crosses[line_idx]
 			var tv: int = cast_throws[line_idx]
-			if m_s <= 0.15 or (tv != 6 and tv != 9):
+			# (b188 restore) casting is geometry first: the o / x halos stay hidden, the cells say the throw
+			if true or m_s <= 0.15 or (tv != 6 and tv != 9):
 				r_mi.visible = false
 				x_mi.visible = false
 				continue
@@ -2695,7 +2737,8 @@ func _process(delta: float) -> void:
 	var w = wire
 	var spd: float = w.speed if w != null else 1.0
 	var dt: float = clampf(delta, 0.0, 0.25)
-	_flow = wrapf(_flow + dt * spd * 1.6, 0.0, TAU * 8.0)
+	# (b188 restore) the flow counter never wraps: a wrap at 8 TAU snapped every phase-driven part
+	_flow += dt * spd * 1.6
 	_tap_ripple = maxf(0.0, _tap_ripple - dt * 1.6)
 	_cast_pulse_amt = maxf(0.0, _cast_pulse_amt - dt * 1.8)
 	var target_m: float = 1.0 if cast_mode else 0.0
@@ -2740,10 +2783,18 @@ func _process(delta: float) -> void:
 		_pearl_ve.rotation = Vector3(_flow * 0.7, -_flow * 1.1, _flow * 0.5)
 	if _head_ve != null:
 		_update_head_ve_geometry(_flow, clip)
-		var rot_torus := Vector3(_flow * 0.45, _flow * 0.75, sin(_flow * 0.6) * 0.25)
-		# Canonical (1,1,1) isometric hexagonal Cuboctahedron view in Casting Mode!
-		var rot_cast := Vector3(0.615 + sin(_flow * 0.45) * 0.08, PI * 0.25 + cos(_flow * 0.35) * 0.08, 0.0)
-		_head_ve.rotation = rot_torus.lerp(rot_cast, cast_morph)
+		# (b188 restore) the head turns by integrated unit quaternions: no Euler spin-back when
+		# casting starts or ends, at any flow
+		var free_k: float = 1.0 - cast_morph
+		var dq := Quaternion.from_euler(Vector3(0.32 * dt * free_k, 0.58 * dt * free_k, 0.14 * cos(_flow * 0.5) * dt * free_k))
+		_head_ve_q = (_head_ve_q * dq).normalized()
+		if cast_morph > 0.01:
+			# canonical (1,1,1) isometric hexagonal Cuboctahedron view in Casting Mode
+			var q_cast := Quaternion.from_euler(Vector3(0.615 + sin(_flow * 0.38) * 0.06, PI * 0.25 + cos(_flow * 0.32) * 0.06, 0.0)).normalized()
+			if _head_ve_q.dot(q_cast) < 0.0:
+				q_cast = -q_cast
+			_head_ve_q = _head_ve_q.slerp(q_cast, (1.0 - exp(-dt * 5.5)) * cast_morph).normalized()
+		_head_ve.quaternion = _head_ve_q
 	if w == null:
 		return
 	brain_glow = clampf(w.glow_now(), 0.0, 1.0)

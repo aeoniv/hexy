@@ -1895,6 +1895,9 @@ func _birth_chip(bubbles: Array) -> void:
 ## Forwards to ring.act(id, args) when the ring has it; else not built. The
 ## reason is what the chat line says when ok is false.
 func act(id: String, args: Dictionary = {}) -> Dictionary:
+	# (b189, b188 A22: the chat stayed raised after leaving a friend chat) leaving lowers it at once
+	if id == Spine.ACT_CHAT_LEAVE and chat_open:
+		close_chat(_now_ms)
 	if ring != null and is_instance_valid(ring) and ring.has_method("act"):
 		var r: Variant = ring.call("act", id, args)
 		if r is Dictionary:

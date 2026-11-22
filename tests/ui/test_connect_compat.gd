@@ -187,6 +187,12 @@ func _initialize() -> void:
 	tk6["together_chat"] = {}
 	m6.update(tk6, 6000)
 	check(not m6.chat_open, "the friend chat left: the chat it raised is lowered, the cube takes swipes again")
+	# (b189) the leave chip lowers a chat raised by typing, even before the tick says the chat ended
+	var m7 = ScreenModel.new()
+	m7.update(tk6, 7000)
+	m7.open_chat(7000)
+	m7.act("chat_leave", {})
+	check(not m7.chat_open, "the leave chip lowers the raised chat at once")
 	# birth missing: Hexy asks in the chat (once on Connect, and on a hollow row)
 	var tk2: Dictionary = Fakes.nothing()
 	tk2["birth"] = null

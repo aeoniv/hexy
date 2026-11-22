@@ -291,6 +291,76 @@ func path_point(t: float) -> Vector2:
 	return eight_point(t, centre, wl.x, wl.y)
 
 
+## Triple-Loop Caduceus Pathfinder (Moon CCW -> X_top saddle -> Cube Right Bezel CW ->
+## X_bot saddle -> Sun CCW -> X_bot saddle -> Cube Left Bezel CW -> X_top saddle -> Moon CCW):
+## Orbits both Moon and Sun nodes while gliding strictly along the Cube's outer bezel rim so
+## Hexy NEVER crosses or blocks the inner Cube face!
+func caduceus_point(t: float) -> Vector2:
+	var mc: Dictionary = moon_circle()
+	var sc: Dictionary = sun_circle()
+	var pad: float = maxf(10.0, size.x * 0.032)
+	var x_c: float = centre.x
+	var y_c: float = centre.y
+	var y_m: float = Vector2(mc.c).y
+	var y_s: float = Vector2(sc.c).y
+	var r_m: float = clampf(float(mc.r) * 1.28, 12.0, minf(y_m - pad, size.x * 0.42))
+	var r_s: float = clampf(float(sc.r) * 1.28, 12.0, minf(size.y - y_s - pad, size.x * 0.42))
+	var r_c: float = minf(inner * 1.03, size.x * 0.5 - pad)
+	var y_xtop: float = (y_m + r_m * 0.78 + y_c - r_c * 0.96) * 0.5
+	var y_xbot: float = (y_c + r_c * 0.96 + y_s - r_s * 0.78) * 0.5
+	var pts: Array[Vector2] = [
+		# Moon CCW Left (12:00 -> 9:30 -> 7:30)
+		Vector2(x_c, y_m - r_m),
+		Vector2(x_c - r_m * 0.96, y_m - r_m * 0.28),
+		Vector2(x_c - r_m * 0.76, y_m + r_m * 0.65),
+		# X_top saddle crossing (Moon Left -> Cube Upper-Right)
+		Vector2(x_c, y_xtop),
+		# Cube Right Bezel CW (-62, -31, 0, +31, +62 deg on exact radius r_c)
+		Vector2(x_c + r_c * 0.469, y_c - r_c * 0.883),
+		Vector2(x_c + r_c * 0.857, y_c - r_c * 0.515),
+		Vector2(x_c + r_c, y_c),
+		Vector2(x_c + r_c * 0.857, y_c + r_c * 0.515),
+		Vector2(x_c + r_c * 0.469, y_c + r_c * 0.883),
+		# X_bot saddle crossing (Cube Lower-Right -> Sun Upper-Left)
+		Vector2(x_c, y_xbot),
+		# Sun CCW Full Bottom (10:30 -> 8:30 -> 6:00 -> 3:30 -> 1:30)
+		Vector2(x_c - r_s * 0.76, y_s - r_s * 0.65),
+		Vector2(x_c - r_s * 0.96, y_s + r_s * 0.28),
+		Vector2(x_c, y_s + r_s),
+		Vector2(x_c + r_s * 0.96, y_s + r_s * 0.28),
+		Vector2(x_c + r_s * 0.76, y_s - r_s * 0.65),
+		# X_bot saddle crossing (Sun Upper-Right -> Cube Lower-Left)
+		Vector2(x_c, y_xbot),
+		# Cube Left Bezel CW (+118, +149, 180, -149, -118 deg on exact radius r_c)
+		Vector2(x_c - r_c * 0.469, y_c + r_c * 0.883),
+		Vector2(x_c - r_c * 0.857, y_c + r_c * 0.515),
+		Vector2(x_c - r_c, y_c),
+		Vector2(x_c - r_c * 0.857, y_c - r_c * 0.515),
+		Vector2(x_c - r_c * 0.469, y_c - r_c * 0.883),
+		# X_top saddle crossing (Cube Upper-Left -> Moon Lower-Right)
+		Vector2(x_c, y_xtop),
+		# Moon CCW Right (4:30 -> 2:30 -> closes back to 12:00)
+		Vector2(x_c + r_m * 0.76, y_m + r_m * 0.65),
+		Vector2(x_c + r_m * 0.96, y_m - r_m * 0.28),
+	]
+	# Shift parameter so t = PI/2 aligns with Moon 12:00 apex, t = PI with Cube East bezel, t = 3*PI/2 with Sun 6:00!
+	var frac: float = fposmod((t - PI * 0.5) / TAU, 1.0)
+	var n: int = pts.size()
+	var sf: float = frac * float(n)
+	var i1: int = int(floor(sf)) % n
+	var i0: int = (i1 - 1 + n) % n
+	var i2: int = (i1 + 1) % n
+	var i3: int = (i1 + 2) % n
+	var s: float = sf - floor(sf)
+	var s2: float = s * s
+	var s3: float = s2 * s
+	var p0: Vector2 = pts[i0]
+	var p1: Vector2 = pts[i1]
+	var p2: Vector2 = pts[i2]
+	var p3: Vector2 = pts[i3]
+	return 0.5 * ((2.0 * p1) + (-p0 + p2) * s + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * s2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * s3)
+
+
 ## (b173) Where Hexy sits on the S: the yang-line count n of the hexagram now (tick.rhythm.hex,
 ## rhythm_lines) walks it from the pure yin (n 0, the Moon's tip) through the cube's centre
 ## (n 3) to the pure yang (n 6, the Sun's tip): t = pi/2 + pi n / 6. Resting keeps it in the
@@ -1312,11 +1382,14 @@ func creature_now() -> Dictionary:
 	return {"r": r, "a": a}
 
 
-## (b179) The head leads a little ahead of Hexy's point on the eight; the stage steers to it.
-const HEAD_LEAD: float = 0.35
+## (b179) The head leads a little ahead on the Triple-Loop Caduceus path; the stage steers to it
+## while respecting the Cube's circular keep-out disc so Hexy never blocks the Cube face.
+const HEAD_LEAD: float = 0.22
 func _send_target() -> void:
+	if creature_stage != null and creature_stage.has_method("set_cube_keepout"):
+		creature_stage.call("set_cube_keepout", centre, inner * 0.96)
 	if creature_stage != null and creature_stage.has_method("set_target"):
-		creature_stage.call("set_target", path_point(hexy_t() + HEAD_LEAD))
+		creature_stage.call("set_target", caduceus_point(hexy_t() + HEAD_LEAD))
 
 
 func _draw_creature() -> void:
