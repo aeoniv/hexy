@@ -169,7 +169,8 @@ func _initialize() -> void:
 		CamSessionScript.KIND_JOIN, CamSessionScript.KIND_SYNC, CamSessionScript.KIND_ARM,
 		CamSessionScript.KIND_START, CamSessionScript.KIND_STOP, CamSessionScript.KIND_DONE,
 		SessionReelScript.KIND_CMD, SessionReelScript.KIND_ASK, SessionReelScript.KIND_STATE,
-		CamRoadScript.KIND_PULL, CamRoadScript.KIND_PIECE]
+		CamRoadScript.KIND_PULL, CamRoadScript.KIND_PIECE,
+		load("res://scripts/logic/mesh/peek.gd").KIND_FRAME, load("res://scripts/logic/mesh/peek.gd").KIND_ASK]
 	check(protocol.size() == NetShellKinds.ALL.size() and protocol.all(func(k: Variant) -> bool: return NetShellKinds.ALL.has(String(k))),
 		"the router's lane kinds are exactly the protocols' own")
 	var wmn_kinds: Array = [WmnScript.WIRE_KIND, WmnScript.WIRE_KIND_SKILL, WmnScript.WIRE_KIND_HISTORY,
