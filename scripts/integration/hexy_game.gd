@@ -25,6 +25,7 @@ const HavataSign := preload("res://scripts/logic/body/havata_sign.gd")
 const KingWen := preload("res://scripts/logic/q6/king_wen.gd")
 const MeridianScript := preload("res://scripts/logic/q6/meridian.gd")
 const ProgressScript := preload("res://scripts/logic/q6/progress.gd")
+const HexyGameDay := preload("res://scripts/integration/game_day.gd")
 const RelationScript := preload("res://scripts/logic/q6/relation.gd")
 const GameIntent := preload("res://scripts/logic/q6/game_intent.gd")
 const SignPoses := preload("res://scripts/logic/body/sign_poses.gd")
@@ -147,7 +148,7 @@ func _set_online(o: Node) -> void:
 
 
 func _ready() -> void:
-	ProgressScript.day_of = func(ms: int) -> String: return Clock.the().local_date_of(ms)  # (b186) q6 stays pure
+	ProgressScript.day_of = HexyGameDay.local  # (b186) q6 stays pure; a static, not a lambda bound to this node (exit crash)
 	if online == null:
 		_set_online(OnlineScript.new())
 	elif not online.is_inside_tree():
@@ -155,6 +156,7 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	ProgressScript.day_of = Callable()
 	pass
 
 
