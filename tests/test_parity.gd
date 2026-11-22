@@ -53,6 +53,7 @@ const OWN: PackedStringArray = [
 	"res://tests/mesh/test_peek.gd",  # (b186) own test of the week's new design
 	"res://tests/game/test_game_first.gd",  # (b186) game commands reach the game first
 	"res://tests/integration/test_wire_slow.gd",  # (b186) the ring's slow reads once a second
+	"res://tests/mesh/test_sign_async.gd",  # (b188) envelopes signed off the main thread
 	"res://tests/perf/test_tick_spread.gd",  # (b186) own test of the week's new design
 	"res://tests/port/test_agent_loop_smoke.gd",  # (port batch 7) ix64-hexy tests/agent_loop_smoke.gd, not the frozen source
 	"res://tests/port/test_fsm_smoke.gd",  # (port batch 7) ix64-hexy tests/fsm_smoke.gd, not the frozen source

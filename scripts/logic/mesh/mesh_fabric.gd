@@ -275,6 +275,8 @@ func witness(kind: String, body: Dictionary, ttl: int = DEFAULT_TTL) -> Dictiona
 
 
 func _originate(kind: String, body: Dictionary, ttl: int, prov: String) -> Dictionary:
+	if sign_async and _key != null:
+		return _originate_async(kind, body, ttl, prov)
 	var env: Dictionary = _envelope(kind, body, ttl, prov)
 	if env.is_empty():
 		return {}
@@ -287,6 +289,79 @@ func _originate(kind: String, body: Dictionary, ttl: int, prov: String) -> Dicti
 	return env
 
 
+# ── (b188, A22 fps: every RSA signature took ~18 ms on the main thread, a chirp and a
+# presence pulse each two seconds) THE SIGNER THREAD. On the phone an event's envelope is
+# made on the main thread (its order, its eid, marked seen) and signed on one worker; it
+# goes out on the next frame, in the order it was made. Tests and the desktop sign at once.
+var sign_async: bool = OS.get_name() == "Android"
+var _sign_thread: Thread = null
+var _sign_sem: Semaphore = null
+var _sign_lock: Mutex = Mutex.new()
+var _key_lock: Mutex = Mutex.new()
+var _sign_queue: Array = []
+var _sign_quit: bool = false
+## The base64 of an RSA-2048 signature: what "sg" adds to the wire.
+const SG_CHARS: int = 344
+
+
+func _originate_async(kind: String, body: Dictionary, ttl: int, prov: String) -> Dictionary:
+	var env: Dictionary = _envelope_with(kind, body, ttl, prov, null)
+	if env.is_empty():
+		return {}
+	if JSON.stringify(env).to_utf8_buffer().size() + SG_CHARS > Envelope.MAX_WIRE_BYTES:
+		_drop(fabric_id, "a %s message is larger than one Nearby message (%d bytes)" % [kind, Envelope.MAX_WIRE_BYTES])
+		return {}
+	_mark_seen(String(env["eid"]))
+	if _sign_thread == null:
+		_sign_sem = Semaphore.new()
+		_sign_thread = Thread.new()
+		_sign_thread.start(_sign_loop)
+	_sign_lock.lock()
+	_sign_queue.append(env)
+	_sign_lock.unlock()
+	_sign_sem.post()
+	return env
+
+
+func _sign_loop() -> void:
+	while true:
+		_sign_sem.wait()
+		_sign_lock.lock()
+		if _sign_quit:
+			_sign_lock.unlock()
+			return
+		var env: Dictionary = _sign_queue.pop_front() if not _sign_queue.is_empty() else {}
+		var key: CryptoKey = _key
+		_sign_lock.unlock()
+		if env.is_empty() or key == null:
+			continue
+		var digest: PackedByteArray = Envelope._digest(Envelope.signed_text(env))
+		_key_lock.lock()
+		env["sg"] = Marshalls.raw_to_base64(Crypto.new().sign(HashingContext.HASH_SHA256, digest, key))
+		_key_lock.unlock()
+		call_deferred("_send", env)
+
+
+func _exit_tree() -> void:
+	_sign_stop()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		_sign_stop()
+
+
+func _sign_stop() -> void:
+	if _sign_thread == null:
+		return
+	_sign_lock.lock()
+	_sign_quit = true
+	_sign_lock.unlock()
+	_sign_sem.post()
+	_sign_thread.wait_to_finish()
+	_sign_thread = null
+
+
 ## A signed envelope in this fabric's order ({} with no key).
 func _envelope(kind: String, body: Dictionary, ttl: int, prov: String) -> Dictionary:
 	if _key == null:
@@ -295,9 +370,24 @@ func _envelope(kind: String, body: Dictionary, ttl: int, prov: String) -> Dictio
 		epoch = maxi(Clock.the().wall_ms(), _last_epoch + 1)
 		_last_epoch = maxi(_last_epoch, epoch)
 		_n = 0
+	return _envelope_with(kind, body, ttl, prov, _key)
+
+
+func _envelope_with(kind: String, body: Dictionary, ttl: int, prov: String, key: CryptoKey) -> Dictionary:
+	if _key == null:
+		return {}
+	if epoch < 0:
+		epoch = maxi(Clock.the().wall_ms(), _last_epoch + 1)
+		_last_epoch = maxi(_last_epoch, epoch)
+		_n = 0
 	_n += 1
 	var eid := "%s:%d:%d" % [fabric_id.substr(0, 16), epoch, _n]
-	return Envelope.make(eid, fabric_id, kind, body, ttl, prov, direct_ids(), _key, _pk, [epoch, _n])
+	if key == null:
+		return Envelope.make(eid, fabric_id, kind, body, ttl, prov, direct_ids(), null, _pk, [epoch, _n])
+	_key_lock.lock()  # one signer of the key at a time (the worker signs too)
+	var env: Dictionary = Envelope.make(eid, fabric_id, kind, body, ttl, prov, direct_ids(), key, _pk, [epoch, _n])
+	_key_lock.unlock()
+	return env
 
 
 func _send(env: Dictionary) -> void:
