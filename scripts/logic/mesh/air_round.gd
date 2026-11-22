@@ -69,7 +69,11 @@ const SPACE_MS: int = 800
 ## Mirrors ChirpMatch.GUARD_AFTER_MS (Chirp.kt side): the other train is not
 ## looked for until this long after the own train's first sweep.
 const OWN_GUARD_AFTER_MS: int = 1100
-const FIRST_MS: int = MARGIN_MS + SKEW_MS
+## (b186, b185 duo: "bound 2033 + late 931 > 2500 ms" three times, the round skipped) a slow
+## phone's tick starts its window late; the trains stand LATE_MS later so a start up to
+## LATE_MS late still hears the other's first train (the window stays inside 12 s).
+const LATE_MS: int = 1500
+const FIRST_MS: int = MARGIN_MS + SKEW_MS + LATE_MS
 const SECOND_MS: int = FIRST_MS + TRAIN_MS + SKEW_MS + SPACE_MS
 const WINDOW_MS: int = SECOND_MS + TRAIN_MS + SKEW_MS + MARGIN_MS
 ## Chirp.kt ROUND_MAX_MS: the longest window the plugin records.
@@ -105,9 +109,9 @@ static func plan(act: String, joined: Dictionary, me: String, peer: String) -> D
 static func start_now(p: Dictionary, room_now: float, bound_ms: Variant = null) -> Dictionary:
 	var late: int = maxi(0, int(roundf(room_now - float(p.at))))
 	var bound: int = int(ceilf(float(bound_ms))) if (bound_ms is int or bound_ms is float) and is_finite(float(bound_ms)) else 0
-	if late + bound > SKEW_MS:
+	if bound > SKEW_MS or late + bound > SKEW_MS + LATE_MS:
 		return {"ok": false, "window_ms": 0, "emit_ms": 0,
-			"why": "bound %d + late %d > %d ms: the two windows may miss each other's chirp" % [bound, late, SKEW_MS]}
+			"why": "bound %d + late %d > %d ms: the two windows may miss each other's chirp" % [bound, late, SKEW_MS + LATE_MS]}
 	return {"ok": true, "window_ms": int(p.window_ms) - late, "emit_ms": int(p.emit_ms) - late, "why": ""}
 
 

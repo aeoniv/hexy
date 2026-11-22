@@ -127,11 +127,14 @@ func _plan_and_stamps() -> void:
 	var ok: Dictionary = AirRound.start_now(pa, float(pa.at) + 300.0, 1380.0)
 	check(bool(ok.ok) and int(ok.window_ms) == AirRound.WINDOW_MS - 300 and int(ok.emit_ms) == AirRound.FIRST_MS - 300,
 		"a start 300 ms late under r11c's 1380 ms bound keeps the room's schedule")
-	var wide: Dictionary = AirRound.start_now(pa, float(pa.at) + 300.0, 2400.0)
-	check(not bool(wide.ok) and String(wide.why).begins_with("bound 2400 + late 300 > %d ms" % AirRound.SKEW_MS),
+	var wide: Dictionary = AirRound.start_now(pa, float(pa.at) + 1900.0, 2400.0)
+	check(not bool(wide.ok) and String(wide.why).begins_with("bound 2400 + late 1900 > %d ms" % (AirRound.SKEW_MS + AirRound.LATE_MS)),
 		"(ck4) a bound plus lateness past the plan is refused, the numbers first (%s)" % String(wide.why))
-	var late: Dictionary = AirRound.start_now(pa, float(pa.at) + 2600.0)
-	check(not bool(late.ok) and String(late.why).contains("late 2600"), "a start past the skew is refused in words")
+	var late: Dictionary = AirRound.start_now(pa, float(pa.at) + 4100.0)
+	check(not bool(late.ok) and String(late.why).contains("late 4100"), "a start past the skew is refused in words")
+	# (b186, b185 duo) the slow phone's start: bound 2033, late 931 now fits
+	check(bool(AirRound.start_now(pa, float(pa.at) + 931.0, 2033.0).ok) and AirRound.WINDOW_MS <= AirRound.PLUGIN_WINDOW_MAX_MS,
+		"bound 2033 + late 931 fits the plan, the window inside the plugin's 12 s")
 	var pin: Dictionary = AirRound.pin(5_000_000, 7_005_000_200_000, 5_000_100)
 	check(int(pin.gap_ns) == 7_000_000_150_000 and is_equal_approx(float(pin.read_ms), 0.05),
 		"the pin is the bracket's middle and half its width")
