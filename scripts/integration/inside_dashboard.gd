@@ -90,7 +90,7 @@ const CLASSIC_LABEL := "[ classic surface ]"
 ## `creature.gd::NEEDS` uses, and the suite asserts the two lists are equal so a
 ## rename in one file cannot leave a bar here labelled with a need that no
 ## longer exists.
-const Spine = preload("res://scripts/logic/floor/spine.gd")
+## (b186) the spine's labels through its global class: no preload here (the smoke test holds it)
 const NEEDS: Array[String] = Spine.LINE_LABELS
 
 ## The six organs, in the ring's line order: 1 motion, 2 place, 3 vision,

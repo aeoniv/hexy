@@ -147,6 +147,7 @@ func _set_online(o: Node) -> void:
 
 
 func _ready() -> void:
+	ProgressScript.day_of = func(ms: int) -> String: return Clock.the().local_date_of(ms)  # (b186) q6 stays pure
 	if online == null:
 		_set_online(OnlineScript.new())
 	elif not online.is_inside_tree():

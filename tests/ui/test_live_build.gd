@@ -112,7 +112,7 @@ func _creature(name: String, sz: Vector2) -> void:
 		await process_frame
 		# (b179, owner-approved rig) the whole scene: the lóng steers on the cube view's full area;
 		# the original ball and the RD dragon stay built, hidden and still
-		check(stage.scene_box.has_area() and not stage.ball.visible and not stage.rd_root.visible,
+		check((stage.scene_box.x > 0.0 and stage.scene_box.y > 0.0 if stage.scene_box is Vector2 else stage.scene_box.has_area()) and not stage.ball.visible and not stage.rd_root.visible,
 			"%s %dx%d growth %d: the lóng's whole scene (%s), the ball and the RD dragon hidden" % [name, int(sz.x), int(sz.y), growth, str(stage.scene_box)])
 		check(stage.ball.process_mode == Node.PROCESS_MODE_DISABLED, "%s growth %d: the hidden ball stays still" % [name, growth])
 		screen.queue_free()
