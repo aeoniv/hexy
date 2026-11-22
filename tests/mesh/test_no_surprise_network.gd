@@ -46,6 +46,11 @@ const TickTimeScript = preload("res://scripts/integration/tick_time.gd")
 const ROOTS: PackedStringArray = ["res://scripts/", "res://ui/", "res://scenes/", "res://addons/"]
 ## The one file that may reach the internet (D40), whether or not it is here.
 const INTERNET_EXCEPTION: String = "res://scripts/logic/voice/model_fetch.gd"
+## (b186) the named ways out the owner chose since D40, each opened only by the user's own act:
+##   online_llm  - the optional online Gemini, with the user's own key (6a85f84, owner 2026-11-21)
+##   cam_deck    - the ported camera deck's phone-to-phone frames (ix64-hexy, port = copy)
+##   model/teach - a clip of the user's own opened in the phone's player (a local file, no network)
+const NAMED_WAYS: PackedStringArray = ["res://scripts/integration/online_llm.gd", "res://scripts/integration/cam_deck.gd", "res://scripts/integration/model/teach.gd"]
 const NET_WORDS: String = "PacketPeerUDP|UDPServer|StreamPeerTCP|TCPServer|HTTPRequest|HTTPClient|WebSocketPeer|WebSocketMultiplayerPeer|WebRTCPeerConnection|WebRTCMultiplayerPeer|WebRTCDataChannel|ENetConnection|ENetMultiplayerPeer|PacketPeerDTLS|DTLSServer|StreamPeerTLS|IP\\.resolve_hostname|IP\\.resolve_hostname_addresses|OS\\.shell_open|JavaScriptBridge"
 const IXMESH_KT: String = "res://android_plugin/ixmesh/src/main/kotlin/com/ix64/hexy/mesh/IxMesh.kt"
 
@@ -141,6 +146,8 @@ func _scan() -> void:
 			continue
 		if f == INTERNET_EXCEPTION:
 			exception_hits += 1
+			continue
+		if NAMED_WAYS.has(f):
 			continue
 		bad.append("%s: %s" % [f, ", ".join(hits)])
 	for b: String in bad:

@@ -42,7 +42,7 @@ static func growth(xp: int, steady_phase: int) -> int:
 
 
 static func _date(ms: int) -> String:
-	return Time.get_date_string_from_unix_time(int(ms / 1000)) if ms > 0 else "?"
+	return Clock.the().local_date_of(ms) if ms > 0 else "?"
 
 
 static func _hex(bits: int) -> String:

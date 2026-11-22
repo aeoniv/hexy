@@ -17,6 +17,7 @@ const Isolate = preload("res://tests/integration/support/isolate.gd")
 const Face = preload("res://ui/faces/face_learn.gd")
 const RemoteMap = preload("res://scripts/logic/body/remote_map.gd")
 const Sense = preload("res://scripts/integration/model/sense.gd")
+const LearnSlots = preload("res://scripts/integration/model/learn_slots.gd")
 const TOY_PACK: String = "res://tests/golden/ffbrain-toy-pack"
 const RECEIPTS: String = "user://test_lb_receipts.json"
 const MAP: String = "user://test_lb_remote.json"
@@ -95,7 +96,8 @@ func _test(m: Object) -> void:
 	var a: Dictionary = _tap_at(m, _face.slot_at(3))
 	check(String(a.get("do", "")) == "learn_slot" and String(a.get("id", "")) == "body", "the Body slot tapped (%s)" % str(a))
 	var rv: Dictionary = m.face_view(4).get("remote", {})
-	check((rv.get("gestures", []) as Array).size() == 17 and String((rv.gestures as Array)[-1].id) == "new" and m.sense_card_view().is_empty(), "Body: 16 gestures + the new cell, no sense card")
+	# (b176) the "+ pose" cell follows the "+ new" one
+	check((rv.get("gestures", []) as Array).size() == 18 and String((rv.gestures as Array)[-2].id) == "new" and String((rv.gestures as Array)[-1].id) == LearnSlots.NEW_POSE and m.sense_card_view().is_empty(), "Body: 16 gestures + the new and the pose cells, no sense card (%d %s)" % [(rv.get("gestures", []) as Array).size(), str(m.sense_card_view().keys())])
 	check(String(m.guide_view().text).begins_with("Tap a gesture") and (m.guide_view().chips as Array).map(func(c): return c.label) == ["back"],
 		"Body: 'Tap a gesture', a back chip")
 	_face.show_view(m.face_view(4), 1.0)

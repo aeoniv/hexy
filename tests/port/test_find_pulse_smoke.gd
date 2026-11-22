@@ -315,7 +315,7 @@ func _the_wiring() -> void:
 	_check(main.find("(cx - 0.5) * CAMERA_FOV_DEG") != -1,
 		"...applied to the tracked box centre, in one line")
 	_check(main.find("func _tick_find_pulse(") != -1
-		and main.find("_tick_find_pulse(Time.get_ticks_msec())") != -1,
+		and main.find("_tick_find_pulse(Clock.now_ms())") != -1,
 		"...fed once per frame from the room's clock")
 	_check(main.find("find_pulse.start(") != -1 and main.find("find_pulse.stop(")
 		!= -1, "a find arming starts it and a find ending stops it")

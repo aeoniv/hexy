@@ -55,6 +55,8 @@ func run() -> void:
 	b.set_target(b.head_p + Vector2.from_angle(b.head_ang) * 50.0)
 	b.set_drive({"cx": [0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0], "coherence": 0.9, "startle": 0.0})
 	check(b.drive_bias > 0.5 and b.drive_gain > 1.2, "the central complex's bump on one side is a steering command (%.2f)" % b.drive_bias)
+	# (b185) the head turns back within a body length of an edge: the bump is read from the middle
+	b.head_p = Vector2.ZERO
 	var a1: float = b.head_ang
 	for i in range(30):
 		b.set_target(b.head_p)
@@ -64,6 +66,7 @@ func run() -> void:
 	for i in range(60):
 		b.set_target(b.head_p)
 		b.steer(1.0 / 30.0)
+	b.head_p = Vector2.ZERO
 	var a2: float = b.head_ang
 	for i in range(30):
 		b.set_target(b.head_p)

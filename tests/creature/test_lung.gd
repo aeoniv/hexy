@@ -68,8 +68,12 @@ func run() -> void:
 	for rod: MeshInstance3D in b._head_struts:
 		min_strut_center_dist = minf(min_strut_center_dist, rod.position.length())
 	var head_mi: MeshInstance3D = b._parts.get("head")
-	check(b._glass_mat != null and b._eye_mat != null and head_mi != null and head_mi.mesh.get_surface_count() == 1 and b._head_ve != null and b._head_ve.get_parent() == head_mi and b._head_struts.size() == 6 and b._head_cords.size() == 24 and b._head_tips.size() == 12 and min_strut_center_dist > 0.12 and b._limb_roots.size() == 4 and b._limb_elbows.size() == 4 and b._limb_paws.size() == 4 and b._dorsal_fins.size() == 6 and b._tail_fan != null and b._sun_pole != null and b._moon_pole != null and b._qi_bead != null and b._pearl_ve != null and b._meridian_mi != null,
-		"design: RD head (inner RD core stripped) & RD body shells, hollow-core 6-strut/12-tip/24-cord Tensegrity VE Brain (min_strut_r=%.3f), 4 always-visible RD dragon limbs, 6 dorsal fins, lotus tail fan, Sun armillary & Crescent Moon poles built" % min_strut_center_dist)
+	check(b._glass_mat != null and b._eye_mat != null and head_mi != null and head_mi.mesh.get_surface_count() == 1 and b._head_ve != null and b._head_ve.get_parent() == head_mi and b._head_struts.size() == 6 and b._head_cords.size() == 24 and b._head_tips.size() == 12 and b._head_ve_tris.size() == 8 and b._head_rd_plates.size() == 12 and b._head_rd_pins.size() == 12 and b._body_cells.size() == 6 and min_strut_center_dist > 0.12 and b._limb_roots.size() == 4 and b._limb_elbows.size() == 4 and b._limb_paws.size() == 4 and b._dorsal_fins.size() == 6 and b._tail_fan != null and b._sun_pole != null and b._moon_pole != null and b._qi_bead != null and b._pearl_ve != null and b._meridian_mi != null,
+		"design: Option 1 Radial Piston Dual-Drive (Head+6 Body cells x 12 exploding RD plates + 8 Fuller VE Jitterbug tris + 12 dual pins + hollow-core 6-strut VE Brain min_strut_r=%.3f), 4 limbs, 6 dorsal fins, lotus tail fan, Sun & Moon poles built" % min_strut_center_dist)
+	var c_yang: Dictionary = b._body_cells[0] # line 0 = 1 (Yang) in 0b101101
+	var c_yin: Dictionary = b._body_cells[1]  # line 1 = 0 (Yin) in 0b101101
+	check(float(c_yang["explode"]) < 0.15 and float(c_yin["explode"]) > 0.70 and float(c_yin["alpha"]) > 0.75,
+		"Option 1 kinematics: Yang seals RD (e=%.2f, a=%.2f) while Yin explodes RD & twists VE Jitterbug (e=%.2f, a=%.2f)" % [float(c_yang["explode"]), float(c_yang["alpha"]), float(c_yin["explode"]), float(c_yin["alpha"])])
 	b.face_keys(1.0, 0.0, 0.6, 0.8)
 	check(b.face.get_blend_shape_value(int(b._keys["Smile"])) > 0.5 and b.face.get_blend_shape_value(int(b._keys["Open"])) > 0.3,
 		"design: all 6 facial blend shapes (including Smile and Open) are wired")

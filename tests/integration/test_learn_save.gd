@@ -310,7 +310,7 @@ func _button(label: String) -> Dictionary:
 func _press_drop(label: String) -> void:
 	var button: Dictionary = _button(label)
 	if button.is_empty():
-		check(false, "stream has " + label)
+		check(false, "stream has %s %s card=%s" % [label, str(_chat().room.chips().map(func(c): return [String(c.label), String(c.id)])), str(m.card_view()) + " ROOM " + str(_chat().room.shown().map(func(x): return [String(x.bubble.id).left(12), x.alpha, x.bubble.get("chips", []).size()])) + " " + str(_chat().room.get("collapsed")) + " BUB " + str(m.chat_view(Time.get_ticks_msec()).bubbles.map(func(b): return [String(b.id), String(b.text).left(30), b.chips.size()]))])
 		return
 	# (ui1) The screen hands the entry's current text to the card before its Save.
 	s.call("gesture", "chip", String(button.id))

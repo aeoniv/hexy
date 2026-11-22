@@ -63,7 +63,8 @@ func _dots(tag: String, R: float, u: float) -> void:
 		for p: Vector2 in [it["a"], it["b"]]:
 			if p.y > c.y and absf(p.x - c.x) < 0.7 * R:
 				reach = maxf(reach, p.distance_to(c))
-	check(reach > 0.5 * R and dot_in - reach >= 4.0 * u, "%s: page dots clear Share's lowest ticks by %.1f dp (4 wanted)" % [tag, (dot_in - reach) / u])
+	# (Share dashboard) its lines may stop high: only the clearance is the law
+	check(dot_in - reach >= 4.0 * u, "%s: page dots clear Share's lowest ticks by %.1f dp (4 wanted)" % [tag, (dot_in - reach) / u])
 	f.free()
 
 

@@ -95,12 +95,14 @@ func _initialize() -> void:
 	f.show_view(m4.face_view(5), 1.0)
 	var R: float = 180.0
 	var p: Vector2 = f.blip_at(m4.face_view(5), m4.face_view(5)["marks"][0])
-	var exp: Vector2 = Vector2(180, 180) + Vector2(1, 0) * R * 0.9 * CalciumRadar.ring_frac("room")
-	check(p.distance_to(exp) < 0.5, "the blip is drawn at its bearing (%s vs %s)" % [p, exp])
-	var g: Vector2 = p + Vector2((Face.MARK_UNITS + 7.0) * 360.0 / 200.0, 0.0)
-	var dots: Array = f.items.filter(func(it): return it.type == "circle" and it.c.distance_to(g) < 9.0 and it.c.distance_to(g) > 5.0)
-	var filled: int = dots.filter(func(it): return it.filled).size()
-	check(dots.size() == 6 and filled == 2, "its glyph is six dots, the yang lines filled (figure 5: 2)")
+	# (gd6 connect, owner 2026-11-17) no measured bearing: the blip keeps its slot on the unknown ring
+	var mt: Dictionary = m4.face_view(5)["metric"]["marks"]["fold"]
+	var ma: float = deg_to_rad(float(mt["angle"]) - 90.0)
+	var exp: Vector2 = Vector2(180, 180) + Vector2(cos(ma), sin(ma)) * R * float(m4.face_view(5)["metric"]["unknown_frac"])
+	check(String(mt["by"]) == "slot" and p.distance_to(exp) < 0.5, "an unmeasured blip sits at its slot on the unknown ring (%s vs %s)" % [p, exp])
+	# (874d81c, owner 2026-11-17) one mark per Hexy: no figure glyph beside it
+	var dots: Array = f.items.filter(func(it): return it.type == "circle" and it.c.distance_to(p) > 5.0 and it.c.distance_to(p) < 20.0)
+	check(dots.is_empty(), "one mark per Hexy: no six-dot glyph beside the blip")
 	check(f.items.all(func(it): return it.type != "line" or it.a.distance_to(p) > 20.0), "no star: no strut lines at the blip")
 	f.free()
 	var m5 = Model.new()
@@ -114,7 +116,7 @@ func _initialize() -> void:
 		if String(h.action.get("do", "")) == "meet_door":
 			var r: Rect2 = h.rect
 			clear = clear and r.get_center().distance_to(Vector2(180, 180)) - r.size.x / 2.0 >= 0.35 * R - 0.5
-	check(clear and f5.items.all(func(it): return it.type != "text"), "meeting adds no words or doors")
+	check(clear and f5.items.all(func(it): return it.type != "text" or String(it.text) in ["1 m", "3 m", "10 m"]), "meeting adds no words or doors (only the rings' 1 / 3 / 10 m)")
 	f5.free()
 	# 5: no line of the meeting's own, no Reflect reading on Connect.
 	var m6 = Model.new()

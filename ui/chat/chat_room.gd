@@ -210,7 +210,10 @@ func _whole_lines() -> void:
 		for i in all:
 			if not card.call(i) and String(_rows[i].get("text", "")) == "":
 				continue
-			var rank: Array = [int(_seen.get(String(_rows[i].get("id", "")), 0)), 1 if bool(_rows[i].get("field", false)) else 0, i]
+			# (b186) the card asking a word (its field is the entry) outranks a newer plain line: a
+			# refused Save's reason (also on its card) must not push the name card and its Save out
+			var waits: int = 1 if bool(_rows[i].get("field", false)) or (String(_rows[i].get("id", "")).begins_with("card:") and bool(_rows[i].get("live", false))) else 0
+			var rank: Array = [waits, int(_seen.get(String(_rows[i].get("id", "")), 0)), 1 if bool(_rows[i].get("field", false)) else 0, i]
 			if best.is_empty() or rank > best:
 				best = rank
 				keep = i

@@ -118,9 +118,9 @@ func _creature(name: String, sz: Vector2) -> void:
 			far = maxf(far, stage.camera.unproject_position(t.global_position).distance_to(mid))
 		var frac: float = far / (stage.ball_disc.size.x / 2.0)
 		print("BALL %s growth %d: farthest tip %.3f of the disc" % [name, growth, frac])
-		# (owner build 159) Hexy is the dragon in the disc; the ball stays built, hidden.
+		# (b179, owner-approved rig) Hexy is the lóng on the whole scene; the ball and the RD dragon stay built, hidden.
 		if stage.DRAGON_HOME:
-			check(stage.rd_root.visible and not stage.ball.visible, "%s growth %d: the dragon, not the ball, in the disc" % [name, growth])
+			check(not stage.rd_root.visible and not stage.ball.visible, "%s growth %d: the lóng, not the ball nor the RD dragon" % [name, growth])
 		else:
 			check(frac >= 0.58 and frac <= 0.74, "%s growth %d: the ball fills the disc (%.2f of its radius)" % [name, growth, frac])
 		model.go(5, 0)

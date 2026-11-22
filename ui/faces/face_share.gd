@@ -136,7 +136,7 @@ func build(v: Dictionary) -> void:
 		var hs: Vector2 = ps * k / 2.0
 		var cc: Vector2 = size / 2.0
 		tex_poly(PackedVector2Array([cc - hs, cc + Vector2(hs.x, -hs.y), cc + hs, cc + Vector2(-hs.x, hs.y)]),
-			PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]), _peek_tex, Color.WHITE)
+			PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]), _peek_tex, Style.TINT)
 	var c: Vector2 = _ctr()
 	var uu: float = _uu()
 	var xchg: Variant = v.get("skill_exchange")

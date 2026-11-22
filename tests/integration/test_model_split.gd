@@ -38,6 +38,9 @@ var _sm: Variant = ScreenModel
 
 
 func _initialize() -> void:
+	# (b186) the views read the one Clock (Reflect's wheel: the Sun, the Moon and the double-hour):
+	# a fixed clock keeps the golden the same at any hour of the day
+	Clock.use(Clock.fake(0, 1_790_000_000_000, 0))
 	var snap: Dictionary = _snapshots()
 	var review_path: String = OS.get_environment("HEXY_REVIEW_GOLDEN")
 	if review_path != "":

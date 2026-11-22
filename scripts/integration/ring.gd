@@ -283,14 +283,14 @@ var _prof_s: String = ""
 
 
 func _lap(nm: String) -> void:
-	var t: int = Time.get_ticks_usec()
+	var t: int = Clock.now_us()
 	if t - _prof_t > 20_000:
 		_prof_s += " %s=%d" % [nm, (t - _prof_t) / 1000]
 	_prof_t = t
 
 
 func tick(now_ms: int) -> Dictionary:
-	_prof_t = Time.get_ticks_usec()
+	_prof_t = Clock.now_us()
 	_prof_t0 = _prof_t
 	_prof_s = ""
 	if _closed:
@@ -434,8 +434,8 @@ func tick(now_ms: int) -> Dictionary:
 	# (ch1) The chat: the model's state, answering, Hexy's lines (actions.gd).
 	last_tick["chat"] = actions.voice_tick(now_ms)
 	_lap("rest")
-	if Time.get_ticks_usec() - _prof_t0 > PROF_US:
-		print("hexy ring cost: %d ms |%s" % [(Time.get_ticks_usec() - _prof_t0) / 1000, _prof_s])
+	if Clock.now_us() - _prof_t0 > PROF_US:
+		print("hexy ring cost: %d ms |%s" % [(Clock.now_us() - _prof_t0) / 1000, _prof_s])
 	return last_tick
 
 

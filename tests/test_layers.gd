@@ -69,6 +69,16 @@ const ROOTS: Dictionary = {
 	"shell": ["res://scripts/integration/", "res://scenes/"],
 	"ui": ["res://ui/"],
 }
+## (b186) THE PORTED EDGES: files carried verbatim from ix64-hexy (owner 2026-11-09: port = copy)
+## keep the original's own loads; each is named here, file by file, and nothing else is excused.
+## The track files only NAME res:// paths in their comments.
+const PORT_EDGES: Dictionary = {
+	"res://scripts/logic/brain/world_sense.gd": ["res://scripts/logic/senses/adapters/body_adapter.gd", "res://scripts/logic/mesh/broker.gd"],
+	"res://scripts/logic/voice/pulse_sense.gd": ["res://scripts/logic/senses/adapters/voice_adapter.gd"],
+	"res://scripts/logic/mesh/mesh.gd": ["res://scripts/integration/net_shell.gd", "res://scripts/logic/senses/geo_original.gd", "res://scripts/integration/net_shell_kinds.gd"],
+	"res://scripts/logic/mesh/track_pool.gd": ["res://assets/audio/eight_steps_of_qi.mp3`"],
+	"res://scripts/logic/mesh/track_store.gd": ["res://`", "res://.godot/imported/....mp3str`", "res://assets/...`"],
+}
 const MAY_LOAD: Dictionary = {
 	"senses": ["floor"],
 	"brain": ["q6", "floor"],
@@ -128,6 +138,10 @@ func _initialize() -> void:
 		var bad_files: int = 0
 		for f: String in files:
 			var bad: PackedStringArray = _violations(layer, f, FileAccess.get_file_as_string(f))
+			for edge: String in PORT_EDGES.get(f, []):
+				var at: int = bad.find(edge)
+				if at >= 0:
+					bad.remove_at(at)
 			if not bad.is_empty():
 				bad_files += 1
 				check(false, "%s (%s) loads forbidden %s" % [f, layer, str(bad)])

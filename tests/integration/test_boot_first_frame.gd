@@ -58,6 +58,11 @@ func _init() -> void:
 	app.call("step")
 	await process_frame
 	app.call("step")
+	# (b180) the steps run on the brain thread: give it frames to take them
+	var waited: int = 0
+	while int(ch.brain_steps()) <= before and waited < 600:
+		await process_frame
+		waited += 1
 	check(int(ch.brain_steps()) > before and String((app.get("last") as Dictionary).get("tier", "")) == "real",
 		"the ring ticks on the real tier after the boot")
 	# (fx1, g544) As the main scene the first frame draws the screen only; the ring, the model and the

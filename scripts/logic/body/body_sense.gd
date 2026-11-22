@@ -93,6 +93,7 @@ signal face_frame(jpeg: PackedByteArray, w: int, h: int)
 ## somebody gave. One camera owner, one consent switch, one place to be wrong.
 ## THE HANDSHAKE IS NO LONGER SPELLED HERE. `scripts/seam.gd` is still what
 ## runs it; the adapter below is what calls it, with the NEEDS on the next line.
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 const SINGLETON := "IxBody"
 ## THE ONE DOOR TO IxBody. Refactor R5: the two engine calls and the version
 ## handshake live in `scripts/adapters/body_adapter.gd`, once, for every seam
@@ -257,7 +258,7 @@ static func window_over(now_ms: int, start_ms: int,
 ## The mesh event kind. Nothing in this build emits it onto the fabric — the
 ## witnessed-fact half is Phase 5 step 3 and is UNBUILT — but the shape is
 ## fixed now, while it is cheap, because the shape is the privacy law.
-const KIND_BODY := "body"
+const KIND_BODY: String = Spine.SENSE_BODY
 
 ## Keys an event may never carry, and the reason this file exists. Matched as
 ## substrings of the key, so `face_image` and `raw_bytes` are caught as surely

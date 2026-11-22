@@ -30,7 +30,8 @@ const LATE: PackedStringArray = [
 ## vocabulary once; keep the existing exclusions for every late implementation.
 ## This is still a fixed ceiling, not an allowance that grows with Spine.
 ## (gd6) 380 KB: the gd6 Connect radar, cube view and live seams grew the first frame by about 40 KB of real drawing.
-const BUDGET: int = 380_000
+## (b186) the I-Ching game, the lóng and the brain thread joined the first frame: 410 kB.
+const BUDGET: int = 410_000
 var failed: bool = false
 
 

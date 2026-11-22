@@ -33,6 +33,25 @@ const TECHS: PackedStringArray = ["senses", "brain", "q6", "voice", "mesh", "jou
 const KEYS: PackedStringArray = ["frozen", "tech", "status", "here", "reason", "split_of"]
 ## Tests that belong to this repo, not to the frozen source.
 const OWN: PackedStringArray = [
+	"res://tests/brain/test_brain_pump.gd",  # (b186) own test of the week's new design
+	"res://tests/creature/test_cast_target.gd",  # (b186) own test of the week's new design
+	"res://tests/creature/test_lung_trail.gd",  # (b186) own test of the week's new design
+	"res://tests/creature/test_tail_on_screen.gd",  # (b186) own test of the week's new design
+	"res://tests/game/test_cast_engine.gd",  # (b186) own test of the week's new design
+	"res://tests/game/test_explore.gd",  # (b186) own test of the week's new design
+	"res://tests/game/test_forms.gd",  # (b186) own test of the week's new design
+	"res://tests/game/test_game_flow.gd",  # (b186) own test of the week's new design
+	"res://tests/game/test_game_words.gd",  # (b186) own test of the week's new design
+	"res://tests/game/test_gemini_vault.gd",  # (b186) own test of the week's new design
+	"res://tests/game/test_hd_profile.gd",  # (b186) own test of the week's new design
+	"res://tests/game/test_meridian.gd",  # (b186) own test of the week's new design
+	"res://tests/game/test_progress.gd",  # (b186) own test of the week's new design
+	"res://tests/game/test_quest.gd",  # (b186) own test of the week's new design
+	"res://tests/game/test_sign_poses.gd",  # (b186) own test of the week's new design
+	"res://tests/integration/test_pose_learn.gd",  # (b186) own test of the week's new design
+	"res://tests/mesh/test_chirp_retry.gd",  # (b186) own test of the week's new design
+	"res://tests/mesh/test_peek.gd",  # (b186) own test of the week's new design
+	"res://tests/perf/test_tick_spread.gd",  # (b186) own test of the week's new design
 	"res://tests/port/test_agent_loop_smoke.gd",  # (port batch 7) ix64-hexy tests/agent_loop_smoke.gd, not the frozen source
 	"res://tests/port/test_fsm_smoke.gd",  # (port batch 7) ix64-hexy tests/fsm_smoke.gd, not the frozen source
 	"res://tests/port/test_agent_chat.gd",  # (port batch 7) own test of the agent behind the chat
