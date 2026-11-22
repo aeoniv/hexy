@@ -56,7 +56,9 @@ var model_of: Callable = Callable()
 var ring_of: Callable = Callable()
 var stage_of: Callable = Callable()
 ## Seams the tests wind: the accelerometer (m/s^2, with gravity) and the clock.
-var accel_of: Callable = func() -> Vector3: return Input.get_accelerometer()
+var accel_of: Callable = func() -> Vector3:
+	var v: Variant = (load("res://scripts/logic/senses/motion_seam.gd") as GDScript).call("accelerometer")
+	return v if v is Vector3 else Vector3.ZERO
 var now_of: Callable = func() -> int: return Clock.now_ms()
 var has_motion: Callable = func() -> bool: return OS.has_feature("android") or OS.has_feature("ios")
 var moves = MovesScript.new()
@@ -224,6 +226,20 @@ func chip(id: String, label: String) -> Dictionary:
 		_result_drop = ""
 		start_cast("explore")
 	return {}
+
+
+## (b186, b185 duo: "profile" and "signs" went to the friend as chat) a game command by name:
+## it reaches the game first, even with a friend chat open or the birth asked.
+static func is_command(text: String) -> bool:
+	var low: String = text.strip_edges().to_lower()
+	if low in ["gemini", "profile", "my profile", "human design", "my design", "signs", "path", "journal", "my path",
+			"today", "xp", "level", "goal", "explore", "meridian", "meridians", "organ clock", "form", "forms",
+			"quest", "next step", "what next", "what next?", "cast", "toss", "cast the coins"]:
+		return true
+	for pre: String in ["gemini ", "sign ", "goal ", "form ", "my form "]:
+		if low.begins_with(pre):
+			return true
+	return false
 
 
 ## A line typed in chat: true when the game took it.
@@ -517,8 +533,7 @@ func give_quest(bits: int) -> void:
 func local_seconds() -> int:
 	if clock_of.is_valid():
 		return int(clock_of.call())
-	var t: Dictionary = Time.get_time_dict_from_system()
-	return int(t.hour) * 3600 + int(t.minute) * 60 + int(t.second)
+	return Clock.the().local_seconds_of_day()
 
 
 ## What tunes the quest: {line (-1 none), by, why}. The meridian hour: the lowest line where
