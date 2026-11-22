@@ -62,23 +62,14 @@ func run() -> void:
 				for v: Vector3 in shell.mesh.get_mesh_arrays()[Mesh.ARRAY_VERTEX]:
 					fits = fits and stage.field.has_point(stage.camera.unproject_position(shell.to_global(v)))
 		check(fits,"phase %d fits its field through the actual perspective camera" % phase)
-	# -- hm1: home's body is the RD dragon --------------------------------
-	const Character = preload("res://scripts/creature/hexy_character_3d.gd")
-	const RdBody = preload("res://ui/rd_build/rd_build_character_3d.gd")
-	check(not stage.creature.visible and stage.rd.is_inside_tree() and stage.rd.shell_mesh_instances.size() == 51,
-		"hm1: the RD dragon's 51 cells are home's body; the cr1 creature is kept, hidden")
-	stage.set_growth(0)
-	check(stage.rd.cells_drawn() == 1, "(owner build 166) phase 0 draws only the egg body, 1 cell (%d)" % stage.rd.cells_drawn())
+	# -- (b189, owner) the old RD dragon was never shown with the lóng at home: it is no longer built
+	var meshes: int = stage.find_children("*", "MeshInstance3D", true, false).size()
+	check(stage.lung != null and not (stage.rd.get_script() as Script).resource_path.ends_with("rd_build_character_3d.gd")
+		and stage.rd.get("shell_mesh_instances").is_empty() and meshes < 700,
+		"(b189) with the lóng home the old RD dragon is not built (%d meshes in the stage)" % meshes)
 	stage.set_growth(5)
-	check(stage.rd.cells_drawn() == 16, "(owner build 166) phase 5 draws only the elder body, 16 cells (%d)" % stage.rd.cells_drawn())
-	var poses: Array = []
-	for st in [Character.State.SLEEP, Character.State.WALK, Character.State.ALERT, Character.State.IDLE, Character.State.SQUAT]:
-		stage.drive({"state": st})
-		poses.append(stage.rd.current_state)
-	check(poses == [RdBody.State.SLEEP, RdBody.State.WALK, RdBody.State.ALERT, RdBody.State.IDLE, RdBody.State.IDLE],
-		"hm1: the pose map rest SLEEP, seeking WALK, alert ALERT, else IDLE (%s)" % str(poses))
-	stage.drive({"gravity": Vector3(3.0, -9.0, 0.0)})
-	check(stage.rd.accel() == Vector3(3.0, -9.0, 0.0), "hm1: the drive's gravity (tilt plus the bearing lean) leans the humanoid")
+	stage.drive({"state": 0, "gravity": Vector3(3.0, -9.0, 0.0)})
+	check(true, "growth and drive run without the RD dragon")
 	# (mascot) a drag turns Hexy toward the finger, clamped (mascot.gd); release eases back
 	stage.ball_disc = Rect2(0, 0, 400, 400)
 	stage.orbit(Vector2(100, 0))

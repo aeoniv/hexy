@@ -44,7 +44,26 @@ const ORBIT_PER_PX: float = 0.006
 const PITCH_MAX: float = PI * 0.35
 ## (hm1) The body home shows, its orbit pivot, and the gravity it leans by.
 var rd_root := Node3D.new()
-var rd: Node3D = RdBody.new()
+## (b189, owner: delete the hidden old RD dragon) with the lóng at home the RD dragon was built,
+## hidden and still: ~2,100 meshes and ~2,200 nodes never drawn. It is no longer built then;
+## RdStub answers the few calls the stage makes. lung_home false (its own tests) builds it.
+class RdStub extends Node3D:
+	var dragon_phase: int = 0
+	var walk_speed: float = 0.0
+	var breathing_rate: float = 1.0
+	var shell_mesh_instances: Dictionary = {}
+	var crystal_material: Variant = null
+	var node_head: Variant = null
+	var ground_shadow_mesh_inst: Variant = null
+	func set_growth(_p: int) -> void:
+		pass
+	func pose(_s: Variant) -> void:
+		pass
+	func apply_impulse(_a: float) -> void:
+		pass
+
+
+var rd: Node3D = RdStub.new() if lung_home else RdBody.new()
 ## (mascot, owner GO) Hexy the mascot: state poses, gaze, blink, tap and drag
 ## (scripts/creature/mascot.gd), laid on this node and on two eyes on the head cell.
 const MascotScript = preload("res://scripts/creature/mascot.gd")
@@ -498,6 +517,14 @@ func show_scene(box: Vector2, active: bool, pixel_scale: float = 1.0) -> void:
 func set_target(px: Vector2) -> void:
 	if lung != null and scene_box.x > 0.0:
 		lung.call("set_target", Vector2(px.x - scene_box.x * 0.5, scene_box.y * 0.5 - px.y) / SCENE_PX)
+
+
+## Sets the Cube disc's circular keep-out barrier (in cube view px) so Hexy hugs its outer bezel
+## along the Triple-Loop Caduceus path instead of crossing over the Cube face.
+func set_cube_keepout(centre_px: Vector2, radius_px: float) -> void:
+	if lung != null and scene_box.x > 0.0:
+		var cw := Vector2(centre_px.x - scene_box.x * 0.5, scene_box.y * 0.5 - centre_px.y) / SCENE_PX
+		lung.call("set_cube_keepout", cw, radius_px / SCENE_PX)
 
 
 ## (b179) The head now, in the cube view's px.
