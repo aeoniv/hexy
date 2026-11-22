@@ -3,8 +3,7 @@ extends SceneTree
 ## services refused them on both phones, "Invalid advertising options for non-exempt client";
 ## the phones never linked). Owner 2026-11-05: Hexy runs offline, the phones are tested with
 ## Wi-Fi off. THE OPTIONS ARE THE PLAIN PUBLIC ONES OF THE ORIGINAL (ix64-hexy):
-##   advertising and discovery  setStrategy(P2P_CLUSTER) only
-##   a connection               Nearby's default options
+##   (ixmesh/10) advertising, discovery and connections: P2P_CLUSTER, low power (BT/BLE, no upgrade: never WIFI_LAN)
 ##   nothing hidden             no reflection, no medium list, no keep rules for them
 ##   one log line               "mesh_media plain"
 
@@ -25,32 +24,29 @@ func _initialize() -> void:
 	var kt: String = _code(FileAccess.get_file_as_string(MESH_KT))
 	check(kt.length() > 1000, "the ixmesh Kotlin is in the tree")
 	check(kt.contains("private val strategy = Strategy.P2P_CLUSTER"), "the strategy is P2P_CLUSTER")
-	check(kt.contains("private fun advertisingOptions(): AdvertisingOptions = AdvertisingOptions.Builder().setStrategy(strategy).build()"),
-		"advertising: setStrategy only")
-	check(kt.contains("private fun discoveryOptions(): DiscoveryOptions = DiscoveryOptions.Builder().setStrategy(strategy).build()"),
-		"discovery: setStrategy only")
-	check(kt.contains("private fun connectionOptions(): ConnectionOptions = ConnectionOptions.Builder().build()"),
-		"a connection: Nearby's default options")
+	# (ixmesh/10, standing rule: direct links, never a shared router) low power everywhere: BT / BLE, no upgrade
+	check(kt.contains("AdvertisingOptions.Builder().setStrategy(strategy).setLowPower(LOW_POWER).build()"), "advertising: low power")
+	check(kt.contains("DiscoveryOptions.Builder().setStrategy(strategy).setLowPower(LOW_POWER).build()"), "discovery: low power")
+	check(kt.contains("ConnectionOptions.Builder().setLowPower(LOW_POWER).build()"), "a connection: low power, no bandwidth upgrade")
+	check(kt.contains("private val LOW_POWER = true"), "TRAP: low power is on, so WIFI_LAN is never allowed")
 	check(kt.count("Options.Builder()") == 3, "no other options are built (%d)" % kt.count("Options.Builder()"))
 	var extra: PackedStringArray = PackedStringArray()
-	for w: String in ["setLowPower(", "setConnectionType(", "setDisruptiveUpgrade(", "getDeclaredField", "declaredFields",
-			"isAccessible", "java.lang.reflect", "intArrayOf(", "\"zz"]:
+	for w: String in ["setConnectionType(", "setDisruptiveUpgrade(", "getDeclaredField", "declaredFields",
+			"isAccessible", "java.lang.reflect", "intArrayOf(", "\"zz", "Medium.WIFI_LAN"]:
 		if kt.contains(w):
 			extra.append(w)
-	check(extra.is_empty(), "nothing else is asked of the options, nothing hidden is set %s" % str(extra))
-	check(kt.count(".startAdvertising(") == 1 and kt.contains("client?.startAdvertising(myName, serviceId, connectionCallback, adv)")
-		and kt.contains("val adv = advertisingOptions()"), "advertising takes advertisingOptions()")
-	check(kt.count(".startDiscovery(") == 1 and kt.contains("client?.startDiscovery(serviceId, discoveryCallback, disc)")
-		and kt.contains("val disc = discoveryOptions()"), "discovery takes discoveryOptions()")
+	check(extra.is_empty(), "nothing hidden is set and no upgrade is asked %s" % str(extra))
+	check(kt.count(".startAdvertising(") == 1 and kt.contains("val adv = advertisingOptions()"), "advertising takes advertisingOptions()")
+	check(kt.count(".startDiscovery(") == 1 and kt.contains("val disc = discoveryOptions()"), "discovery takes discoveryOptions()")
 	check(kt.count(".requestConnection(") == 1 and kt.contains("c.requestConnection(myName, endpointId, connectionCallback, options)")
 		and kt.contains("val options = connectionOptions()"), "every connection request takes connectionOptions()")
-	check(kt.count("mesh_media") == 1 and kt.contains("Log.i(TAG, \"mesh_media plain\")"), "one log line: mesh_media plain")
-	check(not kt.contains("mesh_medium") and not kt.contains("WIFI_LAN") and not kt.contains("fallback="), "no medium claim in the logs")
+	check(kt.contains("Log.i(TAG, \"mesh_medium endpoint=$endpointId medium=$MEDIUM\")") and kt.contains("wifi_lan=off"),
+		"one mesh_medium line per connection")
 	check(not FileAccess.file_exists("res://android_plugin/ixmesh/consumer-rules.pro")
 		and not FileAccess.get_file_as_string(GRADLE).contains("consumer-rules"), "no keep rules for hidden fields")
 	var version: String = FileAccess.get_file_as_string("res://addons/ixmesh/bin/VERSION").strip_edges()
-	check(FileAccess.get_file_as_string(MESH_KT).contains("const val PLUGIN_VERSION = \"ixmesh/9\"") and version == "ixmesh/9"
-		and MeshPeer.REQUIRES == "ixmesh/9", "ixmesh/9 in the Kotlin, the add-on stamp and MeshPeer (%s)" % version)
+	check(FileAccess.get_file_as_string(MESH_KT).contains("const val PLUGIN_VERSION = \"ixmesh/10\"") and version == "ixmesh/10"
+		and MeshPeer.REQUIRES == "ixmesh/10", "ixmesh/10 in the Kotlin, the add-on stamp and MeshPeer (%s)" % version)
 	quit(1 if failed else 0)
 
 

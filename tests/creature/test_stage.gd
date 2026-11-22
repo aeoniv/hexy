@@ -33,8 +33,8 @@ func run() -> void:
 	stage.creature.breath=null
 	stage.creature._process(0.0)
 	var env: Environment = stage.world.environment
-	check(env.background_mode == Environment.BG_CLEAR_COLOR and env.glow_enabled and is_equal_approx(env.glow_intensity,0.85) and is_equal_approx(env.glow_bloom,0.28), "hm1: the retired RD page's glow (cl1: the background clear, the creature drawn over the face)")
-	check(stage.key.light_color==Color(0.95,0.98,1.0) and is_equal_approx(stage.key.light_energy,1.35) and not stage.key.shadow_enabled and is_equal_approx(stage.fill.light_energy,0.7) and not stage.fill.shadow_enabled and stage.camera.fov==44.0, "hm1: the retired RD page's light colours, energies, no shadows and 44 degree camera")
+	check(env.background_mode == Environment.BG_CLEAR_COLOR and env.glow_enabled and is_equal_approx(env.glow_intensity,1.05) and is_equal_approx(env.glow_bloom,0.36), "hm1: the RD page's glow, enriched (b185) (cl1: the background clear, the creature drawn over the face)")
+	check(stage.key.light_color==Color(1.0,0.97,0.90) and is_equal_approx(stage.key.light_energy,1.55) and not stage.key.shadow_enabled and is_equal_approx(stage.fill.light_energy,0.85) and not stage.fill.shadow_enabled and stage.camera.fov==44.0, "hm1: the retired RD page's light colours, energies, no shadows and 44 degree camera")
 	check((-stage.key.basis.z).y<0, "K2 corrected key light points downward")
 	var brain = stage.creature.body.brain
 	brain.set_lines([null, false, false, false, false, false])

@@ -65,6 +65,10 @@ func _initialize() -> void:
 	var mo: Array = SR.ops({"centre": null, "rings": [l.moon.rings[4]]}, Vector2.ZERO, 10.0, 5.0, 1.0)
 	check(mo.size() == 6 and mo[4].color == SR.Style.BRIGHT and mo[1].color == SR.Style.LINE and mo[2].color == SR.Style.LINE and mo[0].color == SR.Style.DIM,
 		"match: the friend's line bright, mine and the span between (the kind) lit")
+	# (b186) with a peer near the Moon ring shows the match result: the kind, in its tone
+	var mk: Array = SR.ops({"centre": null, "rings": [{"key": "match", "kind": "match", "mine": 2, "theirs": 5, "rel": "Adventurous", "tone": "challenging", "apart": 3}]}, Vector2.ZERO, 10.0, 5.0, 1.0)
+	check(mk.size() == 6 + 4 and mk[3].color == SR.Style.AMBER and mk.slice(6).all(func(o): return o.color == SR.Style.AMBER),
+		"match: the kind (3 lines apart) drawn as four outer arcs in its tone (%d)" % mk.size())
 	d.erase("match")
 	d.erase("dip")
 	d.erase("radar")

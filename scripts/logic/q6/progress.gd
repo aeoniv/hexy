@@ -41,8 +41,15 @@ static func growth(xp: int, steady_phase: int) -> int:
 	return clampi(maxi(level(xp), steady_phase), 0, 5)
 
 
+## (b186) the local day of an instant, handed in by the game (the one Clock's local_date_of): q6
+## names no class outside itself. Unset (pure tests), the day is the UTC day's number.
+static var day_of: Callable = Callable()
+
+
 static func _date(ms: int) -> String:
-	return Time.get_date_string_from_unix_time(int(ms / 1000)) if ms > 0 else "?"
+	if ms <= 0:
+		return "?"
+	return String(day_of.call(ms)) if day_of.is_valid() else "day %d" % int(ms / 86_400_000)
 
 
 static func _hex(bits: int) -> String:

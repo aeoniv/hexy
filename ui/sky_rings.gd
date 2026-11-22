@@ -40,6 +40,14 @@ static func _six(v: Variant) -> Variant:
 	return v
 
 
+## (b186) The match's tone as a colour: harmonic green, neutral the line's blue, challenging amber.
+static func tone_color(tone: String) -> Color:
+	match tone:
+		"harmonic": return Style.PASS
+		"challenging": return Style.AMBER
+	return Style.LINE
+
+
 ## The layers per body: {"sun": {"centre": bits|null, "rings": [...]}, "earth": {...}, "moon": {...}}.
 ## A ring: {"key", "kind": "lit"|"dial"|"cross"|"match", ...}.
 static func layers(d: Dictionary) -> Dictionary:
@@ -77,7 +85,8 @@ static func layers(d: Dictionary) -> Dictionary:
 		var mine: Variant = (m as Dictionary).get("mine")
 		moon.append({"key": "match", "kind": "match", "theirs": int((m as Dictionary)["theirs"].get("line", 0)),
 			"mine": int((mine as Dictionary).get("line", 0)) if mine is Dictionary else 0,
-			"rel": String((m as Dictionary).get("rel", ""))})
+			"rel": String((m as Dictionary).get("rel", "")), "tone": String((m as Dictionary).get("tone", "")),
+			"apart": int((m as Dictionary).get("kind", -1))})
 	return {"sun": {"centre": _bits(d.get("now")), "rings": sun},
 		"earth": {"centre": null, "rings": earth},
 		"moon": {"centre": nx, "rings": moon}}
@@ -195,6 +204,12 @@ static func ops(body: Dictionary, c: Vector2, r: float, gap: float, u: float) ->
 						col2 = Style.LINE
 						w2 = 2.0 * w
 					elif line > lo and line < hi2:
-						col2 = Style.LINE
+						col2 = tone_color(String(ring.get("tone", "")))
 					_arc(out, c, rr, _a(i) - half, _a(i) + half, col2, w2)
+				# (b186, b185 duo: the Moon ring showed the blip, not the match) the kind (0 .. 5 lines
+				# apart, Companionship .. Karmic) is a second, outer arc of kind + 1 segments in its tone
+				var kd: int = int(ring.get("apart", -1))
+				if kd >= 0:
+					for j in range(kd + 1):
+						_arc(out, c, rr + 3.0 * w, _a(j) - half, _a(j) + half, tone_color(String(ring.get("tone", ""))), 2.0 * w)
 	return out

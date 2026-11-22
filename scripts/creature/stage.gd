@@ -91,6 +91,7 @@ var creature: Node3D = Creature.new()
 var camera := Camera3D.new()
 var key := DirectionalLight3D.new()
 var fill := DirectionalLight3D.new()
+var rim := DirectionalLight3D.new()
 var world := WorldEnvironment.new()
 var field: Rect2 = Rect2(0, 0, 256, 256)
 ## The moving line of the last drive (-1 none): a change to a line flares.
@@ -128,31 +129,37 @@ func _init() -> void:
 	env.background_mode = Environment.BG_CLEAR_COLOR
 	env.background_color = Color("0f1520")
 	env.glow_enabled = true
-	# (hm1) the retired RD page's glow (ui/rd_build_sheet.gd).
-	env.glow_intensity = 0.85
-	env.glow_bloom = 0.28
-	# (connect refactor, build 114: the creature dark and flat on Connect) a soft ambient so the
-	# side away from the key light is never black, the same on every face
+	# (hm1) the retired RD page's glow (ui/rd_build_sheet.gd), enriched for beveled RD facets & VE Jitterbug speculars.
+	env.glow_intensity = 1.05
+	env.glow_bloom = 0.36
+	# (connect refactor, build 114: the creature dark and flat on Connect) a rich azure-sapphire ambient so the
+	# side away from the key light catches deep crystalline color, the same on every face
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.56, 0.7, 0.85)
-	env.ambient_light_energy = 0.55
+	env.ambient_light_color = Color(0.46, 0.68, 0.92)
+	env.ambient_light_energy = 0.62
 	world.environment = env
 	add_child(world)
 	key.name = "Key"
-	# K2: transpose the source's mistaken column basis: upper-right light.
+	# K2: transpose the source's mistaken column basis: upper-right warm solar key light.
 	key.transform = Transform3D(Basis(Vector3(0.866025,-0.353553,0.353553),
 		Vector3(0,0.707107,0.707107),Vector3(-0.5,-0.612372,0.612372)).transposed(), Vector3(2,4,3))
-	key.light_color = Color(0.95, 0.98, 1.0)
-	key.light_energy = 1.35
+	key.light_color = Color(1.0, 0.97, 0.90)
+	key.light_energy = 1.55
 	key.shadow_enabled = false
 	add_child(key)
 	fill.name = "Fill"
 	fill.transform = Transform3D(Basis(Vector3(-0.707107,0,-0.707107),
 		Vector3(0,1,0),Vector3(0.707107,0,-0.707107)).transposed(), Vector3(-2,-2,-2))
-	fill.light_color = Color(0.35, 0.65, 0.85)
-	fill.light_energy = 0.7
+	fill.light_color = Color(0.26, 0.68, 0.98)
+	fill.light_energy = 0.85
 	fill.shadow_enabled = false
 	add_child(fill)
+	rim.name = "Rim"
+	rim.transform = Transform3D(Basis.looking_at(Vector3(0.45, 0.35, 0.82).normalized(), Vector3.UP), Vector3(-2.5, -1.8, -3.2))
+	rim.light_color = Color(1.0, 0.88, 0.52)
+	rim.light_energy = 1.0
+	rim.shadow_enabled = false
+	add_child(rim)
 	ball.name = "Ball"
 	add_child(ball)
 	ball.set_geometry_mode(Ball.GeometryMode.RHOMBIC_DODECAHEDRON)

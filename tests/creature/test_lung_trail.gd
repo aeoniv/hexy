@@ -55,6 +55,10 @@ func run() -> void:
 	b.set_target(b.head_p + Vector2.from_angle(b.head_ang) * 50.0)
 	b.set_drive({"cx": [0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0], "coherence": 0.9, "startle": 0.0})
 	check(b.drive_bias > 0.5 and b.drive_gain > 1.2, "the central complex's bump on one side is a steering command (%.2f)" % b.drive_bias)
+	# (b185) the head turns back within a body length of an edge: the bump is read from the middle
+	b.head_p = Vector2.ZERO
+	var scene_was: Vector2 = b.scene_size
+	b.scene_size = Vector2(100000, 100000)  # far from every edge: only the bump steers
 	var a1: float = b.head_ang
 	for i in range(30):
 		b.set_target(b.head_p)
@@ -64,6 +68,7 @@ func run() -> void:
 	for i in range(60):
 		b.set_target(b.head_p)
 		b.steer(1.0 / 30.0)
+	b.head_p = Vector2.ZERO
 	var a2: float = b.head_ang
 	for i in range(30):
 		b.set_target(b.head_p)
@@ -71,7 +76,8 @@ func run() -> void:
 	check(bent > 0.05 and wrapf(b.head_ang - a2, -PI, PI) < -0.05, "left bump turns one way, right bump the other, eased (%.2f, %.2f)" % [bent, wrapf(b.head_ang - a2, -PI, PI)])
 	var v0: float = b.head_speed
 	b.set_drive({"cx": [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], "coherence": 0.9, "startle": 1.0, "is_startled": true})
-	check(b.head_speed > v0 and b._flinch_left > 0.0, "a startle is a flinch and a surge")
+	check(b.head_speed > v0 and b._flinch_left > 0.0, "a startle is a flinch and a surge (%.2f > %.2f)" % [b.head_speed, v0])
+	b.scene_size = scene_was
 	b.head_speed = 0.1
 	b.set_drive({"startle": 1.0, "is_startled": true})
 	check(is_equal_approx(b.head_speed, 0.1), "one flinch per startle, not one per beat")

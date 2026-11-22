@@ -355,8 +355,9 @@ func _injected_clock() -> void:
 	# THE ONE ALLOWED EXCEPTION, pinned so a second one cannot slip in beside
 	# it: the LOCAL WALL-CLOCK HOUR, which the injected UTC stamp cannot give,
 	# and which is the whole meaning of "night".
-	_check(_src.count("Time.get_datetime_dict_from_system") == 1,
-		"clock: exactly one system-clock read, the local hour")
+	# (one clock, test_one_clock) the local hour now comes from the one Clock's frame
+	_check(_src.count("Time.get_datetime_dict_from_system") == 0 and _src.count("Clock.the().local_time()") == 1,
+		"clock: exactly one local-hour read, through the one Clock")
 	_check(_src.contains("hour_source"),
 		"clock: and that one read is replaceable, so tests stay deterministic")
 	# Deterministic in the strong sense: same inputs, same output, twice.

@@ -212,7 +212,7 @@ func _initialize() -> void:
 	check(proof_a.has(Proof.line("match_result", mb.my_id(), detail)) and proof_b.has(Proof.line("match_result", ma.my_id(), detail)), "both actual result proof lines contain identical numbers")
 	var ca: Dictionary = _card(model_a, a, mb.my_id())
 	var cb: Dictionary = _card(model_b, b, ma.my_id())
-	check(ca.acts.map(func(c): return c.act) == ["chat", "match", "leave"] and cb.acts == ca.acts, "both cards contain only chat, match and leave (the shell's three icons)")
+	check(ca.acts.map(func(c): return c.act) == ["chat", "match", "together", "leave"] and cb.acts == ca.acts, "(owner build 139) both cards hold only chat, match, together and leave (Hexy's chips)")
 	check(ca.match.result == ra and cb.match.result == rb and _numbers(ca.match.result) == _numbers(cb.match.result), "both cards carry identical result numbers")
 	var words_a: Array = _result_words(model_a)
 	var words_b: Array = _result_words(model_b)
@@ -222,7 +222,8 @@ func _initialize() -> void:
 	face.show_view(model_a.face_view(5), 1.0)
 	# (gd6 connect) the match icon says the share of the six figure lines the two agree on (face_connect.match_score)
 	var share: int = int(roundf(100.0 * float(6 - clampi(int(ra.sun_figure_distance), 0, 6)) / 6.0))
-	check(face.items.any(func(it): return it.type == "text" and it.text == "match %d%%" % share), "match cell draws the computed number as a share (match %d%%)" % share)
+	# (gd6 fix, owner 2026-11-17) nothing is drawn over the radar: the share is the card's reading
+	check(face.match_score(ca.match) != null and int(face.match_score(ca.match)) == share, "the card's match reads the computed number as a share (match %d%%)" % share)
 	face.free()
 	check(bool(a.act("match_tap", {"peer": mb.my_id()}).ok) and bool(b.act("match_tap", {"peer": ma.my_id()}).ok),
 		"a new pair of taps can match again")

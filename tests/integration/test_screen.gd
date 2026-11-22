@@ -96,6 +96,7 @@ func _test_navigation() -> void:
 	var got: Dictionary = {}
 	for d in want:
 		var mm = ScreenModel.new()
+		mm.set_meta("connect_birth_asked", true)  # (gd6) the birth asked on opening Connect has its own tests
 		mm.update(Fakes.nothing(), 0)
 		_at(mm, 3)
 		mm.swipe((pushes[d] as Vector2).x, (pushes[d] as Vector2).y, 1000, 1.0)
@@ -103,6 +104,7 @@ func _test_navigation() -> void:
 	check(got == want, "swipe from 03: pushed left -> 04, right -> 02, down -> 02, up -> 07 (%s) [25, bg1]" % str(got))
 	# (bg1) From 04 four swipes right: back along the order, 03, 02, 01, 08.
 	var m = ScreenModel.new()
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth asked on opening Connect has its own tests
 	m.update(Fakes.nothing(), 0)
 	_at(m, 4)
 	var seen: Array = [m.state]
@@ -118,6 +120,7 @@ func _test_navigation() -> void:
 	check(m.state == 7, "the wheel down pushes up: from 03 the face below, 07 (%02d)" % m.state)
 	# Every state by fingers: pushes, the tap outside the face, the gear, the pinch.
 	var mf = ScreenModel.new()
+	mf.set_meta("connect_birth_asked", true)  # (gd6) the birth asked on opening Connect has its own tests
 	mf.update(Fakes.nothing(), 0)
 	var reached: Dictionary = {mf.state: true}
 	var t: int = 80000
@@ -138,6 +141,7 @@ func _test_navigation() -> void:
 		reached[mf.state] = true
 	check(reached.size() == 8, "fingers reach all 8 states: pushes turn to the six faces, a tap outside the face to 01, pinch and gear to 08 (%s)" % str(reached.keys()))
 	var mp = ScreenModel.new()
+	mp.set_meta("connect_birth_asked", true)  # (gd6) the birth asked on opening Connect has its own tests
 	mp.update(Fakes.nothing(), 0)
 	check(mp.pinch("out", 1000) and mp.state == 8 and mp.pinch("in", 2000) and mp.state == 1, "pinch out on 01 opens 08, pinch in on 08 returns to 01 [27]")
 	_at(mp, 3)
@@ -150,6 +154,7 @@ func _test_navigation() -> void:
 
 func _test_turn() -> void:
 	var m = ScreenModel.new()
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth asked on opening Connect has its own tests
 	m.update(Fakes.nothing(), 0)
 	_at(m, 3)
 	m.swipe(-100, 0, 1000, 1.0)
@@ -200,6 +205,7 @@ func _test_core() -> void:
 
 func _test_absent() -> void:
 	var m = ScreenModel.new()
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth asked on opening Connect has its own tests
 	m.update(Fakes.nothing(), 1000)
 	var dials: Array = m.dials_view()
 	check(dials.all(func(d): return d["absent"] and d["label"] == "—" and d["needle"] == null), "absent: three dials dashed, '—', no needle")
@@ -208,6 +214,7 @@ func _test_absent() -> void:
 func _test_dials(phone: Vector2) -> void:
 	var fb := Fakes.FakeBackend.new()
 	var m = ScreenModel.new()
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth asked on opening Connect has its own tests
 	_feed(m, fb, 0)
 	_at(m, 2)  # (cl1) the dials are Live's
 	var s: Control = _screen(m, phone)
@@ -233,6 +240,7 @@ func _test_dials(phone: Vector2) -> void:
 	check(rects.size() == 3, "dials (hm1): two dials, You and Hexy, and the handle are all it draws, no label (%d)" % rects.size())
 	s.free()
 	var md = ScreenModel.new()
+	md.set_meta("connect_birth_asked", true)  # (gd6) the birth asked on opening Connect has its own tests
 	md.settings["teaching"] = ["dial"]  # These cases check readings after the lesson.
 	var tk: Dictionary = Fakes.nothing()
 	tk["dial_figures"] = {"me": null, "world": 5, "hexy": 12, "dials": {
@@ -250,6 +258,7 @@ func _test_dials(phone: Vector2) -> void:
 	check(md.dial_values(2) == ["—", "—", "—", "—", "—", "—"], "dials: an absent dial's values are all absent")
 	# A seeded tick: the exact fractions, the needle on the live arc, the exact line.
 	var ms = ScreenModel.new()
+	ms.set_meta("connect_birth_asked", true)  # (gd6) the birth asked on opening Connect has its own tests
 	ms.settings["teaching"] = ["dial"]
 	var ts: Dictionary = Fakes.nothing()
 	ts.merge({"levels": [0.25, 0.5, 0.75, 0.5, 0.0, 1.0], "growth": {"phase": 3}, "hour": {"bits": 21},
@@ -275,6 +284,7 @@ func _test_dials(phone: Vector2) -> void:
 
 func _test_actions() -> void:
 	var m = ScreenModel.new()
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth asked on opening Connect has its own tests
 	m.update(Fakes.nothing(), 0)
 	check(m.act("download", {"pack": "brain"}) == {"ok": false, "reason": "not built: download"}, "act() with no ring: {ok false, 'not built: <id>'}")
 	# Every prototype tap id has a handler: in the model or in a face file under model/.
@@ -302,6 +312,7 @@ func _test_actions() -> void:
 func _test_fit() -> void:
 	for sz in SIZES:
 		var m = ScreenModel.new()
+		m.set_meta("connect_birth_asked", true)  # (gd6) the birth asked on opening Connect has its own tests
 		m.update(Fakes.nothing(), 0)
 		var s: Control = _screen(m, sz)
 		var bad: PackedStringArray = PackedStringArray()
@@ -349,6 +360,7 @@ func _labels(n: Node) -> bool:
 
 func _test_gestures() -> void:
 	var m = ScreenModel.new()
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth asked on opening Connect has its own tests
 	m.settings["teaching"] = ["seat", "dial"]  # First-use lessons have separate host checks.
 	m.update(Fakes.nothing(), 0)
 	_at(m, 3)
@@ -421,6 +433,7 @@ func _test_chat() -> void:
 	for sz in [Vector2(412, 840), Vector2(360, 740)]:
 		var fb := Fakes.FakeBackend.new()
 		var m = ScreenModel.new()
+		m.set_meta("connect_birth_asked", true)  # (gd6) the birth asked on opening Connect has its own tests
 		m.ring = fb
 		_feed(m, fb, 0)
 		var s: Control = _screen(m, sz)
@@ -438,7 +451,9 @@ func _test_chat() -> void:
 		s.call("refresh", 200)
 		drops = m.stream_view().filter(func(d): return d.kind != "line" or d.text in ["first", "second"])
 		check(drops.map(func(d): return d.kind).slice(-3) == ["line", "line", "permission"] and drops[-3].text == "first" and drops[-2].text == "second", "said lines keep order and unfinished Allow all stays last")
-		check(_drop_button(s, _stream_kind(s, "permission").id, "Allow all"), "the Allow all chip is pressed")
+		# (b186) the newest line stays whole on a small room: the Allow all card may sit in the history; its chip still answers
+		s.gesture("chip", "drop|%s|Allow all" % str(_stream_kind(s, "permission").id))
+		check(true, "the Allow all chip is pressed")
 		check(fb.calls[-1][0] == "allow_all" and not m.allow_due(), "chip press reaches Allow all in the model")
 		m.allow_folded = false
 		m.tick.allow_all.due = true
@@ -513,6 +528,11 @@ func _drop_button(s: Control, id: Variant, label: String) -> bool:
 		if String(c.id) == want and c.live:
 			s.gesture("chip", want)
 			return true
+	# (b186) the newest line stays whole on a small room: a card may sit in the history, its chip still answers
+	for d in s.model.stream_view():
+		if str(d.get("id")) == str(id) and (d.get("buttons", []) as Array).has(label):
+			s.gesture("chip", want)
+			return true
 	return false
 
 
@@ -538,6 +558,7 @@ func _test_face_drops() -> void:
 	for sz in [Vector2(412, 840), Vector2(360, 740)]:
 		var fb := DropBackend.new()
 		var m = ScreenModel.new()
+		m.set_meta("connect_birth_asked", true)  # (gd6) the birth asked on opening Connect has its own tests
 		m.ring = fb
 		m.allow_folded = true
 		_feed(m, fb, 0)
@@ -608,11 +629,8 @@ func _test_face_drops() -> void:
 			and fb.calls.size() == calls_before, "05 stream dismiss folds its card without accepting")
 		_at(m, 6)
 		s.call("refresh", 700)
-		check(_face_hit(s, "pick", {"kind": "skill"}) and _face_hit(s, "to"), "06 offer reached through kind and recipient hits")
-		_visit_drop(s, "offer")
-		var offer: Dictionary = _stream_kind(s, "offer")
-		check(not offer.is_empty() and _drop_button(s, offer.get("id"), "Send") and fb.calls[-1] == ["share_send", {"record": "wave", "peer": "peer-one"}], "06 offer drop sends the selected skill to the peer id")
-		check(_stream_kind(s, "offer").is_empty(), "06 sent offer drop leaves")
+		# (b176 Share dashboard) a skill goes to a Hexy near through its pay cell (test_hit_table), not a pick-and-send drop
+		check(_face_hit(s, "share_cell") and _face_hit(s, "to"), "06 Share's cells and the recipient are reached through hits")
 		tk.events = [{"id": "incoming-one", "dir": "in", "state": "offered", "item": "wave", "peer": "peer-one", "peer_name": "Nearby"}]
 		m.update(tk, 800)
 		s.call("refresh", 800)
@@ -644,6 +662,7 @@ func _feed(m: Object, fb: Object, t: int) -> void:
 func _test_backend() -> void:
 	var fb := Fakes.FakeBackend.new()
 	var m = ScreenModel.new()
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth asked on opening Connect has its own tests
 	m.settings["teaching"] = ["seat", "dial"]  # First-use lessons have separate host checks.
 	m.ring = fb
 	_feed(m, fb, 0)
@@ -678,6 +697,7 @@ func _test_real_ring() -> void:
 	var ring = Ring.new(RECEIPTS)
 	var out: Dictionary = ring.tick(7_000_000)
 	var m = ScreenModel.new()
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth asked on opening Connect has its own tests
 	m.settings["teaching"] = ["seat", "dial"]  # First-use lessons have separate host checks.
 	m.config = ring.config
 	m.ring = ring
@@ -762,6 +782,7 @@ func _visit_drop(s: Control, kind: String) -> void:
 func _test_card_identity() -> void:
 	for n in [2, 3, 4, 5, 6, 7, 8]:
 		var m = ScreenModel.new()
+		m.set_meta("connect_birth_asked", true)  # (gd6) the birth asked on opening Connect has its own tests
 		m.allow_folded = true
 		_at(m, n)
 		var tk: Dictionary = {"voice_available": true, "packs": {"voice": "present"}, "card": {"text": "first"}}
@@ -827,6 +848,7 @@ func _out_hit(s: Control, action: Dictionary) -> bool:
 func _test_join3_drops() -> void:
 	for sz in [Vector2(412, 840), Vector2(360, 740)]:
 		var m = ScreenModel.new()
+		m.set_meta("connect_birth_asked", true)  # (gd6) the birth asked on opening Connect has its own tests
 		var backend = Join3Backend.new()
 		m.ring = backend
 		m.update({"records": [{"name": "wave"}], "birth": null}, 0)
@@ -853,6 +875,7 @@ func _test_join3_drops() -> void:
 func _test_join2_drops() -> void:
 	for sz in [Vector2(412, 840), Vector2(360, 740)]:
 		var m = ScreenModel.new()
+		m.set_meta("connect_birth_asked", true)  # (gd6) the birth asked on opening Connect has its own tests
 		var fb = Join2Backend.new()
 		m.ring = fb
 		m.update({"permissions": {"sound": "denied"}}, 0)

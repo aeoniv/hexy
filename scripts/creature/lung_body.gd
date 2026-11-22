@@ -39,29 +39,42 @@ const WIRE_BONES: Array[String] = [
 const WHISKER_L_NAMES: Array[String] = ["whisker.L1", "whisker.L2", "whisker.L3"]
 const WHISKER_R_NAMES: Array[String] = ["whisker.R1", "whisker.R2", "whisker.R3"]
 
-## Ancient Jade x Quantum Gold-Cyan Dihedral Facet Shader for the RD shells:
-## Combines deep celadon-obsidian translucency with precision golden-cyan dihedral facet ridges.
+## Ancient Sapphire-Jade x Quantum Kintsugi-Gold Crystal Facet Shader for the exploding RD plates:
+## Procedural crystalline micro-facet lattice texture + Dual-Key Blinn-Phong diamond speculars
+## (warm golden Sun key + cool silver-cyan Moon rim) + sharp gold/cyan dihedral facet ridges.
 const GLASS_SHADER_CODE: String = """
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_back, unshaded;
-uniform vec4 shell_tint : source_color = vec4(0.05, 0.26, 0.38, 0.20);
-uniform vec4 cyan_rim : source_color = vec4(0.32, 0.90, 1.0, 0.92);
-uniform vec4 gold_ridge : source_color = vec4(0.98, 0.82, 0.32, 0.96);
-varying float v_height;
+uniform vec4 shell_tint : source_color = vec4(0.04, 0.22, 0.38, 0.22);
+uniform vec4 cyan_rim : source_color = vec4(0.32, 0.92, 1.0, 0.94);
+uniform vec4 gold_ridge : source_color = vec4(1.0, 0.85, 0.34, 0.98);
+varying vec3 v_pos;
 void vertex() {
-	v_height = VERTEX.y;
+	v_pos = VERTEX;
 }
 void fragment() {
-	float ndv = abs(dot(NORMAL, VIEW));
-	float fresnel = pow(clamp(1.0 - ndv, 0.0, 1.0), 2.2);
-	vec3 dnx = dFdx(NORMAL);
-	vec3 dny = dFdy(NORMAL);
-	float ridge = clamp((length(dnx) + length(dny)) * 4.5, 0.0, 1.0);
-	float crown_blend = clamp(v_height * 2.2 + 0.45, 0.0, 1.0);
-	vec3 edge_col = mix(cyan_rim.rgb, gold_ridge.rgb, ridge * 0.55 + crown_blend * 0.28);
-	float edge = max(fresnel * 0.88, ridge * 0.92);
-	ALBEDO = mix(shell_tint.rgb, edge_col, edge);
-	ALPHA = clamp(shell_tint.a + edge * 0.64, 0.0, 0.92);
+	vec3 n = normalize(NORMAL);
+	vec3 v = normalize(VIEW);
+	float ndv = abs(dot(n, v));
+	float fresnel = pow(clamp(1.0 - ndv, 0.0, 1.0), 2.0);
+	vec3 dnx = dFdx(n);
+	vec3 dny = dFdy(n);
+	float ridge = clamp((length(dnx) + length(dny)) * 5.4, 0.0, 1.0);
+	float grain = sin(v_pos.x * 46.0 + v_pos.y * 34.0) * sin(v_pos.y * 42.0 - v_pos.z * 38.0) * sin(v_pos.z * 48.0 + v_pos.x * 30.0);
+	float facet_tex = 0.5 + 0.5 * grain;
+	float micro_shimmer = smoothstep(0.58, 0.96, facet_tex) * 0.20;
+	vec3 l_sun = normalize(vec3(0.54, 0.72, 0.44));
+	vec3 l_moon = normalize(vec3(-0.66, -0.34, 0.67));
+	float spec_sun = pow(max(dot(n, normalize(l_sun + v)), 0.0), 40.0);
+	float spec_moon = pow(max(dot(n, normalize(l_moon + v)), 0.0), 26.0);
+	float crown_blend = clamp(v_pos.y * 2.2 + 0.45, 0.0, 1.0);
+	vec3 edge_col = mix(cyan_rim.rgb, gold_ridge.rgb, clamp(ridge * 0.62 + crown_blend * 0.26, 0.0, 1.0));
+	float edge = max(fresnel * 0.90, ridge * 0.95);
+	vec3 body_col = shell_tint.rgb + cyan_rim.rgb * micro_shimmer * (0.45 + 0.55 * ndv);
+	vec3 col = mix(body_col, edge_col, edge);
+	col += gold_ridge.rgb * spec_sun * 0.95 + cyan_rim.rgb * spec_moon * 0.62;
+	ALBEDO = col;
+	ALPHA = clamp(shell_tint.a + edge * 0.66 + (spec_sun + spec_moon) * 0.42 + micro_shimmer * 0.14, 0.0, 0.96);
 }
 """
 
@@ -158,6 +171,36 @@ const VE_CORDS: Array = [
 	[4, 8], [4, 10], [5, 9], [5, 11],
 	[6, 8], [6, 10], [7, 9], [7, 11]
 ]
+## Option 1 — Radial Piston Dual-Drive (Exploding 12-Face Outer RD Shell x Exact 8-Tri Inner VE Jitterbug):
+## Every cell (Head + seg6..seg1) pairs 12 beveled outer RD rhombic plates sliding radially along their
+## exact dual normals VE_REST_VERTS[0..11] on 12 telescoping dual pins with an exact Buckminster Fuller
+## 8-triangle / 6-strut VE Jitterbug twisting inside (0 deg Cuboctahedron <-> 22.2 deg Icosahedron <-> 56 deg Octahedron)!
+const VE_OCT_TRI_SPECS: Array = [
+	{"ids": [0, 4, 8],  "oct": Vector3( 1.0,  1.0,  1.0)},
+	{"ids": [0, 9, 5],  "oct": Vector3( 1.0,  1.0, -1.0)},
+	{"ids": [1, 10, 4], "oct": Vector3( 1.0, -1.0,  1.0)},
+	{"ids": [1, 5, 11], "oct": Vector3( 1.0, -1.0, -1.0)},
+	{"ids": [2, 8, 6],  "oct": Vector3(-1.0,  1.0,  1.0)},
+	{"ids": [2, 7, 9],  "oct": Vector3(-1.0,  1.0, -1.0)},
+	{"ids": [3, 6, 10], "oct": Vector3(-1.0, -1.0,  1.0)},
+	{"ids": [3, 11, 7], "oct": Vector3(-1.0, -1.0, -1.0)},
+]
+const BODY_TAPER: Array[float] = [0.94, 1.08, 0.98, 0.90, 0.84, 0.76] # seg6 (neck) -> seg5 (chest) -> seg1 (tail)
+var _rd_plate_mesh: ArrayMesh = null
+var _ve_tri_mesh: ArrayMesh = null
+var _pin_mesh: CylinderMesh = null
+var _strut_mesh_body: CylinderMesh = null
+var _glass_mat_gold: ShaderMaterial = null
+var _glass_mat_head: ShaderMaterial = null
+var _pin_mat_calm: StandardMaterial3D = null
+var _pin_mat_mov: StandardMaterial3D = null
+var _rd_face_bases: Array[Basis] = []
+var _ve_oct_frames: Array[Dictionary] = []
+var _head_rd_plates: Array[MeshInstance3D] = []
+var _head_rd_pins: Array[MeshInstance3D] = []
+var _head_ve_tris: Array[MeshInstance3D] = []
+var _head_ve_tri_mat: StandardMaterial3D = null
+var _body_cells: Array[Dictionary] = [] # 6 body cells indexed by line_idx 0..5 (seg1..seg6)
 var _head_ve: Node3D = null
 var _head_struts: Array[MeshInstance3D] = []
 var _head_strut_mats: Array[StandardMaterial3D] = []
@@ -253,6 +296,7 @@ func _init() -> void:
 	_setup_trail_body()
 	_build_dragon_limbs()
 	_build_long_anatomy()
+	_build_rdve_dual_cells()
 	var box: AABB = AABB()
 	var first: bool = true
 	for n: MeshInstance3D in _parts.values():
@@ -403,11 +447,21 @@ func _rd_shells() -> void:
 
 
 func _setup_materials() -> void:
-	# 1. Ancient Jade x Quantum Gold-Cyan Dihedral Facet Shader on all RD shells
+	# 1. Ancient Jade x Quantum Gold-Cyan Dihedral Facet Shaders for the exploding RD plates
 	var g_sh := Shader.new()
 	g_sh.code = GLASS_SHADER_CODE
 	_glass_mat = ShaderMaterial.new()
 	_glass_mat.shader = g_sh
+	_glass_mat_gold = ShaderMaterial.new()
+	_glass_mat_gold.shader = g_sh
+	_glass_mat_gold.set_shader_parameter("shell_tint", Color(0.22, 0.16, 0.04, 0.24))
+	_glass_mat_gold.set_shader_parameter("cyan_rim", Color(1.0, 0.88, 0.34, 0.96))
+	_glass_mat_gold.set_shader_parameter("gold_ridge", Color(1.0, 0.96, 0.62, 0.98))
+	_glass_mat_head = ShaderMaterial.new()
+	_glass_mat_head.shader = g_sh
+	_glass_mat_head.set_shader_parameter("shell_tint", Color(0.03, 0.14, 0.26, 0.14))
+	_glass_mat_head.set_shader_parameter("cyan_rim", Color(0.38, 0.94, 1.0, 0.92))
+	_glass_mat_head.set_shader_parameter("gold_ridge", Color(1.0, 0.86, 0.34, 0.96))
 	for n_name: String in _parts:
 		if n_name == "head" or n_name == "face" or n_name == "pearl" or n_name == "whiskers" or n_name == "tail_wisp":
 			continue
@@ -427,12 +481,7 @@ func _setup_materials() -> void:
 				(head_mi.mesh as ArrayMesh).surface_get_arrays(0)
 			)
 			head_mi.mesh = rd_head_shell
-		var head_glass := ShaderMaterial.new()
-		head_glass.shader = g_sh
-		head_glass.set_shader_parameter("shell_tint", Color(0.03, 0.14, 0.24, 0.08))
-		head_glass.set_shader_parameter("cyan_rim", Color(0.38, 0.94, 1.0, 0.88))
-		head_glass.set_shader_parameter("gold_ridge", Color(1.0, 0.86, 0.34, 0.94))
-		head_mi.set_surface_override_material(0, head_glass)
+		head_mi.set_surface_override_material(0, _glass_mat_head)
 
 	# 3. High-Contrast Luminous Iris Ring + Deep Pupil Shader on HexyEye (face surface 0)
 	if face != null and face.mesh != null and face.mesh.get_surface_count() > 0:
@@ -494,23 +543,33 @@ func _build_head_ve_and_astrolabe() -> void:
 	else:
 		model.add_child(_head_ve)
 
-	# 1. Twelve Cyan/Gold Neural Synapse Tips at the 12 VE Vertices
+	# 1. Twelve PBR Metallic-Crystal Cyan/Gold Neural Synapse Tips at the 12 VE Vertices
 	_head_tips.clear()
 	_head_ve_pts.resize(12)
-	var tip_mat: StandardMaterial3D = Members.material(Color(0.22, 0.92, 1.0))
+	var tip_mat: StandardMaterial3D = Members.material(Color(0.26, 0.94, 1.0), true)
+	tip_mat.metallic = 0.78
+	tip_mat.roughness = 0.16
+	tip_mat.emission_enabled = true
+	tip_mat.emission = Color(0.20, 0.86, 1.0)
+	tip_mat.emission_energy_multiplier = 1.15
 	for i in range(12):
 		var p0: Vector3 = VE_REST_VERTS[i] * VE_R
 		_head_ve_pts[i] = p0
 		var tip: MeshInstance3D = Members.tip(_head_ve, "VETip_%d" % i, p0, 0.017, tip_mat.duplicate())
 		_head_tips.append(tip)
 
-	# 2. Six Floating Tensegrity Compression Struts across the 6 Square Faces (VE_STRUT_PAIRS)
+	# 2. Six Floating PBR Burnished-Gold Tensegrity Compression Struts across the 6 Square Faces (VE_STRUT_PAIRS)
 	#    Each strut sits at distance VE_A * VE_R from (0,0,0), leaving a 100% hollow void core!
 	_head_struts.clear()
 	_head_strut_mats.clear()
 	for i in range(6):
-		var sm: StandardMaterial3D = Members.material(Color(0.96, 0.76, 0.22))
-		var rod: MeshInstance3D = Members.rod(_head_ve, "VEStrut_%d" % (i + 1), 0.012, sm)
+		var sm: StandardMaterial3D = Members.material(Color(0.98, 0.80, 0.26), true)
+		sm.metallic = 0.88
+		sm.roughness = 0.18
+		sm.emission_enabled = true
+		sm.emission = Color(0.95, 0.74, 0.20)
+		sm.emission_energy_multiplier = 1.0
+		var rod: MeshInstance3D = Members.rod(_head_ve, "VEStrut_%d" % (i + 1), 0.0125, sm)
 		var a: int = VE_STRUT_PAIRS[i][0]
 		var b: int = VE_STRUT_PAIRS[i][1]
 		Members.endpoints(rod, _head_ve_pts[a], _head_ve_pts[b])
@@ -798,6 +857,43 @@ func _update_head_ve_geometry(flow_s: float, st_key: String) -> void:
 					col = col.lerp(cord_mov, 0.78)
 					break
 		_head_cord_mats[c].albedo_color = col
+
+	# Option 1 — Radial Piston Dual-Drive on the Head (8 Inner Fuller VE Jitterbug Tris + 12 Exploding Outer RD Plates + 12 Dual Pins):
+	if _head_ve_tris.size() == 8 and _head_rd_plates.size() == 12 and _head_rd_pins.size() == 12 and _ve_oct_frames.size() == 8:
+		var mv_cnt: int = 0
+		for li in range(6):
+			if ((mv_mask >> li) & 1) == 1:
+				mv_cnt += 1
+		var head_breath: float = 0.5 - 0.5 * cos(flow_s * 0.95)
+		# Gentle Fuller Jitterbug twist across Cuboctahedron (0 deg) <-> Golden Icosahedron (22.2 deg)
+		var head_alpha: float = deg_to_rad(6.0 + 16.2 * head_breath + float(mv_cnt) * 1.4 + _tap_ripple * 10.0)
+		var head_explode: float = clampf(0.08 + 0.16 * head_breath + (0.04 * float(mv_cnt) if in_cast else 0.0) + _tap_ripple * 0.28 + _cast_pulse_amt * 0.22, 0.0, 0.72)
+		var r_ve_h: float = VE_R * 0.88
+		var r_rd_h: float = VE_R / VE_A # exact dual radius: inradius = VE_R (kisses VE vertices at e=0!)
+		var d_oct: float = sqrt(2.0 / 3.0) * cos(head_alpha)
+		for fi in range(8):
+			var fr: Dictionary = _ve_oct_frames[fi]
+			var u: Vector3 = fr["u"] as Vector3
+			var b0: Basis = fr["basis"] as Basis
+			var par: float = float(fr["parity"])
+			var rot_b: Basis = b0.rotated(u, par * head_alpha)
+			_head_ve_tris[fi].transform = Transform3D(rot_b.scaled(Vector3.ONE * r_ve_h), u * (d_oct * r_ve_h))
+		if _head_ve_tri_mat != null:
+			var h_col: Color = Color(0.18, 0.78, 0.98, 0.36).lerp(Color(1.0, 0.86, 0.30, 0.48), clampf(float(mv_cnt) / 3.0 * 0.55 + _tap_ripple * 0.45, 0.0, 1.0))
+			_head_ve_tri_mat.albedo_color = h_col
+			_head_ve_tri_mat.emission = Color(h_col.r, h_col.g, h_col.b)
+		var plate_sc: float = r_rd_h * (1.0 - head_explode * 0.08)
+		var plate_dist: float = r_rd_h * (VE_A + head_explode * 0.34)
+		for f in range(12):
+			var n_f: Vector3 = VE_REST_VERTS[f]
+			var c_rd: Vector3 = n_f * plate_dist
+			_head_rd_plates[f].transform = Transform3D(_rd_face_bases[f].scaled(Vector3.ONE * plate_sc), c_rd)
+			var p_ve: Vector3 = _head_ve_pts[f]
+			if p_ve.distance_to(c_rd) > 0.004:
+				_head_rd_pins[f].visible = true
+				Members.endpoints(_head_rd_pins[f], p_ve, c_rd)
+			else:
+				_head_rd_pins[f].visible = false
 
 
 ## Helper: builds a flat-shaded faceted Rhombic-Octahedral crystal limb segment mesh along -Y (0 .. -seg_len).
@@ -1237,6 +1333,473 @@ func _build_long_anatomy() -> void:
 			_cast_glyph_cross_mats.append(x_mat)
 
 
+## Helper: appends one flat-shaded triangle with guaranteed Godot clockwise front-face winding.
+static func _push_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, outward_hint: Vector3) -> void:
+	var n: Vector3 = (b - a).cross(c - a)
+	if n.length_squared() < 1e-10:
+		return
+	var wn: Vector3 = n.normalized()
+	if wn.dot(outward_hint) < 0.0:
+		wn = -wn
+	# Godot front faces wind clockwise when seen from outside ((b - a).cross(c - a).dot(wn) < 0)
+	if (b - a).cross(c - a).dot(wn) > 0.0:
+		var tmp: Vector3 = b
+		b = c
+		c = tmp
+	st.set_normal(wn)
+	st.add_vertex(a)
+	st.add_vertex(b)
+	st.add_vertex(c)
+
+
+## Builds ONE shared beveled 3D Rhombic Crystal Plate mesh (XY plane, outward +Z) matching a unit RD face:
+## long half-diagonal X = 1/sqrt(2), short half-diagonal Y = 0.5 -> seals with zero gap at explode = 0!
+static func _make_rd_plate_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var a_long: float = VE_A * 0.985
+	var a_short: float = 0.5 * 0.985
+	var z_f: float = 0.042
+	var z_b: float = -0.028
+	var rim: Array[Vector3] = [
+		Vector3( a_long, 0.0, 0.0),
+		Vector3(0.0,  a_short, 0.0),
+		Vector3(-a_long, 0.0, 0.0),
+		Vector3(0.0, -a_short, 0.0),
+	]
+	var front: Array[Vector3] = []
+	var back: Array[Vector3] = []
+	for p: Vector3 in rim:
+		front.append(Vector3(p.x * 0.84, p.y * 0.84, z_f))
+		back.append(Vector3(p.x * 0.88, p.y * 0.88, z_b))
+	# Front & back flat rhombic caps
+	_push_tri(st, front[0], front[1], front[2], Vector3.BACK)
+	_push_tri(st, front[0], front[2], front[3], Vector3.BACK)
+	_push_tri(st, back[0], back[2], back[1], Vector3.FORWARD)
+	_push_tri(st, back[0], back[3], back[2], Vector3.FORWARD)
+	# 4 beveled front & back chamfer facets catching Kintsugi-gold dihedral glints
+	for i in range(4):
+		var j: int = (i + 1) % 4
+		var mid_r: Vector3 = (rim[i] + rim[j]) * 0.5
+		var f_hint: Vector3 = (mid_r + Vector3(0.0, 0.0, 0.35)).normalized()
+		var b_hint: Vector3 = (mid_r + Vector3(0.0, 0.0, -0.35)).normalized()
+		_push_tri(st, rim[i], rim[j], front[j], f_hint)
+		_push_tri(st, rim[i], front[j], front[i], f_hint)
+		_push_tri(st, rim[i], back[j], rim[j], b_hint)
+		_push_tri(st, rim[i], back[i], back[j], b_hint)
+	return st.commit()
+
+
+## Builds ONE shared beveled 3D Equilateral Triangle Plate mesh (XY plane, outward +Z) for the exact
+## Buckminster Fuller VE Jitterbug (unit-edge Cuboctahedron/Octahedron circumradius r_tri = 1/sqrt(3)).
+static func _make_ve_tri_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var r_tri: float = (1.0 / sqrt(3.0)) * 0.96
+	var z_f: float = 0.044
+	var z_b: float = -0.030
+	var rim: Array[Vector3] = [
+		Vector3(r_tri, 0.0, 0.0),
+		Vector3(-0.5 * r_tri, 0.8660254 * r_tri, 0.0),
+		Vector3(-0.5 * r_tri, -0.8660254 * r_tri, 0.0),
+	]
+	var front: Array[Vector3] = []
+	var back: Array[Vector3] = []
+	for p: Vector3 in rim:
+		front.append(Vector3(p.x * 0.80, p.y * 0.80, z_f))
+		back.append(Vector3(p.x * 0.84, p.y * 0.84, z_b))
+	_push_tri(st, front[0], front[1], front[2], Vector3.BACK)
+	_push_tri(st, back[0], back[2], back[1], Vector3.FORWARD)
+	for i in range(3):
+		var j: int = (i + 1) % 3
+		var mid_r: Vector3 = (rim[i] + rim[j]) * 0.5
+		var f_hint: Vector3 = (mid_r + Vector3(0.0, 0.0, 0.35)).normalized()
+		var b_hint: Vector3 = (mid_r + Vector3(0.0, 0.0, -0.35)).normalized()
+		_push_tri(st, rim[i], rim[j], front[j], f_hint)
+		_push_tri(st, rim[i], front[j], front[i], f_hint)
+		_push_tri(st, rim[i], back[j], rim[j], b_hint)
+		_push_tri(st, rim[i], back[i], back[j], b_hint)
+	return st.commit()
+
+
+## Builds Option 1 — Radial Piston Dual-Drive across BOTH the Head and all 6 Body Vertebrae (seg1..seg6):
+## - Outer Shell: 12 beveled RD rhombic crystal plates exploding radially along exact dual normals
+## - Inner Core:  Exact Buckminster Fuller 8-triangle / 6-strut VE Jitterbug twisting 0 deg <-> 56 deg
+## - Dual Links:  12 telescoping cylindrical piston pins connecting every live VE vertex to its RD face center
+func _build_rdve_dual_cells() -> void:
+	# 1. Precompute exact orthonormal bases for the 12 RD faces (matching VE_REST_VERTS[0..11] 1-to-1)
+	_rd_face_bases.clear()
+	for f in range(12):
+		var n: Vector3 = VE_REST_VERTS[f]
+		var x_long := Vector3.ZERO
+		if absf(n.z) < 0.1:
+			x_long = Vector3(n.x, -n.y, 0.0).normalized()
+		elif absf(n.y) < 0.1:
+			x_long = Vector3(n.x, 0.0, -n.z).normalized()
+		else:
+			x_long = Vector3(0.0, n.y, -n.z).normalized()
+		var y_short: Vector3 = n.cross(x_long).normalized()
+		_rd_face_bases.append(Basis(x_long, y_short, n))
+
+	# 2. Precompute exact Fuller Jitterbug octant frames for the 8 equilateral triangles
+	_ve_oct_frames.clear()
+	for sp: Dictionary in VE_OCT_TRI_SPECS:
+		var raw_ids: Array = sp["ids"]
+		var i0: int = int(raw_ids[0])
+		var i1: int = int(raw_ids[1])
+		var i2: int = int(raw_ids[2])
+		var oct: Vector3 = sp["oct"] as Vector3
+		var u: Vector3 = oct.normalized()
+		var par: float = oct.x * oct.y * oct.z
+		var c0: Vector3 = (VE_REST_VERTS[i0] + VE_REST_VERTS[i1] + VE_REST_VERTS[i2]) / 3.0
+		var bx: Vector3 = (VE_REST_VERTS[i0] - c0).normalized()
+		var by: Vector3 = u.cross(bx).normalized()
+		if (VE_REST_VERTS[i1] - c0).dot(by) < 0.0:
+			var tmp_i: int = i1
+			i1 = i2
+			i2 = tmp_i
+		_ve_oct_frames.append({
+			"ids": [i0, i1, i2],
+			"u": u,
+			"parity": par,
+			"basis": Basis(bx, by, u),
+		})
+
+	# 3. Build shared unit meshes & materials ONCE (zero per-frame allocations!)
+	_rd_plate_mesh = _make_rd_plate_mesh()
+	_ve_tri_mesh = _make_ve_tri_mesh()
+	_pin_mesh = CylinderMesh.new()
+	_pin_mesh.top_radius = 0.0040
+	_pin_mesh.bottom_radius = 0.0040
+	_pin_mesh.height = 1.0
+	_pin_mesh.radial_segments = 6
+	_pin_mesh.rings = 1
+	_strut_mesh_body = CylinderMesh.new()
+	_strut_mesh_body.top_radius = 0.0068
+	_strut_mesh_body.bottom_radius = 0.0068
+	_strut_mesh_body.height = 1.0
+	_strut_mesh_body.radial_segments = 6
+	_strut_mesh_body.rings = 1
+
+	_pin_mat_calm = Members.material(Color(0.38, 0.94, 1.0), true)
+	_pin_mat_calm.metallic = 0.84
+	_pin_mat_calm.roughness = 0.20
+	_pin_mat_calm.emission_enabled = true
+	_pin_mat_calm.emission = Color(0.22, 0.86, 1.0)
+	_pin_mat_calm.emission_energy_multiplier = 1.05
+
+	_pin_mat_mov = Members.material(Color(1.0, 0.90, 0.36), true)
+	_pin_mat_mov.metallic = 0.90
+	_pin_mat_mov.roughness = 0.16
+	_pin_mat_mov.emission_enabled = true
+	_pin_mat_mov.emission = Color(1.0, 0.80, 0.22)
+	_pin_mat_mov.emission_energy_multiplier = 1.65
+
+	# 4. Upgrade Head (_head_ve) with 8 translucent VE Jitterbug triangles + 12 Exploding Outer RD Plates + 12 Dual Pins
+	_head_ve_tris.clear()
+	_head_rd_plates.clear()
+	_head_rd_pins.clear()
+	if _head_ve != null:
+		_head_ve_tri_mat = Members.material(Color(0.18, 0.80, 0.98, 0.36), true)
+		_head_ve_tri_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_head_ve_tri_mat.metallic = 0.45
+		_head_ve_tri_mat.roughness = 0.16
+		_head_ve_tri_mat.emission_enabled = true
+		_head_ve_tri_mat.emission = Color(0.14, 0.72, 0.98)
+		_head_ve_tri_mat.emission_energy_multiplier = 0.72
+		for ti in range(8):
+			var tm := MeshInstance3D.new()
+			tm.name = "HeadVETri_%d" % ti
+			tm.mesh = _ve_tri_mesh
+			tm.material_override = _head_ve_tri_mat
+			tm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_head_ve.add_child(tm)
+			_head_ve_tris.append(tm)
+		for f in range(12):
+			var pm := MeshInstance3D.new()
+			pm.name = "HeadRDPlate_%d" % f
+			pm.mesh = _rd_plate_mesh
+			pm.material_override = _glass_mat_head
+			pm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_head_ve.add_child(pm)
+			_head_rd_plates.append(pm)
+			var pin := MeshInstance3D.new()
+			pin.name = "HeadDualPin_%d" % f
+			pin.mesh = _pin_mesh
+			pin.material_override = _pin_mat_calm
+			pin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_head_ve.add_child(pin)
+			_head_rd_pins.append(pin)
+		var head_mi: MeshInstance3D = _parts.get("head")
+		if head_mi != null:
+			# Hide old static single-mesh shell from rendering (layers=0) while keeping head_mi.visible & mesh intact!
+			head_mi.layers = 0
+
+	# 5. Build 6 Coupled RD-Explode x VE-Jitterbug Body Cells on carriers[1..6] (indexed by line_idx 0..5 = seg1..seg6)
+	_body_cells.clear()
+	if carriers.size() < 7:
+		return
+	for line_idx in range(6):
+		var seg_num: int = line_idx + 1 # 1..6
+		var ci: int = 6 - line_idx      # carriers[6]=seg1 .. carriers[1]=seg6
+		var yang_mi: MeshInstance3D = _parts.get("seg%d_yang" % seg_num)
+		var yin_mi: MeshInstance3D = _parts.get("seg%d_yin" % seg_num)
+		var base_r: float = 0.175
+		if yang_mi != null and yang_mi.mesh != null:
+			var sz: Vector3 = yang_mi.get_aabb().size
+			base_r = maxf(0.135, maxf(sz.x, maxf(sz.y, sz.z)) * 0.50)
+			yang_mi.layers = 0
+		if yin_mi != null:
+			yin_mi.layers = 0
+		var taper: float = BODY_TAPER[ci - 1]
+		var r_rd: float = base_r * taper
+		var r_ve: float = r_rd * VE_A * 0.94 # exact kissing fit inside the RD faces at e=0, alpha=0!
+
+		var cell_root := Node3D.new()
+		cell_root.name = "RDVECell_%d" % seg_num
+		carriers[ci].add_child(cell_root)
+
+		var ve_mat: StandardMaterial3D = Members.material(Color(0.22, 0.95, 1.0), true)
+		ve_mat.metallic = 0.44
+		ve_mat.roughness = 0.16
+		ve_mat.clearcoat_enabled = true
+		ve_mat.clearcoat = 0.85
+		ve_mat.clearcoat_roughness = 0.12
+		ve_mat.emission_enabled = true
+		ve_mat.emission = Color(0.14, 0.86, 0.98)
+		ve_mat.emission_energy_multiplier = 1.40
+
+		var strut_mat: StandardMaterial3D = Members.material(Color(0.98, 0.82, 0.28), true)
+		strut_mat.metallic = 0.88
+		strut_mat.roughness = 0.18
+		strut_mat.emission_enabled = true
+		strut_mat.emission = Color(0.96, 0.76, 0.20)
+		strut_mat.emission_energy_multiplier = 1.15
+
+		var rd_plates: Array[MeshInstance3D] = []
+		var pins: Array[MeshInstance3D] = []
+		for f in range(12):
+			var pl := MeshInstance3D.new()
+			pl.name = "RDPlate_%d" % f
+			pl.mesh = _rd_plate_mesh
+			pl.material_override = _glass_mat
+			pl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			cell_root.add_child(pl)
+			rd_plates.append(pl)
+
+			var pin := MeshInstance3D.new()
+			pin.name = "DualPin_%d" % f
+			pin.mesh = _pin_mesh
+			pin.material_override = _pin_mat_calm
+			pin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			cell_root.add_child(pin)
+			pins.append(pin)
+
+		var ve_tris: Array[MeshInstance3D] = []
+		for ti in range(8):
+			var tm := MeshInstance3D.new()
+			tm.name = "VETri_%d" % ti
+			tm.mesh = _ve_tri_mesh
+			tm.material_override = ve_mat
+			tm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			cell_root.add_child(tm)
+			ve_tris.append(tm)
+
+		var struts: Array[MeshInstance3D] = []
+		for si in range(6):
+			var st_mi := MeshInstance3D.new()
+			st_mi.name = "VEStrut_%d" % si
+			st_mi.mesh = _strut_mesh_body
+			st_mi.material_override = strut_mat
+			st_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			cell_root.add_child(st_mi)
+			struts.append(st_mi)
+
+		var pts: Array[Vector3] = []
+		pts.resize(12)
+		_body_cells.append({
+			"root": cell_root,
+			"r_rd": r_rd,
+			"r_ve": r_ve,
+			"rd_plates": rd_plates,
+			"ve_tris": ve_tris,
+			"pins": pins,
+			"struts": struts,
+			"ve_mat": ve_mat,
+			"strut_mat": strut_mat,
+			"pts": pts,
+			"explode": 0.0,
+			"alpha": 0.0,
+		})
+	_update_rdve_dual_cells()
+
+
+## Updates all 6 Body RD-Explode x VE-Jitterbug cells every frame (zero allocation):
+## - 7 (Yang):      RD sealed (e=0.0)   + VE Cuboctahedron (0 deg)   -> solid cyan crystal
+## - 8 (Yin):       RD exploded (e=1.0) + VE Octahedron (56 deg)     -> floating radial crown + coiled sapphire core
+## - x6 (Yin->Yang): RD implodes (1->0) + VE untwists (56->22.2->0)  -> golden fusion
+## - o9 (Yang->Yin): RD explodes (0->1) + VE coils (0->22.2->56)     -> golden-azure burst
+func _update_rdve_dual_cells() -> void:
+	if _body_cells.size() < 6 or _ve_oct_frames.size() < 8 or _rd_face_bases.size() < 12:
+		return
+	var in_cast: bool = cast_mode or cast_morph > 0.25
+	var has_focus: bool = in_cast and cast_focus_line >= 0
+	var ying_line: int = (cast_focus_line + 3) % 6 if has_focus else -1
+	var mid_flare: float = 1.0 - absf(cast_phase * 2.0 - 1.0)
+	var r_tri_unit: float = 1.0 / sqrt(3.0)
+	var c120: float = -0.5
+	var s120: float = 0.8660254
+
+	for line_idx in range(6):
+		var cell: Dictionary = _body_cells[line_idx]
+		var r_rd: float = float(cell["r_rd"])
+		var r_ve: float = float(cell["r_ve"])
+		var explode: float = 0.0
+		var twist_norm: float = 0.0
+		var is_mov: bool = false
+		var is_ghost: bool = false
+		var is_yang_now: bool = true
+		var tv: int = 0
+
+		if in_cast:
+			tv = cast_throws[line_idx]
+			if tv == 7:
+				explode = 0.0
+				twist_norm = 0.0
+				is_yang_now = true
+			elif tv == 8:
+				explode = 1.0
+				twist_norm = 1.0
+				is_yang_now = false
+			elif tv == 6:
+				# x6 Old Yin (0 -> 1): implodes RD shut & untwists VE open!
+				explode = 1.0 - cast_phase
+				twist_norm = 1.0 - cast_phase
+				is_mov = true
+				is_yang_now = cast_phase >= 0.50
+			elif tv == 9:
+				# o9 Old Yang (1 -> 0): explodes RD outward & coils VE tight!
+				explode = cast_phase
+				twist_norm = cast_phase
+				is_mov = true
+				is_yang_now = cast_phase < 0.50
+			else:
+				explode = 0.28
+				twist_norm = 0.40
+				is_ghost = true
+		else:
+			var is_fed: bool = ((fresh_bits >> line_idx) & 1) == 1
+			var is_yang_b: bool = ((bits >> line_idx) & 1) == 1
+			is_mov = (moving_line == line_idx)
+			is_ghost = not is_fed
+			is_yang_now = is_yang_b
+			if is_mov:
+				var p_mov: float = 0.5 - 0.5 * cos(_flow * 1.35)
+				explode = p_mov
+				twist_norm = p_mov
+			elif not is_fed:
+				explode = 0.24
+				twist_norm = 0.38
+			elif is_yang_b:
+				explode = 0.02 + 0.02 * sin(_flow * 1.6 + float(line_idx))
+				twist_norm = 0.0
+			else:
+				explode = 0.88 + 0.06 * sin(_flow * 1.6 + float(line_idx))
+				twist_norm = 0.94
+
+		var alpha: float = twist_norm * deg_to_rad(56.0)
+		cell["explode"] = explode
+		cell["alpha"] = alpha
+
+		var is_foc: bool = in_cast and (cast_focus_line == line_idx)
+		var is_ying_p: bool = has_focus and (line_idx == ying_line)
+		var focus_e: float = 1.45 if is_foc else (1.15 if is_ying_p else (0.38 if has_focus else 1.0))
+
+		# 1. Exact Buckminster Fuller VE Jitterbug (8 beveled triangles + 12 live hinge vertices)
+		var d_oct: float = sqrt(2.0 / 3.0) * cos(alpha)
+		var ve_tris: Array = cell["ve_tris"]
+		var pts: Array = cell["pts"]
+		for fi in range(8):
+			var fr: Dictionary = _ve_oct_frames[fi]
+			var u: Vector3 = fr["u"] as Vector3
+			var b0: Basis = fr["basis"] as Basis
+			var par: float = float(fr["parity"])
+			var rot_b: Basis = b0.rotated(u, par * alpha)
+			var cen: Vector3 = u * (d_oct * r_ve)
+			(ve_tris[fi] as MeshInstance3D).transform = Transform3D(rot_b.scaled(Vector3.ONE * r_ve), cen)
+			var ids: Array = fr["ids"]
+			var ax_x: Vector3 = rot_b.x * (r_tri_unit * r_ve)
+			var ax_y: Vector3 = rot_b.y * (r_tri_unit * r_ve)
+			pts[int(ids[0])] = cen + ax_x
+			pts[int(ids[1])] = cen + ax_x * c120 + ax_y * s120
+			pts[int(ids[2])] = cen + ax_x * c120 - ax_y * s120
+
+		# 2. Six Floating Hollow-Core VE Struts inside the Jitterbug core
+		var struts: Array = cell["struts"]
+		for si in range(6):
+			var pa: Vector3 = pts[int(VE_STRUT_PAIRS[si][0])] as Vector3
+			var pb: Vector3 = pts[int(VE_STRUT_PAIRS[si][1])] as Vector3
+			Members.endpoints(struts[si] as MeshInstance3D, pa, pb)
+
+		# 3. Twelve Exploding Outer RD Crystal Plates + 12 Telescoping Dual Piston Pins
+		var rd_plates: Array = cell["rd_plates"]
+		var pins: Array = cell["pins"]
+		var plate_sc: float = r_rd * (1.0 - explode * 0.08)
+		var plate_dist: float = r_rd * (VE_A + explode * 0.38)
+		var want_glass: ShaderMaterial = _glass_mat_gold if (is_mov or is_foc) else _glass_mat
+		var want_pin: StandardMaterial3D = _pin_mat_mov if (is_mov or is_foc) else _pin_mat_calm
+		for f in range(12):
+			var n_f: Vector3 = VE_REST_VERTS[f]
+			var c_rd: Vector3 = n_f * plate_dist
+			var pl: MeshInstance3D = rd_plates[f] as MeshInstance3D
+			pl.transform = Transform3D(_rd_face_bases[f].scaled(Vector3.ONE * plate_sc), c_rd)
+			if pl.material_override != want_glass:
+				pl.material_override = want_glass
+			var pin: MeshInstance3D = pins[f] as MeshInstance3D
+			var p_ve: Vector3 = pts[f] as Vector3
+			if p_ve.distance_to(c_rd) > 0.005:
+				pin.visible = true
+				Members.endpoints(pin, p_ve, c_rd)
+				if pin.material_override != want_pin:
+					pin.material_override = want_pin
+			else:
+				pin.visible = false
+
+		# 4. Update PBR Jewel Core & Golden Strut Illumination
+		var ve_mat: StandardMaterial3D = cell["ve_mat"] as StandardMaterial3D
+		var strut_mat: StandardMaterial3D = cell["strut_mat"] as StandardMaterial3D
+		if is_ghost:
+			ve_mat.albedo_color = Color(0.30, 0.40, 0.52)
+			ve_mat.emission = Color(0.10, 0.18, 0.28)
+			ve_mat.emission_energy_multiplier = 0.42 * focus_e
+			strut_mat.emission_energy_multiplier = 0.30 * focus_e
+		elif is_mov:
+			var gold_a := Color(1.0, 0.86, 0.26)
+			var gold_b := Color(0.45, 0.88, 1.0)
+			var gold_hi := Color(1.0, 0.98, 0.74)
+			var base_m: Color = gold_a.lerp(gold_b, 0.26 * twist_norm if tv == 9 else 0.12 * twist_norm)
+			ve_mat.albedo_color = base_m.lerp(gold_hi, mid_flare * 0.65)
+			ve_mat.emission = Color(1.0, 0.78, 0.18).lerp(gold_hi, mid_flare * 0.48)
+			ve_mat.emission_energy_multiplier = (1.85 + 0.90 * mid_flare) * focus_e
+			strut_mat.albedo_color = Color(1.0, 0.94, 0.44)
+			strut_mat.emission = Color(1.0, 0.84, 0.24)
+			strut_mat.emission_energy_multiplier = (1.90 + 0.60 * mid_flare) * focus_e
+		elif is_yang_now:
+			ve_mat.albedo_color = Color(0.22, 0.95, 1.0)
+			ve_mat.emission = Color(0.14, 0.86, 0.98)
+			ve_mat.emission_energy_multiplier = 1.40 * focus_e
+			strut_mat.albedo_color = Color(0.98, 0.80, 0.26)
+			strut_mat.emission = Color(0.95, 0.74, 0.20)
+			strut_mat.emission_energy_multiplier = 1.15 * focus_e
+		else:
+			ve_mat.albedo_color = Color(0.24, 0.56, 1.0)
+			ve_mat.emission = Color(0.18, 0.48, 0.98)
+			ve_mat.emission_energy_multiplier = 1.35 * focus_e
+			strut_mat.albedo_color = Color(0.92, 0.76, 0.30)
+			strut_mat.emission = Color(0.86, 0.68, 0.24)
+			strut_mat.emission_energy_multiplier = 1.10 * focus_e
+
+
 ## Shows the phase's parts, each segment in its line's form; every _yin hidden
 ## unless its line is yin, updates the Head VE Brain struts, and positions the skeleton on the Yin-Yang Torus.
 func apply() -> void:
@@ -1247,6 +1810,7 @@ func apply() -> void:
 		_head_ve.visible = phase >= 1
 	_apply_moving_tint()
 	place_body()
+	_update_rdve_dual_cells()
 
 
 ## (b175) the growth phase is kept but the body is always the full seven-part form (phase 5's
@@ -2148,6 +2712,7 @@ func _process(delta: float) -> void:
 		steer(dt * (1.0 if clip != "coil" else 0.5) * clampf(spd, 0.5, 1.6) / float(sub))
 	place_body()
 	_update_cast_metamorphosis()
+	_update_rdve_dual_cells()
 	# Sync inter-vertebral tensegrity spine collars, Qi bead, dorsal fins, tail fan, and reaching limbs
 	for ci in range(mini(carriers.size(), _node_pos.size())):
 		_node_pos[ci] = carriers[ci].position

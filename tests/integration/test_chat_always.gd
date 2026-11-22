@@ -107,6 +107,7 @@ func _two_rings_no_wallet() -> void:
 	check(b.act("together_chat").ok, "B opens it too")
 	beat(2)
 	var m = Model.new()
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth asked on opening has its own tests
 	m.ring = b
 	m.update(b.last_tick, clock.ticks_ms())
 	var s = Screen.new()
@@ -122,7 +123,7 @@ func _two_rings_no_wallet() -> void:
 	var heard: Array = s.chat.room.bubbles().filter(func(row): return " ".join(row.lines) == "across with no wallet")
 	check(not m.chat_open and heard.size() == 1 and not heard[0].own and heard[0].them
 		and Rect2(Vector2.ZERO, s.chat.room.size).encloses(heard[0].rect),
-		"the checked mesh line reaches B's visible floating left bubble without a screen tick or tap")
+		"the checked mesh line reaches B's visible floating left bubble without a screen tick or tap %s %s" % [str(m.chat_open), str(s.chat.room.bubbles().map(func(r): return [" ".join(r.lines), r.own, r.them, r.rect]))])
 	s.queue_free()
 
 

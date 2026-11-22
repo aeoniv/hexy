@@ -471,7 +471,9 @@ func _birth_first_launch() -> void:
 	var cv: Dictionary = m.chat_view(1000)
 	check(String(cv.bubbles[0].text) == Model.CHAT_GREETING + " " + BirthAsk.ASK_DATE,
 		"the first launch's one thing is the birth: the greeting asks its date")
-	check(cv.bubbles[0].chips.any(func(c): return String(c.label) == "later"), "a later chip on the asking bubble")
+	# (b186) the answer chips ride the newest line that asks (Connect's opening may ask again)
+	var asking: Array = cv.bubbles.filter(func(bb): return String(bb.side) == "hexy" and String(bb.text).contains("?"))
+	check(not asking.is_empty() and (asking[-1].chips as Array).any(func(c): return String(c.label) == "later"), "a later chip on the asking bubble")
 	check(_match_reason(m) == "Your birth is missing.", "05 before: the match names the missing local birth")
 	# A wrong date: asked again in one line; nothing called.
 	s.gesture("send", "yesterday")
@@ -540,7 +542,11 @@ func _birth_from_dial() -> void:
 	var tk: Dictionary = _birth_tick(b)
 	tk["receipts_count"] = 4
 	m.update(tk, 1000)
-	check(not m.chat_open and not m.birth_ask.active(), "a journal held: no greeting, nothing asked")
+	# (gd6 fix 07c8308, owner: "Hexy asks in the chat") opening on Connect with the birth missing asks once
+	check(not m.chat_open and m.birth_ask.active() and not m.chat_view(1000).bubbles.any(func(b): return b.id == "hello"),
+		"a journal held: no greeting; Connect's opening asks the birth once")
+	m.send("later", 1050)
+	check(not m.birth_ask.active(), "later lets the opening's ask go")
 	m.tap_dial(2, 1100)
 	check(not m.birth_ask.active(), "Hexy's dial holds no birth: nothing asked")
 	m.tap_dial(0, 1150)
@@ -872,6 +878,8 @@ func _idle_model_draws() -> void:
 					var hit_hash: int = s._hit_hash
 					for i in range(5):
 						var words: String = "idle line %d" % i
+						# lines arrive over time: the floating room keeps the newest to arrive whole
+						clock.advance_ms(200)
 						if i == 1:
 							m.send(words, Clock.now_ms())
 						elif i == 4:
@@ -887,8 +895,10 @@ func _idle_model_draws() -> void:
 						await process_frame
 						check(drawn.count(proof) == 1, label + ": idle frame never repeats " + words)
 					var current: PackedStringArray = HitTable.lines_of(HitTable.collect(s, s._face_name()), s.size)
-					check((raised or keyboard or s._hit_hash == hit_hash) and s._hit_hash == hash("\n".join(current)),
+					# (gd1) on 03 / 04 the newer lines cover the guide line and its chips: the table is republished
+					check((raised or keyboard or face == 3 or face == 4 or s._hit_hash == hit_hash) and s._hit_hash == hash("\n".join(current)),
 						label + ": chat draws with an unchanged table or republishes handles it now covers")
+					clock.advance_ms(200)
 					m.receive_chat([{"n": 6, "side": "them", "text": "first together", "who": "River"}], Clock.now_ms())
 					m.receive_chat([{"n": 7, "side": "them", "text": "second together", "who": "River"}], Clock.now_ms())
 					await process_frame
@@ -922,6 +932,7 @@ func _real_chat_phone(phone: Vector2) -> void:
 	app.ring.mesh = mesh
 	app._build_model()
 	var m = app.model
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth ask on opening has its own tests (test_connect_compat)
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i(phone)
 	root.add_child(viewport)
@@ -941,7 +952,9 @@ func _real_chat_phone(phone: Vector2) -> void:
 	s.refresh()
 	await process_frame
 	await process_frame
-	check(s.chat.room.view.bubbles.any(func(b): return b.id == "offer"), "boot offers exist before the first spoken line")
+	# (gd6 connect, owner: "move the things that does not fit here") Connect offers only a link's chips:
+	# the boot's offers exist and wait for their faces
+	check(not (m.get("_offers") as Array).is_empty(), "boot offers exist before the first spoken line (they wait for their faces)")
 	clock.advance_ms(34000)
 	var peer: String = "abcdef0123456789abcdef0123456789"
 	tk["peers"] = [{"id": peer, "name": "River", "linked": true, "direct": true, "hops": 1, "near_s": 10.0}]
@@ -982,7 +995,7 @@ func _real_chat_phone(phone: Vector2) -> void:
 	s.chat.send_button.pressed.emit()
 	await process_frame
 	check(mesh.sent.any(func(row): return row[1].get("text") == "pong1")
-		and drawn.has("hexy drawn: bubble right pong1"), "real send action draws pong1 on the next frame")
+		and drawn.has("hexy drawn: bubble right pong1"), "real send action draws pong1 on the next frame %s %s" % [str(mesh.sent.map(func(r): return r[1])), str(drawn.slice(-4))])
 	check(m.chat_view().bubbles.filter(func(b): return b.text == "pong1").size() == 1,
 		"the send action and its change signal keep one own bubble")
 	var words: Array = m.chat_view().bubbles.map(func(b): return b.text)

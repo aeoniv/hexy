@@ -570,20 +570,23 @@ var _pump_said_ms: int = -1
 
 func _pump_brain() -> void:
 	var ch: Variant = ring.brain.character if ring != null and ring.get("brain") != null else null
-	if ch == null:
+	if ch == null or not (ch is Object and (ch as Object).has_method("pump")):
 		return
 	# (b180) the fly brain's steps on their own thread; the beats' closes here
-	ch.call("start_thread")
+	# (b186) only a view in the tree runs the thread: _exit_tree joins it (a view built off the
+	# tree, as a test's, pumps here; a thread nobody joins outlives its brain at exit)
+	if is_inside_tree() and (ch as Object).has_method("start_thread"):
+		ch.call("start_thread")
 	var left: int = int(ch.call("pump", BRAIN_BUDGET_US))
-	var now: int = Time.get_ticks_msec()
+	var now: int = Clock.now_ms()
 	if now - _pump_said_ms > 5000:
 		_pump_said_ms = now
 		print("hexy brain pump: waiting=%d done=%d worst=%d us fps=%d" % [left, int(ch.get("pumped")), int(ch.get("pump_worst_us")), Engine.get_frames_per_second()])
 		ch.set("pump_worst_us", 0)
 func _process(_delta: float) -> void:
 	# (b176) a frame past 100 ms is said once per 5 s (logcat: hexy hitch).
-	if _delta > 0.1 and boot_stage == "done" and Time.get_ticks_msec() - _hitch_said_ms > 5000:
-		_hitch_said_ms = Time.get_ticks_msec()
+	if _delta > 0.1 and boot_stage == "done" and Clock.now_ms() - _hitch_said_ms > 5000:
+		_hitch_said_ms = Clock.now_ms()
 		print("hexy hitch: frame %d ms" % int(_delta * 1000.0))
 	_spread_frame()
 	_pump_brain()
@@ -897,7 +900,7 @@ func step_spread() -> void:
 func _spread_frame() -> void:
 	if _spread < 0:
 		return
-	var t0: int = Time.get_ticks_usec()
+	var t0: int = Clock.now_us()
 	var nm: String = ["ring", "model", "creature", "screen"][_spread]
 	match _spread:
 		0:
@@ -906,7 +909,7 @@ func _spread_frame() -> void:
 		1: _step_model(_spread_now)
 		2: _step_creature(_spread_now)
 		3: _step_screen(_spread_now)
-	var us: int = Time.get_ticks_usec() - t0
+	var us: int = Clock.now_us() - t0
 	if us > int(spread_worst[0]):
 		spread_worst = [us, nm]
 	_spread += 1

@@ -46,10 +46,12 @@ func _run() -> void:
 	s.animate(Clock.now_ms())
 	check(m.state == 7 and _lines() != first and s._hit_hash == hash("\n".join(_lines())), "the settled turn publishes Reflect")
 	var handles: Array = _handles()
-	check(handles.filter(func(h): return h.begins_with("rf_wheel_")).size() == 64, "Reflect reports all 64 uncovered wheel ticks")
-	check(handles.filter(func(h): return h.begins_with("rf_trigram_")).size() == 8, "Reflect reports all 8 trigram wedges")
+	# (gd6 Reflect redesign, build 156; meridian clock 332346a) the 12 double-hours, the six needs,
+	# the cast line, the future and past hexagrams and the eight seats are Reflect's handles
+	check(handles.filter(func(h): return h.begins_with("rf_hour_")).size() == 12, "Reflect reports the 12 meridian double-hours")
+	check(handles.filter(func(h): return h.begins_with("rf_need_")).size() == 6, "Reflect reports the six needs")
 	_centres("reflect")
-	check(handles.filter(func(h): return h.begins_with("rf_seat_")).size() == 8, "all eight inner seats have reachable centres")
+	check(handles.filter(func(h): return h.begins_with("seat_")).size() == 8, "all eight inner seats have reachable centres")
 	var filled: Dictionary = Fakes.nothing()
 	filled["X"] = 3
 	filled["hour"] = {"bits": 37}
@@ -57,7 +59,7 @@ func _run() -> void:
 	for phone in [Vector2(360, 740), Vector2(720, 1605)]:
 		s.size = phone
 		s.refresh(Clock.now_ms())
-		check(_handles().has("rf_marker_hexy") and _handles().has("rf_marker_hour"), "Reflect reports the markers covering their wheel ticks")
+		check(_handles().has("rf_line") and _handles().has("rf_hex_future") and _handles().has("rf_hex_past"), "Reflect reports the cast line and the future and past hexagrams")
 		_centres("populated Reflect %s" % str(phone))
 	s.size = Vector2(412, 840)
 	m.update(Fakes.nothing(), Clock.now_ms())
@@ -99,7 +101,7 @@ func _run() -> void:
 	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
 		s.size = phone
 		s.refresh(Clock.now_ms())
-		for wanted: String in ["rf_cast", "rf_today", "rf_pair_" + peer_id.substr(0, 8), "rf_marker_cast"]:
+		for wanted: String in ["rf_line", "rf_hex_future", "rf_hex_past"]:
 			check(_handles().has(wanted), "Reflect %s publishes %s" % [str(phone), wanted])
 		_centres("Reflect act %s" % str(phone))
 	s.size = Vector2(412, 840)
@@ -114,17 +116,19 @@ func _run() -> void:
 	_centres("blip")
 	m.face_tap({"do": "peer", "id": peer_id}, Clock.now_ms())
 	s.refresh(Clock.now_ms())
-	check(_handles().filter(func(h): return h.begins_with("card_")).size() == 3 and _handles().has("card_close") and _handles().has("card_chat") and _handles().has("card_match"), "opening a card publishes only chat, match and close")
+	# (gd6 fix, owner 2026-11-17) a touched Hexy's acts are chat chips: the radar keeps its handles and the compatibility's
+	check(m.face_view(5)["selected"] == peer_id and _handles().has("blip_" + peer_id.substr(0, 8)) and _handles().has("moon_theirs")
+		and not _handles().any(func(h): return String(h).begins_with("card_")), "touching a Hexy keeps the radar's handles; no card cells")
 	_centres("card")
 	before = s._hit_hash
 	m.face_tap({"do": "peer_close"}, Clock.now_ms())
 	s.refresh(Clock.now_ms())
-	check(s._hit_hash != before and not _handles().has("card_close"), "closing a card removes its cells")
+	check(m.face_view(5)["selected"] == "", "peer_close lets the Hexy go")
 	m.go(6, Clock.now_ms())
 	clock.advance_ms(1000)
 	s.animate(Clock.now_ms())
 	s.refresh(Clock.now_ms())
-	check(_handles().has("to_" + peer_id.substr(0, 8)) and _handles().has("door_pay") and _handles().has("door_rhythm"), "Share publishes peer, pay and rhythm door handles")
+	check(_handles().has("to_" + peer_id.substr(0, 8)) and _handles().has("share_cell_pay") and _handles().has("share_cell_rhythm"), "Share publishes peer, pay and rhythm door handles")
 	var share_peer: Dictionary = peers[0].duplicate(true)
 	share_peer["skills"] = ["wave"]
 	tk["peers"] = [share_peer]
@@ -168,11 +172,11 @@ func _run() -> void:
 	m.update(tk, Clock.now_ms())
 	check(HitTable.handle_id({"do": "pay_skill", "i": 3}) == "skill_3", "pay skills have stable skill index handles")
 	s.refresh(Clock.now_ms())
-	check(_handles().has("door_pay") and _handles().has("door_rhythm"), "Share publishes the pay and rhythm door handles")
+	check(_handles().has("share_cell_pay") and _handles().has("share_cell_rhythm"), "Share publishes the pay and rhythm door handles")
 	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
 		s.size = phone
 		s.refresh(Clock.now_ms())
-		check(_handles().has("to_" + peer_id.substr(0, 8)) and _handles().has("door_pay") and _handles().has("door_rhythm"),
+		check(_handles().has("to_" + peer_id.substr(0, 8)) and _handles().has("share_cell_pay") and _handles().has("share_cell_rhythm"),
 			"Share %s publishes peer and activity doors" % str(phone))
 		_centres("Share doors %s" % str(phone))
 	s.size = Vector2(412, 840)
@@ -200,7 +204,7 @@ func _run() -> void:
 		tk["nodes"] = [{"id": "self", "me": true}]
 		m.update(tk, Clock.now_ms())
 		s.refresh(Clock.now_ms())
-		check(_handles().has("door_song") and _handles().has("song_pause"),
+		check(_handles().has("share_stop_song") and _handles().has("song_pause"),
 			"Share song door and pause handle at %s" % str(phone))
 		_centres("song playing %s" % str(phone))
 		tk["together"]["song_state"] = "paused"
@@ -227,7 +231,7 @@ func _run() -> void:
 	m.update(tk, Clock.now_ms())
 	m.face_tap({"do": "to", "id": peer_id, "name": "test peer", "linked": true}, Clock.now_ms())
 	s.refresh(Clock.now_ms())
-	check(_handles().has("door_shot"), "Share publishes the shot door handle")
+	check(_handles().has("share_cell_shot"), "Share publishes the shot door handle")
 	tk["together"] = {"phase": "offered", "kind": "shot", "by": peer_id, "count": null, "go": false,
 		"roster": [], "offer": {"by": peer_id, "kind": "shot", "act": "a2", "at": 105000}, "results": {}, "why": null}
 	m.update(tk, Clock.now_ms())

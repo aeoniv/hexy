@@ -185,6 +185,10 @@ const REASON_BUSY := "plugin_busy"
 ## invented `last_posture()` did. The values are the arity the Kotlin declares.
 const METHODS := {
 	"plugin_version": 0,
+	# (ixbody/8) the Android Keystore vault (online_llm.gd: the user's own Gemini key)
+	"secret_put": 2,
+	"secret_get": 1,
+	"secret_clear": 1,
 	"available": 0,
 	"has_camera_permission": 0,
 	"start": 0,

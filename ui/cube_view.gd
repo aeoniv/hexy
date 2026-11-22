@@ -1523,17 +1523,16 @@ func live_dials_drawn() -> bool:
 ## (yin, LINE), the Sun/Earth below (yang, BRIGHT), each with a mark at its body's real place on
 ## the rave wheel now (RaveWheel.at_unix, clockwise from 12). On Connect its own Moon and cross
 ## clocks take these same circles (connect_rows sky_moon / sky_sun): none drawn here.
-const RAVE_WHEEL: String = "res://scripts/logic/q6/rave_wheel.gd"
 var _sky_min: int = -1
 var _sky_deg: Vector2 = Vector2.ZERO
 func sky_plan() -> Array:
 	if model == null or bool(model.get("config_mode")) or sky_r() <= 0.0:
 		return []
-	var mn: int = int(Time.get_unix_time_from_system() / 60.0)
+	var mn: int = int(Clock.wall_now_ms() / 60000)
 	if mn != _sky_min:
 		_sky_min = mn
 		# loaded on the first draw, off the first frame's closure (test_boot_weight)
-		var at: Dictionary = (load(RAVE_WHEEL) as GDScript).call("at_unix", float(mn) * 60.0)
+		var at: Dictionary = model.call("sky_wheel_at", float(mn) * 60.0)
 		_sky_deg = Vector2(float(at.moon.wheel_index), float(at.sun.wheel_index)) * (360.0 / 64.0)
 	var out: Array = []
 	var w: float = Style.LINE_W * u
@@ -1548,15 +1547,13 @@ func sky_plan() -> Array:
 ## (b175) THE BODIES' RINGS (ui/sky_rings.gd): what each of the Moon, the Earth (the cube) and
 ## the Sun carries now, from the tick. Connect's own Moon and cross clocks are folded in here.
 const SKY_RINGS: String = "res://ui/sky_rings.gd"
-const CONNECT_MODEL: String = "res://scripts/integration/model/connect.gd"
 var _rings_said: String = ""
 func sky_data() -> Dictionary:
 	var tk: Dictionary = model.get("tick") if model != null and model.get("tick") is Dictionary else {}
 	var rd: Dictionary = tk.get("rhythm") if tk.get("rhythm") is Dictionary else {}
 	var ft: Dictionary = tk.get("forecast_today") if tk.get("forecast_today") is Dictionary else {}
 	var st: Dictionary = rd.get("steady") if rd.get("steady") is Dictionary else {}
-	var R: GDScript = load("res://scripts/logic/dials/readings.gd")
-	var r: Array = R.call("of_tick", tk)
+	var r: Array = model.call("sky_readings", tk) if model != null and model.has_method("sky_readings") else []
 	var hist: Variant = model.get("_dial_hist") if model != null else null
 	var dials: Array = []
 	var needles: Array = []
@@ -1564,14 +1561,14 @@ func sky_data() -> Dictionary:
 		var vals: Array = []
 		var any: bool = false
 		for k in range(6):
-			vals.append(r[i][k]["value"])
-			any = any or r[i][k]["value"] != null
+			var rv: Variant = r[i][k]["value"] if r.size() > i else null
+			vals.append(rv)
+			any = any or rv != null
 		dials.append(vals)
-		needles.append(R.call("live_arc", hist, i) if any and hist is Array and not (hist as Array).is_empty() else null)
-	var cm: GDScript = load(CONNECT_MODEL)
+		needles.append(model.call("sky_live_arc", hist, i) if any and hist is Array and not (hist as Array).is_empty() else null)
 	var mp: Dictionary = {}
-	if model != null and model.get("tick") is Dictionary:
-		mp = cm.call("moon_pair", model)
+	if model != null and model.get("tick") is Dictionary and model.has_method("sky_moon_pair"):
+		mp = model.call("sky_moon_pair")
 	return {"now": rd.get("hex"), "next": ft.get("figure"), "next_from": ft.get("now"),
 		"dials": dials, "needles": needles, "steady": st.get("lines"),
 		"cast": _cast_now(), "match": mp if mp.get("theirs") is Dictionary else null,
@@ -1594,7 +1591,7 @@ func _radar_goal(tk: Dictionary) -> Variant:
 	var tg: Variant = tk.get("goal")
 	if tg is Dictionary and String((tg as Dictionary).get("src", "")) == "explore" and (tg as Dictionary).get("deg") != null:
 		return tg
-	var g: Dictionary = (load("res://scripts/integration/goal_bearing.gd") as GDScript).call("goal", tk)
+	var g: Dictionary = model.call("sky_goal", tk) if model != null and model.has_method("sky_goal") else {}
 	return g if String(g.get("id", "")) != "" and g.get("deg") != null else null
 
 

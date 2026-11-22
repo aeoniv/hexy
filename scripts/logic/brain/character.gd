@@ -322,7 +322,7 @@ func bus_tick(now_ms: int, dt_sec: float = -1.0, halteres: Array = []) -> void:
 ## runs only a beat's closing work, once every step before it is done.
 ## Returns how many items are still waiting.
 func pump(budget_us: int) -> int:
-	var t0: int = Time.get_ticks_usec()
+	var t0: int = Clock.now_us()
 	while true:
 		# (b181) the main thread never waits on the brain: busy, it tries next frame
 		if not brain_lock.try_lock():
@@ -339,13 +339,13 @@ func pump(budget_us: int) -> int:
 		_run_item(it)
 		_trim_queue()
 		brain_lock.unlock()
-		if budget_us >= 0 and Time.get_ticks_usec() - t0 >= budget_us:
+		if budget_us >= 0 and Clock.now_us() - t0 >= budget_us:
 			break
 	return brain_waiting()
 
 
 func _run_item(it: Array) -> void:
-	var a: int = Time.get_ticks_usec()
+	var a: int = Clock.now_us()
 	match int(it[0]):
 		0:
 			route_sense(it[1] as Dictionary)
@@ -355,7 +355,7 @@ func _run_item(it: Array) -> void:
 		2:
 			_close_beat(int(it[1][0]), float(it[1][1]))
 	pumped += 1
-	pump_worst_us = maxi(pump_worst_us, Time.get_ticks_usec() - a)
+	pump_worst_us = maxi(pump_worst_us, Clock.now_us() - a)
 
 
 func _trim_queue() -> void:

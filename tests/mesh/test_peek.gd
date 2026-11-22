@@ -35,4 +35,8 @@ func _init() -> void:
 	check(not f.is_empty() and back.load_jpg_from_buffer(f.jpg) == OK and back.get_width() == Peek.MAX_W, "the newest picture is a %d px JPEG from phoneA" % back.get_width())
 	check(b.newest(60 + Peek.STALE_MS + 1).is_empty(), "a share gone quiet is dropped")
 	check(not b.on_event("x", "chat", {}, 0), "other kinds are not peek's")
+	# (b186, b185 duo: the Fold sent peek frames, the A22 never saw one) the router hands both peek kinds to net_shell
+	var MeshS: GDScript = load("res://scripts/logic/mesh/mesh.gd")
+	check(MeshS.route_of(Peek.KIND_FRAME) == "net_shell" and MeshS.route_of(Peek.KIND_ASK) == "net_shell",
+		"the mesh routes peek and peek_ask to net_shell (%s, %s)" % [MeshS.route_of(Peek.KIND_FRAME), MeshS.route_of(Peek.KIND_ASK)])
 	quit(1 if failed else 0)

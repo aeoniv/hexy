@@ -4,9 +4,9 @@ extends SceneTree
 ##   dials     (gd6 live cleanup) the model still binds human, world, hexy to a live source
 ##             (tick.X, tick.hour.bits, tick.periods.lived), but Live draws and hit-tests none
 ##   disc      no item of the face, dials included, reaches past the disc
-##   creature  the original ball's farthest tip is 0.75 to 0.95 of the disc's radius, in its
+##   creature  (b179) the lóng on the whole scene; the original ball and the RD dragon built, hidden, still
 ##             egg and its vector equilibrium
-##   push      a tap on the creature pushes it (the original's impulse) and a drag turns the cube
+##   push      (b179) the ball is hidden: a drag turns the cube
 ##   style     the style audit passes on every file Live draws through
 
 const Screen = preload("res://ui/screen.gd")
@@ -110,29 +110,11 @@ func _creature(name: String, sz: Vector2) -> void:
 		model.turn_until_ms = 0
 		screen.refresh(1000)
 		await process_frame
-		var mid: Vector2 = stage.ball_disc.get_center()
-		var far: float = 0.0
-		for t: MeshInstance3D in stage.ball.tip_nodes:
-			far = maxf(far, stage.camera.unproject_position(t.global_position).distance_to(mid))
-		var frac: float = far / (stage.ball_disc.size.x / 2.0)
-		print("BALL %s %dx%d growth %d: farthest tip %.3f of the disc" % [name, int(sz.x), int(sz.y), growth, frac])
-		check(frac >= 0.58 and frac <= 0.74, "%s %dx%d growth %d: the creature fills %.3f of the disc (0.58 to 0.74)" % [name, int(sz.x), int(sz.y), growth, frac])
-		# at many rotations no tip reaches 0.72 of the disc
-		var Rpx: float = stage.ball_disc.size.x / 2.0
-		var worst: float = 0.0
-		for yaw in range(0, 360, 20):
-			for pitch in range(-80, 81, 40):
-				stage.ball.rotation = Vector3(deg_to_rad(pitch), deg_to_rad(yaw), 0.0)
-				for t: MeshInstance3D in stage.ball.tip_nodes:
-					worst = maxf(worst, stage.camera.unproject_position(t.global_position).distance_to(mid) / Rpx)
-		print("ROT %s %dx%d growth %d: farthest tip %.3f" % [name, int(sz.x), int(sz.y), growth, worst])
-		check(worst <= 0.72, "%s %dx%d growth %d: at every rotation the creature (%.3f) stays in its disc" % [name, int(sz.x), int(sz.y), growth, worst])
-		stage.ball.rotation = Vector3.ZERO
-		# a tap on it pushes it
-		var v0: Vector3 = stage.ball.impulse_vel
-		var w0: float = stage.ball.impulse_wobble
-		stage.ball_tap(stage.ball_disc.get_center() / float(screen.cube.canvas_scale()) + Vector2(12, 6), screen.cube.size)
-		check(stage.ball.impulse_vel != v0 and stage.ball.impulse_wobble > w0, "%s growth %d: a tap on the creature pushes it" % [name, growth])
+		# (b179, owner-approved rig) the whole scene: the lóng steers on the cube view's full area;
+		# the original ball and the RD dragon stay built, hidden and still
+		check((stage.scene_box.x > 0.0 and stage.scene_box.y > 0.0 if stage.scene_box is Vector2 else stage.scene_box.has_area()) and not stage.ball.visible and not stage.rd_root.visible,
+			"%s %dx%d growth %d: the lóng's whole scene (%s), the ball and the RD dragon hidden" % [name, int(sz.x), int(sz.y), growth, str(stage.scene_box)])
+		check(stage.ball.process_mode == Node.PROCESS_MODE_DISABLED, "%s growth %d: the hidden ball stays still" % [name, growth])
 		screen.queue_free()
 		stage.queue_free()
 		await process_frame

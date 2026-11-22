@@ -1475,7 +1475,8 @@ func _the_three_field_defects() -> void:
 	# THE SEAM COLLECTS OVER THE ARM WINDOW. Two seconds of lead exists; this
 	# is the one thing in the app that has a use for all of it.
 	var seam: String = FileAccess.get_file_as_string("res://scripts/integration/cam_deck.gd")
-	_check(seam.find("Input.get_accelerometer()") != -1,
+	# (motion seam, test_motion_seam) the four readings come through MotionSeam
+	_check(seam.find("MotionSeam.accelerometer()") != -1,
 		"the seam reads the fallback sensor too")
 	_check(seam.find("pick_gravity(") != -1,
 		"...and the PURE builder decides which of the two answered")

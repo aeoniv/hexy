@@ -51,7 +51,8 @@ extends Control
 ## repo's word wins here because it is the word the character, the dashboard and
 ## the ledger already use, and a second name for one need is how two of them get
 ## drawn.
-const NEEDS := ["body", "food", "breath", "rest", "focus", "connection"]
+## (b186) the spine's labels through its global class: no preload here (the smoke test holds it)
+const NEEDS: Array[String] = Spine.LINE_LABELS
 
 ## ── THE SIX DOTS, IN LINE ORDER, AND WHAT EACH ONE IS A DOT ABOUT ───────────
 ##

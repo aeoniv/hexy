@@ -28,7 +28,7 @@ import java.util.concurrent.ConcurrentHashMap
  * `./gradlew exportAllAars` copies this string into addons/ixmesh/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixmesh/9"
+const val PLUGIN_VERSION = "ixmesh/10"
 
 /**
  * Mesh backend for MeshPeer (scripts/logic/mesh/mesh_peer.gd) over Google
@@ -61,6 +61,11 @@ const val PLUGIN_VERSION = "ixmesh/9"
  * ixmesh/9 (gd6, build 770): the plain options of the original (ix64-hexy):
  * setStrategy(P2P_CLUSTER) only (ixmesh/8's hidden medium lists were refused by
  * Play services). The seam is unchanged.
+ * ixmesh/10 (b186, standing rule: phones link directly, never through a shared router):
+ * on b185 both phones ran on ENCRYPTED_WIFI_LAN. Nearby's public options name no medium
+ * list, so the one public way to keep the router out is LOW POWER on advertising,
+ * discovery and every connection: Bluetooth and BLE only, no bandwidth upgrade at all,
+ * so never WIFI_LAN. One "mesh_medium" line per connection says so.
  */
 class IxMesh(godot: Godot) : GodotPlugin(godot) {
 	private val failedSignals = ConcurrentHashMap.newKeySet<String>()
@@ -165,11 +170,15 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 	 * for advertising and discovery; a connection with Nearby's default options. ixmesh/8 set
 	 * Nearby's unexported medium lists, and Play services refused them on both phones (build 770).
 	 */
-	private fun advertisingOptions(): AdvertisingOptions = AdvertisingOptions.Builder().setStrategy(strategy).build()
+	private fun advertisingOptions(): AdvertisingOptions = AdvertisingOptions.Builder().setStrategy(strategy).setLowPower(LOW_POWER).build()
 
-	private fun discoveryOptions(): DiscoveryOptions = DiscoveryOptions.Builder().setStrategy(strategy).build()
+	private fun discoveryOptions(): DiscoveryOptions = DiscoveryOptions.Builder().setStrategy(strategy).setLowPower(LOW_POWER).build()
 
-	private fun connectionOptions(): ConnectionOptions = ConnectionOptions.Builder().build()
+	private fun connectionOptions(): ConnectionOptions = ConnectionOptions.Builder().setLowPower(LOW_POWER).build()
+
+	/** (ixmesh/10) Bluetooth and BLE only: no upgrade, so never the router's WIFI_LAN. */
+	private val LOW_POWER = true
+	private val MEDIUM = "bluetooth_ble no_upgrade wifi_lan=off"
 
 	override fun getPluginName() = "IxMesh"
 
@@ -355,7 +364,7 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		foundNames.clear()
 		val adv = advertisingOptions()
 		val disc = discoveryOptions()
-		Log.i(TAG, "mesh_media plain")
+		Log.i(TAG, "mesh_media low_power")
 		client?.startAdvertising(myName, serviceId, connectionCallback, adv)
 			?.addOnSuccessListener { started(generation, advertising = true) }
 			?.addOnFailureListener { failed(generation, "advertising", it, restart) }
@@ -933,6 +942,7 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 				peers[endpointId] = name
 				val found = foundAtMs[endpointId]
 				Log.i(TAG, "mesh_connect_ms=${if (found != null) now() - found else -1} endpoint=$endpointId")
+				Log.i(TAG, "mesh_medium endpoint=$endpointId medium=$MEDIUM")
 				val lost = lostAtMs.remove(name)
 				if (lost != null) {
 					Log.i(TAG, "mesh_relink_ms=${now() - lost} endpoint=$endpointId name=$name")

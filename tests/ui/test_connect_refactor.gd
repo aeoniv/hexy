@@ -10,7 +10,7 @@ extends SceneTree
 ##   lean     (gd6 connect) a measured goal: the creature turns and leans by the brain's steering,
 ##            more when closer; no goal: no lean
 ##   chips    no rhythm / song / shot start chips in Connect's chat
-##   icons    a touched blip offers three handles: chat, match, leave (leave = chat_leave)
+##   icons    a touched blip offers four handles: chat, match, together, leave (leave = chat_leave)
 
 const ChirpClock = preload("res://scripts/logic/mesh/wire_clock.gd")
 const Connect = preload("res://scripts/integration/model/connect.gd")
@@ -138,17 +138,22 @@ func _chips_and_icons() -> void:
 	check(not chips.any(func(k: String) -> bool: return k.begins_with("act_start:")), "no act start chips in Connect's chat %s" % str(chips))
 	m.face_tap({"do": "peer", "id": "aa11", "name": "hexy-aa11"}, 10)
 	var v: Dictionary = m.face_view(5)
-	check(v.get("shell") is Dictionary and ((v.shell as Dictionary).acts as Array).map(func(c): return String(c.act)) == ["chat", "match", "leave"],
-		"a touched blip offers chat, match, leave")
+	check(v.get("shell") is Dictionary and ((v.shell as Dictionary).acts as Array).map(func(c): return String(c.act)) == ["chat", "match", "together", "leave"],
+		"(owner build 139) a touched blip offers chat, match, together, leave")
 	var face = FaceScript.new()
 	face.size = Vector2(400, 400)
 	face.u = 1.0
 	face.view = v
 	face.build(v)
+	# (gd6 fix, owner 2026-11-17) the acts are no longer drawn over the radar: they are the chat's chips
 	var acts: Array = face.hits.map(func(h): return String(h.action.get("act", ""))).filter(func(a): return a != "")
-	check(acts.has("chat") and acts.has("match") and acts.has("leave"), "three icon handles hit %s" % str(acts))
-	var words: Array = face.items.filter(func(it): return String(it.get("type", "")) == "text").map(func(it): return String(it.text))
-	check(words == ["chat", "match", "leave"], "three icons drawn as geometry, one short word under each %s" % str(words))
+	check(acts.is_empty(), "the radar stays free: no act handle over it %s" % str(acts))
+	var chip_ids: Array = []
+	for bb: Dictionary in m.chat_view(10).bubbles:
+		for c: Dictionary in bb.chips:
+			chip_ids.append(String(c.id))
+	var want: Array = ["peer|chat", "peer|match", "peer|together", "peer|leave"]
+	check(want.all(func(w): return chip_ids.has(w)), "the four acts are Hexy's chips in the chat %s" % str(chip_ids))
 	check(not face.hits.any(func(h): return String(h.action.get("do", "")) == "peer_close"), "no centre handle on the card")
 	m.face_tap({"do": "peer_act", "act": "leave"}, 20)
 	check(rec.calls.any(func(c: Array) -> bool: return String(c[0]) == "chat_leave"), "leave ends the chat together %s" % str(rec.calls))

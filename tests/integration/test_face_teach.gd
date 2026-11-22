@@ -66,8 +66,10 @@ func _test_absent() -> void:
 	check(cells.size() >= 1 and m.face_view(3).line == ScreenModel.NO_RECORDS
 		and String(f.hit_at(f.size / 2.0).get("kind", "")) == "look", "absent 03 (gd6): the vision grid, the centre is the look cell; words remain in model")
 	var card: Dictionary = m.card_view()
-	check(not card["visible"] and (s.get("model").call("stream_view") as Array).is_empty(),
-		"absent %02d: no model, no card -- the row stays reserved" % n)
+	# (gd6) the birth is asked on opening and stays pending: the one line the stream may hold
+	var said: Array = (s.get("model").call("stream_view") as Array).filter(func(d): return not String(d.get("text", "")).begins_with("When were you born?"))
+	check(not card["visible"] and said.is_empty(),
+		"absent %02d: no model, no card -- the row stays reserved (%s %s)" % [n, card["visible"], str(s.get("model").call("stream_view"))])
 	var line: String = m.chat_line(2000)["text"]
 	check(line == (NO_VOICE if n == 1 else "Hexy · " + String(ScreenModel.STATES[n - 1]["line"])),
 		"absent %02d: the chat line is the frame text (%s)" % [n, line])

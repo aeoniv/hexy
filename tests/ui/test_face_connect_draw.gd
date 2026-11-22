@@ -24,8 +24,6 @@ const Frame = preload("res://ui/frame_geometry.gd")
 const Kit = preload("res://ui/kit.gd")
 ## The two discs of the frame, and a larger square (the host before the frame lane): side, u.
 const SIZES: Array = [[232.0, 1.0], [180.0, 0.874], [300.0, 1.0]]
-const ACT_ANGLES: Array = [120.0, 240.0, 0.0]
-const ACT_WORDS: Array = ["chat", "match", "leave"]
 ## (connect refactor, owner 2026-11-09) a Hexy with no chirp distance yet sits on the dashed
 ## unknown ring at its slot angle (Connect.UNKNOWN_FRAC of the disc's 100-unit radius)
 const UNK: float = Connect.UNKNOWN_FRAC * 100.0
@@ -283,8 +281,10 @@ func _empty(side: float, u: float, tag: String, uu: float, c: Vector2) -> void:
 	check(centre.size() == 1 and float(centre[0]["dash"]) > 0.0 and centre[0]["fill"].a == 0.0, "[%s] the centre is one dashed hexagon with nothing inside" % tag)
 	# (gd6 connect, owner 2026-11-17) the real heading ring is the rim: one handle of its own beside the centre
 	var me_hits: Array = f.hits.filter(func(h): return h["action"].get("do") == "me")
-	check(f.hits.size() == 2 and me_hits.size() == 1 and f.hits.any(func(h): return h["action"] == {"do": "heading"}) and f.hit_at(c) == {"do": "me"} and f.hit_at(_at(side, 50.0, 0.0)).is_empty(),
-		"[%s] console 14: two handles, the centre and the heading ring, and no touch target beside them" % tag)
+	# (one tap per feature, owner 2026-11-10) each metric ring (1 / 3 / 10 m) is a handle of its own
+	var ring_hits: Array = f.hits.filter(func(h): return h["action"].get("do") == "metric_ring").map(func(h): return int(h["action"]["m"]))
+	check(f.hits.size() == 5 and me_hits.size() == 1 and ring_hits == [1, 3, 10] and f.hits.any(func(h): return h["action"] == {"do": "heading"}) and f.hit_at(c) == {"do": "me"},
+		"[%s] console 14: the centre, the heading ring and the three metric rings are the handles %s" % [tag, str(f.hits.map(func(h): return h["action"]))])
 	var cell: Rect2 = me_hits[0]["rect"]
 	check(absf(cell.size.x - 46.0 * u) < 0.01 and absf(cell.size.y - 23.0 * sqrt(3.0) * u) < 0.01 and _near(cell.get_center(), c, 0.01), "[%s] (sh1) the centre is a regular flat-top hexagon of side 23 CSS px about the centre" % tag)
 	# The mesh absent for a permission: the centre is the way to Allow all, and a touch asks it.
@@ -341,31 +341,28 @@ func _one_hexy(side: float, u: float, tag: String, uu: float, c: Vector2) -> voi
 	# A touch on the mark opens its shell.
 	check(f.hit_at(_at(side, UNK, 0.0)) == {"do": "peer", "id": "A", "name": "hexy-A"}, "[%s] the mark is a handle: it names the Hexy" % tag)
 	_press(m, f, _at(side, UNK, 0.0), 100, u, tag)
-	var acts: Array = f.hits.filter(func(h): return h["action"].get("do") == "peer_act")
-	# (gd6 connect) the heading ring stays under the shell as its reading's one handle
-	check(m.face_view(5)["selected"] == "A" and acts.size() == 3 and f.hits.all(func(h): return h["action"].get("do") in ["peer_act", "heading"]),
-		"[%s] a touch on the mark takes it as the other one: three handles (chat, match, leave), no centre handle" % tag)
-	var cells_ok: bool = acts.size() == 3
-	for i in range(mini(3, acts.size())):
-		var want: Vector2 = c + Vector2(sin(deg_to_rad(ACT_ANGLES[i])), -cos(deg_to_rad(ACT_ANGLES[i]))) * 20.0 * sqrt(3.0) * 1.85 * u * 0.78
-		cells_ok = cells_ok and acts[i]["action"]["act"] == ACT_WORDS[i] and _near((acts[i]["rect"] as Rect2).get_center(), want, 0.05)
-	check(cells_ok, "[%s] the three acts sit about the centre: chat at 120, match at 240, leave at 0 degrees" % tag)
-	check(f.hit_at(c).get("do") != "peer_close" and _words(f).all(func(w): return String(w).ends_with(" m")), "[%s] no centre handle; the three icons are geometry with no word (only the rings' metres are text) (%s)" % [tag, str(_words(f))])
-	var back: Array = _items(f, "circle").filter(func(it): return bool(it["filled"]) and _same_rgb(it["color"], Kit.WELL) and (it["c"] as Vector2).distance_to(c) < 0.01)
-	check(back.size() == 3 and absf(back[0]["r"] - side * 0.5) < 0.01 and absf(back[1]["r"] - side * 0.4735) < 0.01 and absf(back[2]["r"] - side * 0.4384) < 0.01
-		and back[2]["color"].a == 1.0 and back[0]["color"].a < back[1]["color"].a, "[%s] the dark disc over the radar: opaque to .438 of the side, clear at the circle" % tag)
-	var solid: Array = _items(f, "poly").filter(func(it): return _same_rgb(it["fill"], Kit.HEX_SOLID) and it["fill"].a > 0.9)
-	var dim: Array = _items(f, "poly").filter(func(it): return _same_rgb(it["fill"], Kit.HEX_SOLID) and it["fill"].a < 0.5 and it["fill"].a > 0.1)
-	check(solid.size() == 2 and dim.size() == 1 and _near(_poly_centre(solid[0]), (acts[0]["rect"] as Rect2).get_center(), 0.05),
-		"[%s] chat and leave bright, match dim: only what the app can do now is lit" % tag)
-	check(f.hit_at(_at(side, UNK, 0.0)).get("do") != "peer", "[%s] while a shell is open the marks beneath cannot be touched" % tag)
-	# The match cell stays a real handle even before birth is known.
-	var match_at: Vector2 = (acts[1]["rect"] as Rect2).get_center()
-	_press(m, f, match_at, 200, u, tag)
-	check(rec.calls == [["match_tap", {"peer": "A"}]], "[%s] match calls the match action" % tag)
-	_press(m, f, (acts[2]["rect"] as Rect2).get_center(), 500, u, tag)
+	# (gd6 fix, owner 2026-11-17; owner build 139) a touched Hexy's acts are a row of Hexy's chips in
+	# the chat -- chat, match, together, leave -- and nothing is drawn over the radar
+	check(m.face_view(5)["selected"] == "A" and f.hits.all(func(h): return h["action"].get("do") != "peer_act"),
+		"[%s] a touch on the mark takes it as the other one; no act handle over the radar" % tag)
+	var chips: Array = []
+	for bb: Dictionary in m.chat_view(100).bubbles:
+		for ch: Dictionary in bb.chips:
+			if String(ch.id).begins_with("peer|"):
+				chips.append(String(ch.id))
+	check(chips == ["peer|chat", "peer|match", "peer|together", "peer|leave"], "[%s] its four acts are Hexy's chips: chat, match, together, leave %s" % [tag, str(chips)])
+	var lit: Dictionary = {}
+	for a: Dictionary in Connect.acts_of(m, Connect.peer_row(m, "A")):
+		lit[String(a.act)] = bool(a.lit)
+	check(lit == {"chat": true, "match": false, "together": true, "leave": true}, "[%s] chat, together and leave lit, match dim (no birth): only what the app can do now %s" % [tag, str(lit)])
+	check(_items(f, "circle").filter(func(it): return bool(it["filled"]) and _same_rgb(it["color"], Kit.WELL)).is_empty(), "[%s] no dark disc: the radar stays as it is" % tag)
+	# The match chip stays a real handle even before birth is known.
+	m.chip_pressed("peer|match", 200)
+	check(rec.calls == [["match_tap", {"peer": "A"}]], "[%s] match calls the match action %s" % [tag, str(rec.calls)])
+	m.chip_pressed("peer|leave", 500)
+	f.show_view(m.face_view(5), u)
 	check(m.face_view(5)["selected"] == "" and f.hit_at(_at(side, UNK, 0.0)).get("do") == "peer",
-		"[%s] leave closes the shell: the radar and its marks are back" % tag)
+		"[%s] leave closes it: the radar and its marks are back" % tag)
 
 
 func _three_linked(side: float, u: float, tag: String, uu: float, c: Vector2) -> void:
@@ -523,5 +520,5 @@ func _together(side: float, u: float, tag: String, _uu: float, _c: Vector2) -> v
 		"together": {"phase": "running", "kind": "rhythm", "by": "me", "roster": ["me", "A"]}})
 	var f = _face(m, side, u, tag)
 	_press(m, f, _at(side, UNK, 0.0), 100, u, tag)
-	var acts: Array = f.hits.filter(func(h): return h.action.get("do") == "peer_act")
-	check(acts.map(func(h): return h.action.act) == ["chat", "match", "leave"], "[%s] session leaves only chat, match and leave" % tag)
+	var acts: Array = Connect.acts_of(m, Connect.peer_row(m, "A")).map(func(a): return String(a.act))
+	check(acts == ["chat", "match", "together", "leave"], "[%s] a session leaves only chat, match, together and leave %s" % [tag, str(acts)])

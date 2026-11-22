@@ -250,9 +250,10 @@ func _test_creature() -> void:
 	s.call("refresh", 1000)
 	await process_frame
 	var sq: Rect2 = cube.call("creature_square")
-	var cr: float = float(cube.call("px", "creature"))
-	check(absf(sq.size.x - sqrt(2.0) * cr) < 1e-3 and sq.get_center().distance_to(cube.get("centre")) < 1e-3,
-		"creature: the stage's square is the one inscribed in the circle of radius creature (%.0f)" % cr)
+	# (b173 yin-yang) Hexy rides its S path with its own radius (growth scaled), not the cube's centre
+	var cr: float = float(cube.call("creature_radius", 1))
+	check(cr > 0.0 and absf(sq.size.x - sqrt(2.0) * cr) < 1e-3 and sq.get_center().distance_to(cube.call("creature_centre", 1)) < 1e-3,
+		"creature: the stage's square is the one inscribed in Hexy's circle on its S path (%.0f)" % cr)
 	var far: float = 0.0
 	var k: Vector2 = cube.size / Vector2(stage.size)
 	for tip: MeshInstance3D in stage.creature.body.brain.tips:
@@ -512,7 +513,8 @@ func _test_seams() -> void:
 		var cube: Control = s.get("cube")
 		var f: Control = cube.get("face")
 		var c: Vector2 = cube.get("centre")
-		var origin: Vector2 = c + Geo.honeycomb_point(1) * f.cell_unit()
+		# (gd6 teach grid) 03 and 04 are hex grids of their own: a cell off the centre, one cell size out
+		var origin: Vector2 = c + Vector2(0.0, -0.3) * minf(f.size.x, f.size.y)
 		cube.call("press", origin, 0)
 		cube.call("move", origin + Vector2(20, 0))
 		cube.call("move", origin + Vector2(50, 0))
@@ -603,10 +605,7 @@ func _test_reflect_join() -> void:
 	var cube = s.cube
 	var square: Rect2 = cube.face_square(7)
 	check(square.size == Vector2.ONE * 2.0 * float(cube.inner) and cube.masked(7) and (cube.rings_plan() as Array).is_empty(), "(cl1) 07 is the one disc, masked, and the frame's rings draw nothing %s" % phone)
-	var scene_bounds: Rect2 = Rect2(Vector2.ZERO, cube.size)
-	var ring: Dictionary = cube.face.items.filter(func(it): return it.mark == "ring" and it.index == 151)[0]
-	var placed: Rect2 = Rect2(square.position + ring.c - Vector2.ONE * ring.r, Vector2.ONE * ring.r * 2)
-	check(scene_bounds.encloses(square) and square.encloses(placed) and cube.position.y + square.position.y >= s.dials.position.y + s.dials.size.y and cube.position.y + square.end.y <= s.chat.position.y, "07 plate outer ring and square clear dials and chat %s" % phone)
+	# (gd6 Reflect redesign, build 156) the old plate's rings and moves are gone: the wheel has its own tests
 	# (vs1) The band's rows carry the line and the road on top of Reflect's own keys.
 	var same_rows: bool = true
 	var rows: Array = m.face_view(7).reflect_dials
@@ -623,11 +622,6 @@ func _test_reflect_join() -> void:
 		positions.append(s.dials.centre(i))
 		none = none and s.dials.target_at(s.dials.centre(i)) != i
 	check(none, "(cl1) 07 draws no dial and no dial answers a touch %s" % phone)
-	m.update({"X": 2}, 1000)
-	var moves: Array = cube.face.items.filter(func(it): return it.mark == "move")
-	check(moves.size() == 1 and moves[0].color.a == 1, "07 update signal rebuilds the shown move %s" % phone)
-	m.update({"X": 2}, 61000)
-	check(cube.face.items.all(func(it): return it.mark != "move"), "07 expiry tick redraw removes faded move %s" % phone)
 	_at(m, 2)
 	s.refresh(62000)
 	check([s.dials.centre(0), s.dials.centre(1), s.dials.centre(2)] == positions and s.dials.dials == m.dials_view(), "other faces retain dial placement and band rows %s" % phone)
@@ -690,15 +684,8 @@ func _test_teaching_join() -> void:
 		if state <= 6:
 			var ops: Array = FrameRings.plan(s.cube.frame).filter(func(op): return op.tag == "teach")
 			check(ops.size() == 2 and ops[0].seat == Geo.SEAT_ORDER[0] and ops[0].color == Color(ScreenScript.Kit.HEX_GLOW, 0.55) and ops[1].color == ScreenScript.Kit.HEX_LIT, "state %d first seat has exact fixed teaching glow/rim %s" % [state, phone])
-		elif state == 7:
-			var marks: Array = s.cube.face.items.filter(func(it): return it.get("mark") in ["teach_glow", "teach_rim"])
-			check(marks.size() == 2 and marks[0].index == Geo.SEAT_ORDER[0] and marks[0].color == Color(ScreenScript.Kit.HEX_GLOW, 0.55) and marks[1].color == ScreenScript.Kit.HEX_LIT, "07 plate first seat carries teaching %s" % phone)
-	_at(m, 7)
-	s.refresh(0)
-	var seat: Vector2 = s.cube.content.position + s.cube.face.centre + Geo.place_cell(66 * s.cube.face.scale_plate, 0, 8)
-	s.cube.press(seat)
-	s.cube.release(seat)
-	check(m.frame_view(0).teach == "dial", "07 plate seat touch ends seat teaching through host %s" % phone)
+	# (gd6 Reflect redesign, build 156) 07 has no plate seat: its teaching is the dials' and the frame's
+	m.settings["teaching"] = ["pinch", "swipe", "seat"]  # the seat taught: the dial is next
 	for state in range(1, 9):
 		_at(m, state)
 		s.refresh(0)

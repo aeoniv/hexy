@@ -1114,6 +1114,14 @@ func send(text: String, now_ms: int) -> bool:
 			# (gd5) the open sense card took the line: its THEN (an action word) or its WHEN name
 			typing = 0.0
 			return true
+	# (b186) a game command by name reaches the game first: before the birth asked and the friend chat
+	var cmd_game: Object = get_meta("hexy_game") if has_meta("hexy_game") else null
+	if t != "" and cmd_game != null and is_instance_valid(cmd_game) and cmd_game.has_method("is_command") 			and bool(cmd_game.call("is_command", t)):
+		_tapped()
+		_append_drop({"kind": "me", "text": t, "buttons": []}, now_ms)
+		if bool(cmd_game.call("typed", t)):
+			typing = 0.0
+			return true
 	if birth_ask.active() and t != "":
 		birth_answer(t, now_ms)
 		return true
@@ -1863,7 +1871,9 @@ func _birth_chip(bubbles: Array) -> void:
 		return
 	for k in range(bubbles.size() - 1, -1, -1):
 		var b: Dictionary = bubbles[k]
-		if String(b.side) == "hexy" and not bool(b.get("them", false)) and (String(b.id) == "hello" or String(b.id).begins_with("said:")):
+		# (b186) the answer chips ride the question: Hexy's newest line that ASKS (a "?"), not any
+		# later line (a refused Save's reason carried "later" and kept the name card out of the room)
+		if String(b.side) == "hexy" and not bool(b.get("them", false)) and (String(b.id) == "hello" or String(b.id).begins_with("said:")) 				and String(b.get("text", "")).contains("?"):
 			if birth_ask.offered() != "":
 				(b.chips as Array).append({"id": BIRTH_YES_CHIP, "label": BirthAsk.YES_LABEL, "live": true})
 				(b.chips as Array).append({"id": BIRTH_NO_CHIP, "label": BirthAsk.NO_LABEL, "live": true})
@@ -2764,3 +2774,26 @@ func _do_reason(id: String, args: Dictionary, now_ms: int, prefix: String = "") 
 ## the panel says OUT (the prototype draws it over the world dial).
 func title() -> String:
 	return "" if state == 8 else String(STATES[state - 1]["jump"])
+
+
+## (b186 layers) THE SKY'S READINGS for the UI (ui/cube_view.gd): the UI may load only this model,
+## so the rave wheel, the dial readings, the Moon pair and the friend's bearing are read here,
+## loaded on first use (off the first frame's closure, test_boot_weight).
+func sky_wheel_at(unix_s: float) -> Dictionary:
+	return (load("res://scripts/logic/q6/rave_wheel.gd") as GDScript).call("at_unix", unix_s)
+
+
+func sky_readings(tk: Dictionary) -> Array:
+	return (load("res://scripts/logic/dials/readings.gd") as GDScript).call("of_tick", tk)
+
+
+func sky_live_arc(hist: Variant, i: int) -> Variant:
+	return (load("res://scripts/logic/dials/readings.gd") as GDScript).call("live_arc", hist, i)
+
+
+func sky_moon_pair() -> Dictionary:
+	return (load("res://scripts/integration/model/connect.gd") as GDScript).call("moon_pair", self)
+
+
+func sky_goal(tk: Dictionary) -> Dictionary:
+	return (load("res://scripts/integration/goal_bearing.gd") as GDScript).call("goal", tk)

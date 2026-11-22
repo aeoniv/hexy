@@ -94,7 +94,8 @@ func _initialize() -> void:
 		var e: Array = air.pop_front()
 		for p: RefCounted in [a, b]:
 			p.on_event(String(e[0]), String(e[1]), e[2])
-	check(result == [[false, true]], "a file the source did not write is a fatal refusal (%s)" % str(result))
+	# (owner 2026-11-14, cam_road NOT_YET) a file the source does not hold yet is asked again, never fatal
+	check(result.is_empty() and a.fetching() == 1, "a file the source does not hold yet: asked again, no fatal refusal (%s)" % str(result))
 	result.clear()
 	a.fetch("cccc", "t1", "cccc", "mp4", "user://road_test/x.mp4", func(ok: bool, fatal: bool): result.append([ok, fatal]))
 	air.clear()
