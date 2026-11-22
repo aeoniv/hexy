@@ -841,11 +841,11 @@ static func moon_pair(m: Object) -> Dictionary:
 	var row: Variant = m._dict("match").get(String(cp["friend"]))
 	var res: Variant = (row as Dictionary).get("result") if row is Dictionary else null
 	var tm: Variant = (res as Dictionary).get("their_moon") if res is Dictionary else null
-	if not (tm is Array and (tm as Array).size() == 2):
-		# (gd6) before any match: the friend's Moon heard in its mesh hello ("mo")
-		for p: Variant in (m.tick.get("peers") if m.tick.get("peers") is Array else []):
-			if p is Dictionary and String((p as Dictionary).get("id", "")) == String(cp["friend"]) and (p as Dictionary).get("moon") is Array:
-				tm = (p as Dictionary)["moon"]
+	# (b187, b186: the Fold kept the A22's Moon from before its birth was set) the Moon the friend
+	# says now in its mesh hello ("mo", resent every second) wins over a match's older copy
+	for p: Variant in (m.tick.get("peers") if m.tick.get("peers") is Array else []):
+		if p is Dictionary and String((p as Dictionary).get("id", "")) == String(cp["friend"]) and (p as Dictionary).get("moon") is Array 				and ((p as Dictionary)["moon"] as Array).size() == 2:
+			tm = (p as Dictionary)["moon"]
 	if tm is Array and (tm as Array).size() == 2:
 		theirs = {"bits": KingWenName.bits_of(int(tm[0])), "king_wen": int(tm[0]), "line": int(tm[1])}
 	# (gd6, owner 2026-11-17) the DESIGN Moons; their kind is one of the six line relations
