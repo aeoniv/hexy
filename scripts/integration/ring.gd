@@ -435,10 +435,13 @@ func tick_b() -> Dictionary:
 	_prof_t0 = _prof_t - spent  # the cost line sums the three parts, not the frames between
 	# Record the hour before constructing the wallet's history count.
 	_rhythm_feed(now_ms, machine)
+	_lap("rhythm_feed")
 	last_tick.merge(tick_time.tick(rhythm.levels(), judgement.X), true)
 	_lap("rhythm")
 	_rhythm_after()
+	_lap("rhythm_after")
 	last_tick["match"] = actions.match_view(now_ms)
+	_lap("match_view")
 	last_tick["habits"] = actions.habits_view()
 	# (wire-a)
 	actions.wire_tick(last_tick, state, now_ms)

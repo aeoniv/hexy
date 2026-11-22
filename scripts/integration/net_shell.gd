@@ -528,20 +528,74 @@ func _on_swap_fetch(url: String, into_path: String) -> void:
 ## The takes on this phone, newest first: what the gallery opened from the shot cell
 ## shows. cam_deck exports each take to Movies/Hexy through MediaStore (IxCap
 ## export_take); its own copies stay in its take folder, which is what can be listed.
+## (b188, A22 fps: listing the take folders cost 30-58 ms every tick) the listing is read again
+## only TAKES_MS after the last read or when this phone made a take; the paths kept in a set.
+const TAKES_MS: int = 10000
+var _takes_cache: Array = []
+var _takes_ms: int = -1000000
+var _takes_own_n: int = -1
+
+
+## (b188) on the phone the folders are listed on a worker (30-60 ms there): the last listing
+## answers meanwhile; tests and the desktop list at once.
+var takes_async: bool = OS.get_name() == "Android"
+var _takes_task: int = -1
+var _takes_new: Array = []
+var _takes_lock: Mutex = Mutex.new()
+
+
 func takes() -> Array:
+	var now: int = Clock.now_ms()
+	if _takes_task >= 0 and WorkerThreadPool.is_task_completed(_takes_task):
+		WorkerThreadPool.wait_for_task_completion(_takes_task)
+		_takes_task = -1
+		_takes_lock.lock()
+		_takes_cache = _takes_new
+		_takes_lock.unlock()
+	if _takes_own_n == _own_takes.size() and now - _takes_ms < TAKES_MS and now >= _takes_ms:
+		return _takes_cache.duplicate(true)
+	_takes_ms = now
+	_takes_own_n = _own_takes.size()
+	if not takes_async:
+		_takes_cache = _takes_read()
+	elif _takes_task < 0:
+		var dirs: Array = [cam_deck.take_folder(), CamDeckScript.FALLBACK_DIR]
+		var own: Array = _own_takes.duplicate()
+		_takes_task = WorkerThreadPool.add_task(func() -> void:
+			var got: Array = _takes_list(dirs, own)
+			_takes_lock.lock()
+			_takes_new = got
+			_takes_lock.unlock())
+	return _takes_cache.duplicate(true)
+
+
+func _exit_tree() -> void:
+	if _takes_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_takes_task)
+		_takes_task = -1
+
+
+func _takes_read() -> Array:
+	return _takes_list([cam_deck.take_folder(), CamDeckScript.FALLBACK_DIR], _own_takes)
+
+
+static func _takes_list(dirs: Array, own_takes: Array) -> Array:
 	var out: Array = []
-	for dir_path: String in [cam_deck.take_folder(), CamDeckScript.FALLBACK_DIR]:
+	var seen: Dictionary = {}
+	for dir_path: String in dirs:
 		var d := DirAccess.open(dir_path)
 		if d == null:
 			continue
 		for f: String in d.get_files():
 			if f.get_extension().to_lower() in ["mp4", "jpg"]:
 				var p := dir_path.path_join(f)
-				if not out.any(func(t: Dictionary) -> bool: return String(t["path"]) == p):
+				if not seen.has(p):
+					seen[p] = true
 					out.append({"path": p, "name": f.get_basename(),
 						"t": FileAccess.get_modified_time(p)})
-	for p: String in _own_takes:
-		if FileAccess.file_exists(p) and not out.any(func(t: Dictionary) -> bool: return String(t["path"]) == p):
+	for p: String in own_takes:
+		if not seen.has(p) and FileAccess.file_exists(p):
+			seen[p] = true
 			out.append({"path": p, "name": p.get_file().get_basename(), "t": FileAccess.get_modified_time(p)})
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["t"]) > int(b["t"]))
 	return out
