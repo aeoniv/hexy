@@ -236,6 +236,7 @@ var _cast_spokes: Array[MeshInstance3D] = []
 var _cast_spoke_mats: Array[StandardMaterial3D] = []
 var _cast_spoke_beads: Array[MeshInstance3D] = []
 var _cast_spoke_bead_mats: Array[StandardMaterial3D] = []
+var _head_ve_q: Quaternion = Quaternion.IDENTITY  # (b188 restore)
 var _cast_glyph_rings: Array[MeshInstance3D] = []
 var _cast_glyph_ring_mats: Array[StandardMaterial3D] = []
 var _cast_glyph_crosses: Array[MeshInstance3D] = []
@@ -2465,7 +2466,8 @@ func place_body() -> void:
 			var r_mi: MeshInstance3D = _cast_glyph_rings[line_idx]
 			var x_mi: MeshInstance3D = _cast_glyph_crosses[line_idx]
 			var tv: int = cast_throws[line_idx]
-			if m_s <= 0.15 or (tv != 6 and tv != 9):
+			# (b188 restore) casting is geometry first: the o / x halos stay hidden, the cells say the throw
+			if true or m_s <= 0.15 or (tv != 6 and tv != 9):
 				r_mi.visible = false
 				x_mi.visible = false
 				continue
@@ -2695,7 +2697,8 @@ func _process(delta: float) -> void:
 	var w = wire
 	var spd: float = w.speed if w != null else 1.0
 	var dt: float = clampf(delta, 0.0, 0.25)
-	_flow = wrapf(_flow + dt * spd * 1.6, 0.0, TAU * 8.0)
+	# (b188 restore) the flow counter never wraps: a wrap at 8 TAU snapped every phase-driven part
+	_flow += dt * spd * 1.6
 	_tap_ripple = maxf(0.0, _tap_ripple - dt * 1.6)
 	_cast_pulse_amt = maxf(0.0, _cast_pulse_amt - dt * 1.8)
 	var target_m: float = 1.0 if cast_mode else 0.0
@@ -2740,10 +2743,18 @@ func _process(delta: float) -> void:
 		_pearl_ve.rotation = Vector3(_flow * 0.7, -_flow * 1.1, _flow * 0.5)
 	if _head_ve != null:
 		_update_head_ve_geometry(_flow, clip)
-		var rot_torus := Vector3(_flow * 0.45, _flow * 0.75, sin(_flow * 0.6) * 0.25)
-		# Canonical (1,1,1) isometric hexagonal Cuboctahedron view in Casting Mode!
-		var rot_cast := Vector3(0.615 + sin(_flow * 0.45) * 0.08, PI * 0.25 + cos(_flow * 0.35) * 0.08, 0.0)
-		_head_ve.rotation = rot_torus.lerp(rot_cast, cast_morph)
+		# (b188 restore) the head turns by integrated unit quaternions: no Euler spin-back when
+		# casting starts or ends, at any flow
+		var free_k: float = 1.0 - cast_morph
+		var dq := Quaternion.from_euler(Vector3(0.32 * dt * free_k, 0.58 * dt * free_k, 0.14 * cos(_flow * 0.5) * dt * free_k))
+		_head_ve_q = (_head_ve_q * dq).normalized()
+		if cast_morph > 0.01:
+			# canonical (1,1,1) isometric hexagonal Cuboctahedron view in Casting Mode
+			var q_cast := Quaternion.from_euler(Vector3(0.615 + sin(_flow * 0.38) * 0.06, PI * 0.25 + cos(_flow * 0.32) * 0.06, 0.0)).normalized()
+			if _head_ve_q.dot(q_cast) < 0.0:
+				q_cast = -q_cast
+			_head_ve_q = _head_ve_q.slerp(q_cast, (1.0 - exp(-dt * 5.5)) * cast_morph).normalized()
+		_head_ve.quaternion = _head_ve_q
 	if w == null:
 		return
 	brain_glow = clampf(w.glow_now(), 0.0, 1.0)
