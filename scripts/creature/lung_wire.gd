@@ -260,10 +260,10 @@ func set_imu(grav: Variant, gyro: Variant = null) -> void:
 ## Phase-delayed IMU whip offset (x = roll whip, y = pitch whip) for spine node k (0=head .. 8=tail2).
 func imu_whip(k: int) -> Vector2:
 	var lag: float = float(k) * 0.42
-	var wave: float = sin(torus_phase * 2.5 - lag) * (0.16 + imu_surge * 0.14)
+	var wave: float = sin(torus_phase * 2.0 - lag) * (0.16 + imu_surge * 0.14)
 	var gain: float = 0.45 + 0.12 * float(k)
 	var wx: float = imu_roll * gain - imu_yaw_rate * float(k) * 0.025 + wave
-	var wy: float = imu_pitch * gain - imu_pitch_rate * float(k) * 0.025 + cos(torus_phase * 2.5 - lag) * (0.10 + imu_surge * 0.10)
+	var wy: float = imu_pitch * gain - imu_pitch_rate * float(k) * 0.025 + cos(torus_phase * 2.0 - lag) * (0.10 + imu_surge * 0.10)
 	return Vector2(wx, wy)
 
 

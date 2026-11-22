@@ -104,8 +104,31 @@ func run() -> void:
 	check(b.cast_throws[5] == vals[5], "a second tap on a focused line never re-throws it")
 	b.on_user_click(Vector2.ZERO, 1900)
 	check(b.cast_mode and b.cast_focus_line == -1, "tapping the head while focused clears the focus first")
+	# Geometry-only check: zero external circles/crosses around cells in Casting Mode
+	var any_halo_vis: bool = false
+	for hi in range(6):
+		if b._cast_glyph_rings[hi].visible or b._cast_glyph_crosses[hi].visible:
+			any_halo_vis = true
+	check(not any_halo_vis, "casting geometry-first: external o/x halo rings & crosses stay hidden")
+	# Animation continuity check across Torus <-> Casting transition & >8*TAU monotonic _flow:
+	var prev_q: Quaternion = b._head_ve.quaternion
+	var prev_e: float = float(b._body_cells[0]["explode"])
+	var max_q_step: float = 0.0
+	var max_e_step: float = 0.0
+	b._flow = TAU * 7.95 # right before old wrapf boundary!
 	b.on_user_click(Vector2.ZERO, 2000)
 	check(not b.cast_mode, "tapping the head again returns to the torus")
+	for cf in range(40):
+		b._process(1.0 / 60.0)
+		var q_now: Quaternion = b._head_ve.quaternion
+		var d_q: float = prev_q.angle_to(q_now)
+		max_q_step = maxf(max_q_step, d_q)
+		prev_q = q_now
+		var e_now: float = float(b._body_cells[0]["explode"])
+		max_e_step = maxf(max_e_step, absf(e_now - prev_e))
+		prev_e = e_now
+	check(b._flow > TAU * 8.0 and max_q_step < 0.25 and max_e_step < 0.15,
+		"animation continuity: monotonic _flow crosses 8*TAU with zero snap (max_q=%.3f rad, max_e=%.3f)" % [max_q_step, max_e_step])
 	b.queue_free()
 	# the stage shows the long
 	StageScript.lung_home = true

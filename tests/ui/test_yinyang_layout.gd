@@ -121,6 +121,24 @@ func _run() -> void:
 
 	# the sky: two circles drawn (not on Connect: its clocks take them)
 	check(cube.sky_plan().size() == 2, "the Moon and the Sun/Earth circles drawn")
+	# Triple-Loop Caduceus Pathfinder: orbits Moon & Sun while hugging the Cube's outer bezel rim (never blocking inner Cube!)
+	var cad_min_cube: float = INF
+	var cad_top_y: float = INF
+	var cad_bot_y: float = -INF
+	var cad_has_east: bool = false
+	var cad_has_west: bool = false
+	for ci in range(120):
+		var cp: Vector2 = cube.caduceus_point(TAU * float(ci) / 120.0)
+		cad_min_cube = minf(cad_min_cube, cp.distance_to(cube.centre))
+		cad_top_y = minf(cad_top_y, cp.y)
+		cad_bot_y = maxf(cad_bot_y, cp.y)
+		if absf(cp.y - cube.centre.y) < cube.inner * 0.25:
+			if cp.x > cube.centre.x + cube.inner * 0.90:
+				cad_has_east = true
+			if cp.x < cube.centre.x - cube.inner * 0.90:
+				cad_has_west = true
+	check(cad_min_cube >= cube.inner * 0.90 and cad_top_y < Vector2(mc.c).y and cad_bot_y > Vector2(sc.c).y and cad_has_east and cad_has_west,
+		"Triple-Loop Caduceus Pathfinder: rings Moon & Sun and hugs East/West Cube bezel without blocking Cube face (min_d=%.1f >= %.1f)" % [cad_min_cube, cube.inner * 0.90])
 	screen.queue_free()
 	await process_frame
 	quit(1 if failed else 0)
