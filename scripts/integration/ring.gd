@@ -289,7 +289,30 @@ func _lap(nm: String) -> void:
 	_prof_t = t
 
 
+## (b187, A22 at 13.6 fps: one ring tick ~150 ms in one frame) the tick in three parts, each
+## its own frame in the app (hexy_view's spread): tick_a (the senses, the brain, the reading),
+## tick_mesh (the mesh pump), tick_b (rhythm, wire, together, the rest). tick() runs all three.
+var _pend: Dictionary = {}
+
+
 func tick(now_ms: int) -> Dictionary:
+	var a: Dictionary = tick_a(now_ms)
+	if _pend.is_empty():
+		return a
+	tick_mesh()
+	return tick_b()
+
+
+func tick_mesh() -> void:
+	if _pend.is_empty():
+		return
+	var t: int = Clock.now_us()
+	(_pend.sensed as Array).append_array(actions.after_step(_pend.state, int(_pend.now_ms)))
+	_pend["mesh_us"] = Clock.now_us() - t
+
+
+func tick_a(now_ms: int) -> Dictionary:
+	_pend = {}
 	_prof_t = Clock.now_us()
 	_prof_t0 = _prof_t
 	_prof_s = ""
@@ -311,8 +334,6 @@ func tick(now_ms: int) -> Dictionary:
 	brain.character.readout().last_feed_times = journal.last_feed_times()
 	var state: Dictionary = brain.step(sample)
 	_lap("brain_step")
-	sensed.append_array(actions.after_step(state, now_ms))
-	_lap("after_step")
 	# (lg1) THE HABITS EDGE (B9): the body's lean, the cells' levels one
 	# conductance step of this beat's dt ahead blended with the mushroom
 	# body's habits, reaches Pacing before it chooses the moving line. A line
@@ -395,6 +416,23 @@ func tick(now_ms: int) -> Dictionary:
 	last_tick["fly_drive"] = {"cx": fly.get("cx_activity"), "coherence": fly.get("coherence"),
 		"startle": fly.get("startle"), "is_startled": fly.get("is_startled"), "curl": fly.get("curl"),
 		"looming": fly.get("looming"), "heading": fly.get("heading_rad")}
+	_pend = {"now_ms": now_ms, "state": state, "sensed": sensed, "machine": machine, "X": judgement.X, "a_us": Clock.now_us() - _prof_t0}
+	return last_tick
+
+
+func tick_b() -> Dictionary:
+	if _pend.is_empty():
+		return last_tick
+	var now_ms: int = int(_pend.now_ms)
+	var state: Dictionary = _pend.state
+	var machine: Dictionary = _pend.machine
+	var judgement: Dictionary = {"X": _pend.X}
+	if int(_pend.get("mesh_us", 0)) > 20_000:
+		_prof_s += " after_step=%d" % (int(_pend.mesh_us) / 1000)
+	var spent: int = int(_pend.a_us) + int(_pend.get("mesh_us", 0))
+	_pend = {}
+	_prof_t = Clock.now_us()
+	_prof_t0 = _prof_t - spent  # the cost line sums the three parts, not the frames between
 	# Record the hour before constructing the wallet's history count.
 	_rhythm_feed(now_ms, machine)
 	last_tick.merge(tick_time.tick(rhythm.levels(), judgement.X), true)

@@ -864,6 +864,9 @@ func step() -> void:
 		return
 	if not _step_ring(now):
 		return
+	if ring.has_method("tick_mesh"):
+		ring.call("tick_mesh")
+	_ring_b()
 	_step_model(now)
 	_step_creature(now)
 	_step_screen(now)
@@ -875,7 +878,7 @@ func step() -> void:
 ## screen); step() above keeps the whole tick at once for the tests and the catch-up.
 var _spread: int = -1
 var _spread_now: int = 0
-const SPREAD_STAGES: int = 4
+const SPREAD_STAGES: int = 6
 ## The longest stage of the last spread tick (us) and its name: the hitch line reads it.
 var spread_worst: Array = [0, ""]
 
@@ -901,14 +904,17 @@ func _spread_frame() -> void:
 	if _spread < 0:
 		return
 	var t0: int = Clock.now_us()
-	var nm: String = ["ring", "model", "creature", "screen"][_spread]
+	var nm: String = ["ring", "ring_mesh", "ring_b", "model", "creature", "screen"][_spread]
 	match _spread:
 		0:
 			if not _step_ring(_spread_now):
 				return
-		1: _step_model(_spread_now)
-		2: _step_creature(_spread_now)
-		3: _step_screen(_spread_now)
+		# (b187) the ring's mesh pump and its second half, each on its own frame
+		1: ring.call("tick_mesh") if ring.has_method("tick_mesh") else null
+		2: _ring_b()
+		3: _step_model(_spread_now)
+		4: _step_creature(_spread_now)
+		5: _step_screen(_spread_now)
 	var us: int = Clock.now_us() - t0
 	if us > int(spread_worst[0]):
 		spread_worst = [us, nm]
@@ -927,14 +933,19 @@ func _step_ring(now: int) -> bool:
 		# (b181) the brain thread is mid-step: never wait on the main thread; next frame
 		ch.set("main_wants", true)
 		return false
-	last = ring.tick(now)
+	last = ring.tick_a(now) if ring.has_method("tick_a") else ring.tick(now)
 	if lk != null:
 		lk.unlock()
+	return true
+
+
+func _ring_b() -> void:
+	if ring.has_method("tick_b"):
+		last = ring.tick_b()
 	if not _off_sensed.is_empty():
 		last = last.duplicate()
 		last["sensed"] = _off_sensed + (last.get("sensed", []) as Array)
 		_off_sensed = []
-	return true
 
 
 func _step_model(now: int) -> void:
