@@ -39,7 +39,7 @@ import kotlin.math.max
  * `./gradlew exportAllAars` copies this string into addons/ixbody/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixbody/7"
+const val PLUGIN_VERSION = "ixbody/8"
 
 /**
  * BODY SENSE, first slice — the front camera, seen as four words and four
@@ -156,6 +156,55 @@ class IxBody(godot: Godot) : GodotPlugin(godot) {
 	 */
 	@UsedByGodot
 	fun plugin_version(): String = PLUGIN_VERSION
+
+	/**
+	 * (ixbody/8) A SECRET KEPT IN THE ANDROID KEYSTORE: an AES-256-GCM key generated inside
+	 * AndroidKeyStore (never exported) seals the value; the sealed bytes (IV + ciphertext,
+	 * base64) sit in this app's private SharedPreferences. Values are never logged.
+	 */
+	private val secretPrefs by lazy {
+		activity!!.getSharedPreferences("ix_secrets", android.content.Context.MODE_PRIVATE)
+	}
+
+	private fun secretKey(alias: String): javax.crypto.SecretKey {
+		val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+		(ks.getKey(alias, null) as? javax.crypto.SecretKey)?.let { return it }
+		val gen = javax.crypto.KeyGenerator.getInstance(android.security.keystore.KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+		gen.init(android.security.keystore.KeyGenParameterSpec.Builder(alias,
+			android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
+			.setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+			.setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+			.setKeySize(256).build())
+		return gen.generateKey()
+	}
+
+	@UsedByGodot
+	fun secret_put(alias: String, value: String): Boolean = try {
+		val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+		c.init(javax.crypto.Cipher.ENCRYPT_MODE, secretKey("ix_" + alias))
+		val sealed = c.iv + c.doFinal(value.toByteArray(Charsets.UTF_8))
+		secretPrefs.edit().putString(alias, android.util.Base64.encodeToString(sealed, android.util.Base64.NO_WRAP)).commit()
+	} catch (e: Exception) {
+		Log.w("IxBody", "secret_put failed: " + e.javaClass.simpleName)
+		false
+	}
+
+	@UsedByGodot
+	fun secret_get(alias: String): String = try {
+		val b64 = secretPrefs.getString(alias, null)
+		if (b64 == null) "" else {
+			val sealed = android.util.Base64.decode(b64, android.util.Base64.NO_WRAP)
+			val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+			c.init(javax.crypto.Cipher.DECRYPT_MODE, secretKey("ix_" + alias), javax.crypto.spec.GCMParameterSpec(128, sealed, 0, 12))
+			String(c.doFinal(sealed, 12, sealed.size - 12), Charsets.UTF_8)
+		}
+	} catch (e: Exception) {
+		Log.w("IxBody", "secret_get failed: " + e.javaClass.simpleName)
+		""
+	}
+
+	@UsedByGodot
+	fun secret_clear(alias: String): Boolean = secretPrefs.edit().remove(alias).commit()
 
 	/**
 	 * `Double::class.javaObjectType`, NOT `Double::class.java`.

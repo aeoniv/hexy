@@ -98,7 +98,7 @@ const BodyAdapterScript = preload("res://scripts/logic/senses/adapters/body_adap
 ## THE AAR THIS SCRIPT WAS WRITTEN AGAINST. Compared with the plugin's own
 ## `plugin_version()` at attach; see `scripts/seam.gd` for why a mismatch is
 ## worth a loud line and a degrade rather than a shrug.
-const NEEDS := "ixbody/7"
+const NEEDS := "ixbody/8"
 
 ## How many numbers a body is: 33 landmarks of (x, y, z, visibility).
 const POSE_POINTS := 33
