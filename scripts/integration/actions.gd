@@ -3196,6 +3196,7 @@ func _open_settings() -> Dictionary:
 # -- the seam -------------------------------------------------------------------
 
 func act(id: String, args: Dictionary = {}) -> Dictionary:
+	_wire_slow.clear()  # (b186) an act may change what the slow reads hold: read them fresh next tick
 	if not IDS.has(id):
 		return {"ok": false, "reason": "not built: %s" % id}
 	_packs = {}  # an action may change what is on the device
@@ -3541,12 +3542,27 @@ func radar_facing() -> Dictionary:
 	return place.facing() if place != null and place.has_method("facing") else {}
 
 
+## (b186, A22 fps: the ring's 'wire' lap ~100 ms, 'after_step' ~80 ms) what changes slowly
+## (the birth Moon, the add-on share, the lanes' view, today's figure) is read once a WIRE_SLOW_MS.
+const WIRE_SLOW_MS: int = 1000
+var _wire_slow_ms: int = -1000000
+var _mesh_slow_ms: int = -1000000
+var _wire_slow: Dictionary = {}
+
+
+static func slow_due(last_ms: int, now_ms: int) -> bool:
+	return now_ms - last_ms >= WIRE_SLOW_MS or now_ms < last_ms
+
+
 func _wire_mesh_tick(_state: Dictionary, now_ms: int) -> void:
 	var r: Object = ring()
 	var facing: Dictionary = radar_facing()
 	r.mesh.set_facing(facing)
+	var mesh_slow: bool = slow_due(_mesh_slow_ms, now_ms)
+	if mesh_slow:
+		_mesh_slow_ms = now_ms
 	# (gd6) my birth Moon rides the hello so the friend's Connect draws both Moons
-	if r.mesh.has_method("set_moon"):
+	if mesh_slow and r.mesh.has_method("set_moon"):
 		var bf: Variant = r.tick_time.birth_figure() if r.get("tick_time") != null else null
 		var mo: Variant = ((bf as Dictionary).get("design", {}) as Dictionary).get("moon") if bf is Dictionary else null
 		r.mesh.set_moon([int(mo["king_wen"]), int(mo["line"])] if mo is Dictionary else [])
@@ -3559,7 +3575,7 @@ func _wire_mesh_tick(_state: Dictionary, now_ms: int) -> void:
 			if bool(peer.linked) and bool(peer.direct):
 				wallet_exchange.retry(String(peer.id))
 				skill_exchange.retry_peer(String(peer.id))
-	if skill_exchange != null:
+	if skill_exchange != null and mesh_slow:
 		for peer: Dictionary in r.mesh.peers():
 			var peer_id: String = String(peer.get("id", ""))
 			var names: Array = peer.get("skills", []) if peer.get("skills") is Array else []
@@ -3577,9 +3593,14 @@ func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
 	out["quiet"] = quiet_view()
 	# (ad2) The add-on share hears this ring's mesh; its lines and offers are the key `addon_share`.
 	var rr: Object = ring()
+	var slow: bool = slow_due(_wire_slow_ms, now_ms)
+	if slow:
+		_wire_slow_ms = now_ms
 	if rr != null and rr.get("addon_host") != null and rr.addon_host.share != null:
-		rr.addon_host.share.bind(rr.mesh)
-		out["addon_share"] = rr.addon_host.share.view()
+		if slow or not _wire_slow.has("addon_share"):
+			rr.addon_host.share.bind(rr.mesh)
+			_wire_slow["addon_share"] = rr.addon_host.share.view()
+		out["addon_share"] = _wire_slow["addon_share"]
 	if state.get("open") is Array and (state.open as Array).size() == 6:
 		_corner(CornersScript.born(corners, true))
 	if out.get("ask") is Dictionary and not (out.ask as Dictionary).is_empty() and not asked().is_empty():
@@ -3598,7 +3619,8 @@ func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
 			_line_was_open[i] = open_now
 			if was_open != open_now:
 				_save_corners()
-	_corner(CornersScript.aligned_today(corners, ring().journal.today_figure(Clock.wall_now_ms()), state.get("X")))
+	if slow:
+		_corner(CornersScript.aligned_today(corners, ring().journal.today_figure(Clock.wall_now_ms()), state.get("X")))
 	_ensure_wallet()
 	var r: Object = ring()
 	var on: bool = String(mesh_view().state) == "on"
@@ -3620,7 +3642,9 @@ func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
 		r.mesh.local_geo = own_fix
 	out["geo"] = own_fix if not own_fix.is_empty() else null
 	# (port batch 2) the original lanes, read for Share (net_shell.view()).
-	out["net"] = r.mesh.net_shell.view() if on and r.mesh.get("net_shell") != null else null
+	if slow or not _wire_slow.has("net"):
+		_wire_slow["net"] = r.mesh.net_shell.view() if on and r.mesh.get("net_shell") != null else null
+	out["net"] = _wire_slow["net"] if on else null
 	out["room_time"] = r.mesh.room_time() if on else null
 	out["gathering"] = r.mesh.gathering() if on else null
 	out["seats"] = r.senses.seats()
