@@ -157,6 +157,11 @@ const CHIRP_MIN_GAP_MS := 1000
 ## twice a second, which is fast enough for a swarm to turn together and slow
 ## enough that a pocketful of phones is not a radio.
 const BIO_PERIOD_MS := 500
+## (b194, b193 phones: a round's request reached the other phone 40-100 s late) the phone's links
+## are BLE only (ixmesh/10+): a signed bio beat twice a second queued ahead of every message;
+## over BLE the beat goes out once every BIO_PERIOD_BLE_MS.
+const BIO_PERIOD_BLE_MS := 4000
+var bio_period_ms: int = BIO_PERIOD_BLE_MS if OS.get_name() == "Android" else BIO_PERIOD_MS
 
 var fabric: MeshFabric = null
 var clock := WireClock.new()
@@ -282,6 +287,8 @@ func start(who: String) -> Error:
 	_who = who
 	if fabric == null:
 		fabric = MeshFabric.new()
+		# (b194) the hello, the clock kinds and the wallet / control wire go ahead of routine beats
+		fabric.priority_kinds = PackedStringArray([MeshFabric.LINK_KIND, WIRE_KIND_WALLET, WIRE_KIND_CHAT, "chirp", "ready", "arrival", "clock", "rave"])
 		add_child(fabric)
 		fabric.add_transport(link)
 		fabric.fabric_event.connect(_on_fabric_event)
@@ -1021,7 +1028,7 @@ func _bio_beat(now: int) -> void:
 		return
 	if now < _bio_next_ms:
 		return
-	_bio_next_ms = now + BIO_PERIOD_MS
+	_bio_next_ms = now + bio_period_ms
 	var fly: Dictionary = _fly_state()
 	if fly.is_empty():
 		return

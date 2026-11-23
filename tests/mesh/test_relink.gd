@@ -102,7 +102,7 @@ func _test_plugin_relink() -> void:
 	check(body.contains("lostAtMs[name] = now()") and body.contains("restartRadios(\"disconnect\")"),
 		"every disconnect keeps the Hexy as a known peer and restarts the radios at once")
 	var restart: int = kt.find("private fun restartRadios(why: String)")
-	var rbody: String = kt.substr(restart, 900) if restart >= 0 else ""
+	var rbody: String = kt.substr(restart, 1600) if restart >= 0 else ""
 	check(rbody.contains("c.stopAdvertising()") and rbody.contains("c.stopDiscovery()") and rbody.contains("beginRadios(generation, restart = true)")
 		and not rbody.contains("stopAllEndpoints"),
 		"the restart puts advertising and discovery up again and leaves the other links alone")

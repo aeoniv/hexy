@@ -2453,7 +2453,9 @@ func _meet_heard(peer: String, msg: Dictionary) -> void:
 	if not _whole_wire(msg.get("t")):
 		Proof.raw("meet_chirp skip peer=%s why=no instant" % peer.left(8))
 		return
-	Proof.raw("meet_chirp recv peer=%s t=%d" % [peer.left(8), int(msg["t"])])
+	# (b194) the request's travel time on the room clock: its send instant against now
+	var rn: Variant = room_now()
+	Proof.raw("meet_chirp recv peer=%s t=%d travel_ms=%s" % [peer.left(8), int(msg["t"]), str(int(float(rn) - float(msg["t"]))) if rn != null else "?"])
 	_met_chirp[peer] = true
 	range_state[peer] = "measuring"
 	_meet = {"peer": peer, "t": int(msg["t"])}

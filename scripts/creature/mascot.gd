@@ -74,7 +74,9 @@ static func friend_of(peers: Variant) -> Dictionary:
 			var d: Variant = (p as Dictionary).get("d")
 			if (d is int or d is float) and int(d) <= IN_TUNE:
 				var b: Variant = (p as Dictionary).get("bearing")
-				var w: int = int((p as Dictionary).get("wedge", -1))
+				# (b194, b187: 530 errors "int(null)" stopped mascot_tick) a wedge the way Connect.wedge_of reads it
+				var wv: Variant = (p as Dictionary).get("wedge")
+				var w: int = int(wv) if ((wv is int or wv is float) and is_finite(float(wv)) and float(wv) >= 0.0 and float(wv) < 8.0) else -1
 				var rad: float = deg_to_rad(float(b)) if (b is int or b is float) else (float(w) * PI / 3.0 if w >= 0 else 0.0)
 				return {"near": true, "bearing": wrapf(rad, -PI, PI)}
 	return {"near": false, "bearing": 0.0}
