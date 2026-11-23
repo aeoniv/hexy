@@ -209,6 +209,10 @@ static func cause_text(c: Dictionary) -> String:
 	var cs: PackedStringArray = []
 	for k in c.get("coins", []):
 		cs.append("3" if int(k) == 1 else "2")
+	if c.has("tap_ms"):
+		# (b190, owner: "Cast by clicking on Hexy, shake isn't practical") a line is a tap on Hexy
+		return "Line %d: tap after %d ms, brain %.2f -> coins %s -> %d %s" % [int(c.line), int(c.tap_ms),
+			float(c.brain), " ".join(cs), int(c.value), line_name(int(c.value))]
 	return "Line %d: shake %.1f, brain %.2f -> coins %s -> %d %s" % [int(c.line), float(c.strength),
 		float(c.brain), " ".join(cs), int(c.value), line_name(int(c.value))]
 
@@ -256,6 +260,19 @@ class Session:
 		var v: int = Cast.line_of(coins)
 		throws.append(v)
 		var c: Dictionary = {"line": throws.size(), "strength": strength, "brain": brain, "salt": salt,
+			"coins": coins, "value": v}
+		causes.append(c)
+		return c
+
+	## (b190) One tap on Hexy: its cause {line, tap_ms, brain, salt, coins, value}, or {} when final.
+	## The coins are the tap's timing (ms since the last tap or the start) and the brain now.
+	func tap(tap_ms: int, brain: float, salt: int) -> Dictionary:
+		if done():
+			return {}
+		var coins: Array[int] = Cast.coins_of(float(maxi(1, tap_ms)) / 7.0 + SHAKE_MIN, brain, salt ^ tap_ms)
+		var v: int = Cast.line_of(coins)
+		throws.append(v)
+		var c: Dictionary = {"line": throws.size(), "tap_ms": tap_ms, "strength": float(tap_ms), "brain": brain, "salt": salt,
 			"coins": coins, "value": v}
 		causes.append(c)
 		return c

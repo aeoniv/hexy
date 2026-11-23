@@ -250,6 +250,16 @@ var _meridian_mesh: ImmediateMesh = null
 var _glass_mat: ShaderMaterial = null
 var _eye_mat: ShaderMaterial = null
 var _flow: float = 0.0
+var _cast_clock: float = 0.0
+var _head_cur_alpha: float = 0.14
+var _head_cur_explode: float = 0.12
+var _c_pos: Array[Vector3] = []
+var _c_rot: Array[Quaternion] = []
+var _c_sc: Array[float] = []
+var _c_init: bool = false
+var _limb_cur_sh: Array[Vector3] = []
+var _limb_cur_el: Array[Vector3] = []
+var _limb_cur_pw: Array[Vector3] = []
 var _surge_left: float = 0.0
 var _bone_c_local: Dictionary = {}
 var _model_off: Vector3 = Vector3.ZERO
@@ -1635,12 +1645,12 @@ func _build_rdve_dual_cells() -> void:
 	_update_rdve_dual_cells()
 
 
-## Updates all 6 Body RD-Explode x VE-Jitterbug cells every frame (zero allocation):
-## - 7 (Yang):      RD sealed (e=0.0)   + VE Cuboctahedron (0 deg)   -> solid cyan crystal
-## - 8 (Yin):       RD exploded (e=1.0) + VE Octahedron (56 deg)     -> floating radial crown + coiled sapphire core
-## - x6 (Yin->Yang): RD implodes (1->0) + VE untwists (56->22.2->0)  -> golden fusion
-## - o9 (Yang->Yin): RD explodes (0->1) + VE coils (0->22.2->56)     -> golden-azure burst
-func _update_rdve_dual_cells() -> void:
+## Updates all 6 Body RD-Explode x VE-Jitterbug cells every frame (zero allocation, C1 damped!):
+## - 7 (Yang):       RD sealed (e=0.0)   + VE Cuboctahedron (0 deg)   -> solid cyan crystal
+## - 8 (Yin):        RD exploded (e=1.0) + VE Octahedron (56 deg)     -> floating radial crown + coiled sapphire core
+## - x6 (Yin->Yang): RD implodes (1->0)  + VE untwists (56->22.2->0)  -> champagne-gold fusion
+## - o9 (Yang->Yin): RD explodes (0->1)  + VE coils (0->22.2->56)     -> champagne-gold burst
+func _update_rdve_dual_cells(dt: float = 0.0) -> void:
 	if _body_cells.size() < 6 or _ve_oct_frames.size() < 8 or _rd_face_bases.size() < 12:
 		return
 	var in_cast: bool = cast_mode or cast_morph > 0.25
@@ -1650,13 +1660,14 @@ func _update_rdve_dual_cells() -> void:
 	var r_tri_unit: float = 1.0 / sqrt(3.0)
 	var c120: float = -0.5
 	var s120: float = 0.8660254
+	var k_kin: float = (1.0 - exp(-dt * 6.5)) if dt > 0.0 else 1.0
 
 	for line_idx in range(6):
 		var cell: Dictionary = _body_cells[line_idx]
 		var r_rd: float = float(cell["r_rd"])
 		var r_ve: float = float(cell["r_ve"])
-		var explode: float = 0.0
-		var twist_norm: float = 0.0
+		var target_explode: float = 0.0
+		var target_twist: float = 0.0
 		var is_mov: bool = false
 		var is_ghost: bool = false
 		var is_yang_now: bool = true
@@ -1665,28 +1676,26 @@ func _update_rdve_dual_cells() -> void:
 		if in_cast:
 			tv = cast_throws[line_idx]
 			if tv == 7:
-				explode = 0.0
-				twist_norm = 0.0
+				target_explode = 0.0
+				target_twist = 0.0
 				is_yang_now = true
 			elif tv == 8:
-				explode = 1.0
-				twist_norm = 1.0
+				target_explode = 1.0
+				target_twist = 1.0
 				is_yang_now = false
 			elif tv == 6:
-				# x6 Old Yin (0 -> 1): implodes RD shut & untwists VE open!
-				explode = 1.0 - cast_phase
-				twist_norm = 1.0 - cast_phase
+				target_explode = 1.0 - cast_phase
+				target_twist = 1.0 - cast_phase
 				is_mov = true
 				is_yang_now = cast_phase >= 0.50
 			elif tv == 9:
-				# o9 Old Yang (1 -> 0): explodes RD outward & coils VE tight!
-				explode = cast_phase
-				twist_norm = cast_phase
+				target_explode = cast_phase
+				target_twist = cast_phase
 				is_mov = true
 				is_yang_now = cast_phase < 0.50
 			else:
-				explode = 0.28
-				twist_norm = 0.40
+				target_explode = 0.28
+				target_twist = 0.40
 				is_ghost = true
 		else:
 			var is_fed: bool = ((fresh_bits >> line_idx) & 1) == 1
@@ -1695,22 +1704,27 @@ func _update_rdve_dual_cells() -> void:
 			is_ghost = not is_fed
 			is_yang_now = is_yang_b
 			if is_mov:
-				var p_mov: float = 0.5 - 0.5 * cos(_flow * 1.35)
-				explode = p_mov
-				twist_norm = p_mov
+				var p_mov: float = 0.5 - 0.5 * cos(_flow * 1.15)
+				target_explode = p_mov
+				target_twist = p_mov
 			elif not is_fed:
-				explode = 0.24
-				twist_norm = 0.38
+				target_explode = 0.24
+				target_twist = 0.38
 			elif is_yang_b:
-				explode = 0.02 + 0.02 * sin(_flow * 1.6 + float(line_idx))
-				twist_norm = 0.0
+				target_explode = 0.02 + 0.02 * sin(_flow * 1.4 + float(line_idx))
+				target_twist = 0.0
 			else:
-				explode = 0.88 + 0.06 * sin(_flow * 1.6 + float(line_idx))
-				twist_norm = 0.94
+				target_explode = 0.88 + 0.05 * sin(_flow * 1.4 + float(line_idx))
+				target_twist = 0.94
 
-		var alpha: float = twist_norm * deg_to_rad(56.0)
+		var target_alpha: float = target_twist * deg_to_rad(56.0)
+		var eff_k: float = 1.0 if (not bool(cell.get("inited", false)) or dt <= 0.0) else k_kin
+		var explode: float = lerpf(float(cell["explode"]), target_explode, eff_k)
+		var alpha: float = lerpf(float(cell["alpha"]), target_alpha, eff_k)
 		cell["explode"] = explode
 		cell["alpha"] = alpha
+		cell["inited"] = true
+		var twist_norm: float = clampf(alpha / deg_to_rad(56.0), 0.0, 1.0)
 
 		var is_foc: bool = in_cast and (cast_focus_line == line_idx)
 		var is_ying_p: bool = has_focus and (line_idx == ying_line)
@@ -2043,11 +2057,13 @@ func _rest_of(mi: Node3D) -> Transform3D:
 
 
 ## The stage's plane in world units; the body's spacing follows its width.
+## Never resets an active curved trail so periodic tick refreshes / layout syncs never teleport the body!
 func set_scene(world: Vector2) -> void:
 	scene_size = world
 	spacing = world.x * BODY_SPAN_W * 1.12 / float(TRAIL_PARTS.size() - 1) / 1.0
 	_part_scale = spacing / OVERLAP / _carrier_size
-	_reset_trail()
+	if _trail_n == 0:
+		_reset_trail()
 
 
 func set_target(world: Vector2) -> void:

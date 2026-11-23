@@ -64,6 +64,12 @@ func frame(g: Node, a: Vector3, ms: int = 20) -> void:
 	g._process(float(ms) / 1000.0)
 
 
+## (b190, owner: cast by tapping Hexy) one tap on Hexy while the coil is up.
+func tap_hexy(g: Node, st: Object, gap_ms: int) -> void:
+	now += gap_ms
+	st.hexy_cast_tap.emit({"mode": "casting", "line": 1})
+
+
 func shake_once(g: Node, peak: float) -> void:
 	frame(g, Vector3(0, peak, 0))
 	frame(g, Vector3(0, peak * 0.8, 0))
@@ -95,15 +101,16 @@ func _initialize() -> void:
 	frame(g, accel)
 	# start: a tap on Hexy
 	st.hexy_cast_tap.emit({"mode": "casting", "line": 0})
-	check(g.casting() and String(g.session.source) == "tap" and texts(m)[-1].begins_with("Shake the phone"), "a tap on Hexy starts the cast and asks for shakes")
-	# a weak wobble is no line
-	shake_once(g, 13.0)
-	check(g.session.throws.is_empty() and lung.landed.is_empty(), "a wobble under the shake threshold lands nothing")
-	for i in range(6):
-		shake_once(g, 20.0 + i * 1.7)
-	check(not g.casting() and g.session.throws.size() == 6 and lung.landed.size() == 6, "six shakes land six lines in the coil")
+	check(g.casting() and String(g.session.source) == "tap" and g.session.throws.size() == 1
+		and texts(m).any(func(t): return String(t).begins_with("Tap Hexy once for each line")), "the first tap on Hexy starts the cast and throws the first line")
+	shake_once(g, 25.0)
+	check(g.session.throws.size() == 1, "a shake throws nothing: casting is by taps")
+	for i in range(5):
+		tap_hexy(g, st, 300 + i * 90)
+	check(not g.casting() and g.session.throws.size() == 6 and lung.landed.size() == 6, "six taps land six lines in the coil")
+	check(not texts(m).any(func(t): return String(t).contains("Shake the phone")), "no shake prompt")
 	var cause_lines: Array = texts(m).filter(func(t): return String(t).begins_with("Line "))
-	check(cause_lines.size() == 6 and String(cause_lines[0]).contains("brain 0.42") and String(cause_lines[0]).contains("coins"), "each line's cause in chat: " + String(cause_lines[0]))
+	check(cause_lines.size() == 6 and String(cause_lines[0]).contains("brain 0.42") and String(cause_lines[0]).contains("tap after") and String(cause_lines[0]).contains("coins"), "each line's cause in chat: " + String(cause_lines[0]))
 	var r: Dictionary = g.session.result()
 	var res_drop: Dictionary = m._said.filter(func(d): return String(d.text).begins_with("%d %s" % [int(r.number), r.name]))[0]
 	check(not res_drop.is_empty() and (res_drop.sub as Array)[0] == String(r.reading) and res_drop.buttons == ["Explore"], "the result: names, numbers, moving lines, reading")
@@ -128,7 +135,7 @@ func _initialize() -> void:
 	# a typed question starts a cast; Skip records a skip
 	check(g.typed("Should I call her?") and g.casting() and String(g.session.question) == "Should I call her?", "a question typed in chat starts the cast")
 	for i in range(6):
-		shake_once(g, 22.0 + i)
+		tap_hexy(g, st, 250 + i * 50)
 	g.chip(String(m._said[-1].id), "Skip")
 	check(g.quest.is_empty() and String(g.moves.rows("quest")[-1].result) == "skip", "Skip is journaled")
 	# the rhythm's dip: Hexy offers a cast
@@ -140,8 +147,9 @@ func _initialize() -> void:
 	g.session = null
 	# explore
 	check(g.typed("explore") and String(g.session.source) == "explore", "Explore asks for a toss")
+	check(texts(m)[-1].begins_with("Explore: tap Hexy 6 times"), "explore asks for taps, not shakes")
 	for i in range(6):
-		shake_once(g, 24.0 + i)
+		tap_hexy(g, st, 400 + i * 30)
 	var e: Dictionary = g.explore.duplicate()
 	check(not e.is_empty() and ring.explore_goal.get("deg") == float(e.deg) and String(ring.explore_goal.src) == "explore", "the goal goes to the ring: the radar's heading ring points %d deg" % int(e.deg))
 	m.tick = {"compass": float(e.deg) + 10.0}
