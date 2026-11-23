@@ -1126,10 +1126,15 @@ func tap(p: Vector2) -> void:
 		else:
 			_emit("face", {"do": "sense_close", "outside": true})
 		return
-	# When Hexy is in the screen-filling casting coil, route taps to cast_tap()
+	# (b190, b189 A22: the casting coil swallowed the taps on Teach's cells) while Hexy casts, a
+	# face's cell still takes its tap; only a tap on Hexy's own body goes to the cast
 	if creature_stage != null and creature_stage.has_method("is_casting") and bool(creature_stage.call("is_casting")):
-		creature_stage.call("cast_tap", p, size)
-		return
+		if in_face(p) and not face_action_at(p).is_empty():
+			_emit("face", face_action_at(p))
+			return
+		if not creature_stage.has_method("hit_hexy") or bool(creature_stage.call("hit_hexy", p, size)):
+			creature_stage.call("cast_tap", p, size)
+			return
 	var st: int = int(model.get("state"))
 	var tf: int = tile_at(p)
 	if tf >= 0:

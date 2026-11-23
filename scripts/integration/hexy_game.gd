@@ -83,6 +83,13 @@ var goal_path: String = "user://journal/goal.json"
 ## (step 8) the peers' hexagrams heard {id: hex}, the last send per peer, the mesh bound
 var bond_heard: Dictionary = {}
 var _bond_sent: Dictionary = {}
+## (b190, b189 A22: the bond quest paid +25 XP every few seconds) "<peer>|<local day>" -> true:
+## a bond quest with a peer is offered and paid once a day.
+var bond_paid: Dictionary = {}
+
+
+func _bond_key(peer: String) -> String:
+	return "%s|%s" % [peer, Clock.the().local_date_of(int(now_of.call()))]
 var _mesh_bound: Object = null
 var mesh_of: Callable = Callable()
 ## (b184 b, d) the offline Qwen (Mnn) and the optional online model
@@ -649,7 +656,8 @@ func _process(_delta: float) -> void:
 	if not quest.is_empty() and String(quest.get("check", "")) == "pose":
 		_pose_step(dt)
 	elif not quest.is_empty() and String(quest.get("lens", "")) == "bond":
-		if not bool(quest.get("mine_done", false)) and bond_checked(quest, _sense_view()):
+		# (b190) a step never finishes in the tick it starts
+		if not bool(quest.get("mine_done", false)) and now > int(quest.get("given_ms", now)) and bond_checked(quest, _sense_view()):
 			_bond_local_done(false)
 	elif not quest.is_empty() and QuestScript.checked(quest, _sense_view()):
 		_quest_end("done", true)
@@ -1066,6 +1074,8 @@ func bond_hear(peer: String, msg: Dictionary) -> void:
 		var mine: int = hex_now()
 		if mine < 0 or (String(quest.get("lens", "")) == "bond" and String(quest.get("peer", "")) == peer):
 			return
+		if bond_paid.has(_bond_key(peer)):
+			return
 		var rel: Dictionary = RelationScript.relate(_my_id(), mine, peer, int(msg.hex))
 		if String(rel.pair_id) == "":
 			return
@@ -1075,6 +1085,7 @@ func bond_hear(peer: String, msg: Dictionary) -> void:
 		q["pair"] = String(rel.pair_id)
 		q["hex"] = mine
 		q["to"] = int(msg.hex) & 63
+		q["given_ms"] = int(now_of.call())
 		print("hexy proof: game_bond_quest kind=%s line=%d mask=%d" % [String(q.bond), int(q.line), int(rel.changing_mask)])
 		_give(q)
 		# answer at once so the other phone offers the same quest
@@ -1086,6 +1097,7 @@ func bond_hear(peer: String, msg: Dictionary) -> void:
 		quest["peer_done"] = true
 		print("hexy proof: game_bond_peer_done")
 		if bool(quest.get("mine_done", false)):
+			bond_paid[_bond_key(peer)] = true
 			_quest_end("done", true)
 
 
@@ -1101,6 +1113,7 @@ func _bond_local_done(tapped: bool) -> Dictionary:
 			me.call("send_wallet", String(quest.peer), {"m": BOND_DONE_M, "pair": String(quest.pair)})
 		print("hexy proof: game_bond_mine_done")
 	if bool(quest.get("peer_done", false)):
+		bond_paid[_bond_key(String(quest.get("peer", "")))] = true
 		return _quest_end("done", true)
 	if tapped:
 		say("Done here. Waiting for your friend's phone to feel it too.")
