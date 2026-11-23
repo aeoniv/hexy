@@ -358,8 +358,17 @@ const METRIC_FIELD: float = 0.70
 const UNKNOWN_FRAC: float = 0.80
 
 
+## (b190, owner: no neighbour ever showed; a friend at 0.2 m sat at 0.05 of the radius, under
+## the creature, which covers ~0.35) 0..10 m map onto METRIC_IN..METRIC_OUT of the radius.
+const METRIC_IN: float = 0.40
+const METRIC_OUT: float = 0.76
+## A range older than this is drawn faded (it is re-measured every 30 s while linked).
+const RANGE_STALE_MS: int = 75000
+
+
 static func metric_frac(d: float) -> float:
-	return minf(UNKNOWN_FRAC - 0.04, log(1.0 + maxf(0.0, d)) / log(1.0 + METRIC_MAX_M) * METRIC_FIELD)
+	var t: float = clampf(log(1.0 + maxf(0.0, d)) / log(1.0 + METRIC_MAX_M), 0.0, 1.0)
+	return METRIC_IN + (METRIC_OUT - METRIC_IN) * t
 
 
 static func compass_angle(peer_deg: Variant, my_deg: Variant) -> Variant:
@@ -384,7 +393,7 @@ static func range_label(known: bool, d: Variant, state: String) -> String:
 ## the blip (turned by my compass when I have one: the rose is heads-up); without one the blip keeps
 ## its layout slot, which claims no direction ("by": "slot"). The peer's own compass is only its
 ## nose (where its phone points against mine), never its place.
-static func metric(shown: Array, ranges: Dictionary, my_deg: Variant, states: Dictionary = {}, bearings: Dictionary = {}) -> Dictionary:
+static func metric(shown: Array, ranges: Dictionary, my_deg: Variant, states: Dictionary = {}, bearings: Dictionary = {}, now_ms: int = -1) -> Dictionary:
 	var rings: Array = []
 	for r: float in METRIC_RINGS_M:
 		rings.append({"m": r, "frac": metric_frac(r)})
@@ -408,7 +417,11 @@ static func metric(shown: Array, ranges: Dictionary, my_deg: Variant, states: Di
 			"nose_deg": nose,
 			"label": range_label(known, (r as Dictionary).get("m") if known else null, String(states.get(id, ""))),
 			"retry": not known and String(states.get(id, "")) == "failed",
-			"by": String((b as Dictionary).get("src", "")) if measured else "slot"}
+			"by": String((b as Dictionary).get("src", "")) if measured else "slot",
+			# (b190) no measured bearing: the dot is hollow and claims no direction
+			"hollow": not measured,
+			# (b190) a stale range fades
+			"stale": known and now_ms >= 0 and (r as Dictionary).get("at_ms") != null and now_ms - int((r as Dictionary)["at_ms"]) > RANGE_STALE_MS}
 	return {"rings": rings, "unknown_frac": UNKNOWN_FRAC, "marks": marks_out}
 
 
@@ -728,7 +741,7 @@ static func view(m: Object) -> Dictionary:
 		var pb: Dictionary = GoalBearing.peer_bearing(m.tick, peer_row(m, String(mk["id"])))
 		if not pb.is_empty():
 			bearings[String(mk["id"])] = pb
-	out["metric"] = metric(shown, rng if rng is Dictionary else {}, heading, rstate if rstate is Dictionary else {}, bearings)
+	out["metric"] = metric(shown, rng if rng is Dictionary else {}, heading, rstate if rstate is Dictionary else {}, bearings, int(Clock.now_ms()))
 	var brain: Variant = m.tick.get("heading")
 	out["brain_deg"] = fposmod(float(brain), 360.0) if (brain is float or brain is int) and is_finite(float(brain)) else null
 	# the rim's bump IS the brain's compass cells (world-fixed), lit where they are active

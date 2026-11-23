@@ -80,7 +80,7 @@ func _range() -> void:
 
 
 func _metric_and_compass() -> void:
-	check(Connect.metric_frac(10.0) == Connect.METRIC_FIELD and Connect.metric_frac(1.0) < Connect.metric_frac(3.0)
+	check(absf(Connect.metric_frac(10.0) - Connect.METRIC_OUT) < 1e-6 and Connect.metric_frac(1.0) < Connect.metric_frac(3.0)
 		and Connect.metric_frac(3.0) < Connect.metric_frac(10.0) and Connect.metric_frac(50.0) < Connect.UNKNOWN_FRAC,
 		"the metric radius grows with the distance; past 10 m it stays inside the unknown ring")
 	check(Connect.compass_angle(100.0, 40.0) == 60.0 and Connect.compass_angle(10.0, 350.0) == 20.0 and Connect.compass_angle(null, 40.0) == null,

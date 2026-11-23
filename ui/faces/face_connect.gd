@@ -229,10 +229,14 @@ func _mark(mk: Dictionary, at: Dictionary) -> void:
 	if not direct:
 		circle(p, (MARK_UNITS + 1.5) * uu, Color(MARK, 0.14 * light), true)
 		circle(p, (MARK_UNITS + 0.75) * uu, Color(MARK, 0.22 * light), true)
-	Radar.mark(self, p, light, bool(mk["hollow"]))
 	var met: Variant = null
 	if view.get("metric") is Dictionary:
 		met = ((view["metric"] as Dictionary).get("marks", {}) as Dictionary).get(String(mk["id"]))
+	# (b190) no measured bearing: hollow, no direction claimed; a stale range: faded
+	var hollow: bool = bool(mk["hollow"]) or (met is Dictionary and bool((met as Dictionary).get("known", false)) and bool((met as Dictionary).get("hollow", false)))
+	if met is Dictionary and bool((met as Dictionary).get("stale", false)):
+		light *= 0.4
+	Radar.mark(self, p, light, hollow)
 	if met is Dictionary:
 		# (connect refactor) a small nose toward where its phone points (its compass against mine);
 		# none without a compass on both phones
