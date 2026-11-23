@@ -1129,11 +1129,13 @@ func tap(p: Vector2) -> void:
 	# (b190, b189 A22: the casting coil swallowed the taps on Teach's cells) while Hexy casts, a
 	# face's cell still takes its tap; only a tap on Hexy's own body goes to the cast
 	if creature_stage != null and creature_stage.has_method("is_casting") and bool(creature_stage.call("is_casting")):
-		if in_face(p) and not face_action_at(p).is_empty():
-			_emit("face", face_action_at(p))
-			return
+		# a tap on Hexy's own body throws a line (the owner's cast: tap Hexy); anywhere else a
+		# face's cell takes it
 		if not creature_stage.has_method("hit_hexy") or bool(creature_stage.call("hit_hexy", p, size)):
 			creature_stage.call("cast_tap", p, size)
+			return
+		if in_face(p) and not face_action_at(p).is_empty():
+			_emit("face", face_action_at(p))
 			return
 	var st: int = int(model.get("state"))
 	var tf: int = tile_at(p)
