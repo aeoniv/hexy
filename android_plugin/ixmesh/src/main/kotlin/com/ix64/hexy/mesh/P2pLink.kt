@@ -92,7 +92,7 @@ class P2pLink(
 		ssid = "DIRECT-hx-" + myName.takeLast(8)
 		pass = "hexy-" + java.util.UUID.randomUUID().toString().replace("-", "").take(16)
 		val cfg = WifiP2pConfig.Builder().setNetworkName(ssid).setPassphrase(pass).enablePersistentMode(false).build()
-		manager!!.removeGroup(channel, object : WifiP2pManager.ActionListener {
+		manager!!.removeGroup(channel!!, object : WifiP2pManager.ActionListener {
 			override fun onSuccess() { create(cfg, then) }
 			override fun onFailure(reason: Int) { create(cfg, then) }
 		})
@@ -100,7 +100,7 @@ class P2pLink(
 
 	@SuppressLint("MissingPermission")
 	private fun create(cfg: WifiP2pConfig, then: () -> Unit) {
-		manager!!.createGroup(channel, cfg, object : WifiP2pManager.ActionListener {
+		manager!!.createGroup(channel!!, cfg, object : WifiP2pManager.ActionListener {
 			override fun onSuccess() {
 				groupUp = true
 				Log.i(tag, "p2p: group $ssid made (owner)")
@@ -142,7 +142,7 @@ class P2pLink(
 	fun join(endpointId: String, myName: String, groupSsid: String, groupPass: String) {
 		if (!available() || has(endpointId)) return
 		val cfg = WifiP2pConfig.Builder().setNetworkName(groupSsid).setPassphrase(groupPass).build()
-		manager!!.connect(channel, cfg, object : WifiP2pManager.ActionListener {
+		manager!!.connect(channel!!, cfg, object : WifiP2pManager.ActionListener {
 			override fun onSuccess() { connectSocket(endpointId, myName) }
 			override fun onFailure(reason: Int) { Log.w(tag, "p2p: join $groupSsid failed reason=$reason") }
 		})
@@ -204,7 +204,7 @@ class P2pLink(
 		for (ep in outs.keys.toList()) drop(ep)
 		try { server?.close() } catch (_: IOException) {}
 		server = null
-		if (groupUp) manager?.removeGroup(channel, null)
+		if (groupUp && channel != null) manager?.removeGroup(channel, null)
 		groupUp = false
 	}
 
