@@ -58,7 +58,7 @@ static func room_clock_valid(body: Dictionary) -> bool:
 		for who in aligned:
 			if not who is String or not aligned[who] is String or String(aligned[who]).length() > 64:
 				return false
-	# (ck1) a pair round's own microphone stamps, per peer: {r, s: [3], o: [3], u}.
+	# (ck1) a pair round's own microphone stamps, per peer: {r, s: [4], o: [4] (b196: AirRound.TRAIN), u}.
 	var air: Variant = p.get("air", {})
 	if not air is Dictionary:
 		return false
@@ -67,7 +67,7 @@ static func room_clock_valid(body: Dictionary) -> bool:
 		if not who is String or not a is Dictionary or not a.get("r") is String or String(a.r).length() > 64:
 			return false
 		for k in ["s", "o"]:
-			if not a.get(k) is Array or a[k].size() != 3:
+			if not a.get(k) is Array or a[k].size() != 4:
 				return false
 			for v in a[k]:
 				if not clock_stamp(v):
