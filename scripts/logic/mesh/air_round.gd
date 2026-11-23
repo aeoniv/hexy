@@ -60,9 +60,9 @@ const LEAD_MS: int = 3000
 ## holds the two equal.
 const SKEW_MS: int = 2500
 const MARGIN_MS: int = 400
-## Three 50 ms sweeps 200 ms apart (Chirp.kt ChirpMatch.TRAIN, TRAIN_GAP_MS).
-const TRAIN: int = 3
-const SWEEP_MS: int = 50
+## (b196) Four 100 ms sweeps 200 ms apart (Chirp.kt ChirpMatch.TRAIN, TRAIN_GAP_MS).
+const TRAIN: int = 4
+const SWEEP_MS: int = 100
 const TRAIN_GAP_MS: int = 200
 const TRAIN_MS: int = (TRAIN - 1) * TRAIN_GAP_MS + SWEEP_MS
 const SPACE_MS: int = 800

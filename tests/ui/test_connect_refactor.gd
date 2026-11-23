@@ -59,7 +59,7 @@ func _round(d_m: float) -> Array:
 	var a_other: Array = []
 	var b_self: Array = []
 	var b_other: Array = []
-	for i in range(3):
+	for i in range(ChirpClock.AIR_SAMPLES):
 		var ea: float = 1000000.0 + 200000.0 * i  # A's train, A clock
 		var eb: float = 3000000.0 + 200000.0 * i  # B's train, B clock
 		a_self.append(ea + lag_a)

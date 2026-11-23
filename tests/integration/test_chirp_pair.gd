@@ -85,14 +85,14 @@ class Stage:
 			for o: Dictionary in rounds:
 				if o.voice != me:
 					other = o
-			for j in 3:
+			for j in AirRound.TRAIN:
 				var own_t: float = float(r.emit_true) + 200.0 * j + 0.1
 				self_ns.append(me.stamp(own_t))
 				if not other.is_empty():
 					var arr: float = float(other.emit_true) + 200.0 * j + METRES / SPEED * 1000.0
-					if arr >= float(r.frame0) and arr + 50.0 <= float(r.frame0) + float(r.window):
+					if arr >= float(r.frame0) and arr + float(AirRound.SWEEP_MS) <= float(r.frame0) + float(r.window):
 						other_ns.append(me.stamp(arr))
-			var ok: bool = other_ns.size() == 3 and String(me.other_why) == ""
+			var ok: bool = other_ns.size() == AirRound.TRAIN and String(me.other_why) == ""
 			var why: String = "" if ok else (String(me.other_why) if String(me.other_why) != "" else
 				"other quality 1.10 (needs 1.80) snr 4.2 at 2210 ms: no chirp in this window; the other phone's chirp was not heard")
 			var answer: Dictionary = {"ok": ok, "why": why, "self_snr": 185.6, "self_peak": 0.814, "other_snr": 31.9,
@@ -361,7 +361,7 @@ func _heard_pair(dir: String) -> void:
 	check(syncs.size() == 2, "two chirp_sync lines, one per phone %s" % str(syncs))
 	var errs: Array = []
 	for l: String in syncs:
-		var m: RegExMatch = RegEx.create_from_string("chirp_sync peer=([0-9a-f]{8}) offset_ms=(-?[0-9.]+) err_ms=([0-9.]+) heard=3$").search(l)
+		var m: RegExMatch = RegEx.create_from_string("chirp_sync peer=([0-9a-f]{8}) offset_ms=(-?[0-9.]+) err_ms=([0-9.]+) heard=%d$" % AirRound.TRAIN).search(l)
 		if m != null:
 			errs.append(float(m.get_string(3)))
 	check(errs.size() == 2 and float(errs.max()) <= 5.0, "both chirp_sync lines say err_ms <= 5 (%s)" % str(errs))
@@ -538,7 +538,7 @@ func _skewed_pair(dir: String) -> void:
 	var syncs: Array = lines.filter(func(l: String) -> bool: return l.contains("chirp_sync"))
 	var errs: Array = []
 	for l: String in syncs:
-		var m: RegExMatch = RegEx.create_from_string("chirp_sync peer=([0-9a-f]{8}) offset_ms=(-?[0-9.]+) err_ms=([0-9.]+) heard=3$").search(l)
+		var m: RegExMatch = RegEx.create_from_string("chirp_sync peer=([0-9a-f]{8}) offset_ms=(-?[0-9.]+) err_ms=([0-9.]+) heard=%d$" % AirRound.TRAIN).search(l)
 		if m != null:
 			errs.append(float(m.get_string(3)))
 	check(errs.size() == 2 and float(errs.max()) <= 5.0, "(ck4) both phones chirp_sync within 5 ms over the 1.3 s radio %s" % str(syncs))

@@ -224,7 +224,7 @@ internal class Chirp(
 		 * every phone, every run, and (to float tolerance) in GDScript. (ck1)
 		 * Generated in one place, [ChirpMatch.sweep], the matched filter's own.
 		 */
-		fun reference(): FloatArray = ChirpMatch.sweep(true)
+		fun reference(): FloatArray = ChirpMatch.sweep(true, false, REF_SAMPLES) // the 50 ms clock chirp, not the range train
 
 		/** (ck1) The pair round's window, bounded so a caller with a bug
 		 * cannot hold the microphone open for a minute. (ck4) 12 s, was 9: the
@@ -1195,6 +1195,8 @@ internal class Chirp(
 				.setBufferSizeInBytes(bytes)
 				.setTransferMode(mode)
 				.build()
+				// (b196) the track's own gain at its maximum; the stream volume stays the owner's
+				.also { it.setVolume(AudioTrack.getMaxVolume()) }
 		} catch (t: Throwable) {
 			Log.e(TAG, "track mode=$mode bytes=$bytes", t)
 			null

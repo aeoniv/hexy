@@ -50,20 +50,25 @@ internal object ChirpMatch {
 	const val RATE = 48000
 	const val F0 = 18000.0
 	const val F1 = 20000.0
-	const val DURATION_MS = 50
+	// (b196) 50 -> 100 ms: the matched filter's processing gain is the time-bandwidth
+	// product, 2 kHz x 0.1 s = 200 (was 100): +3 dB against the A22's weak 18-20 kHz band
+	const val DURATION_MS = 100
 	/** 2400. One sweep, in samples. */
 	const val REF_SAMPLES = RATE * DURATION_MS / 1000
 
 	/** Three sweeps per phone per round, 200 ms apart (9600 samples, a whole
 	 * number of decimated samples). */
-	const val TRAIN = 3
+	// (b196) 3 -> 4 sweeps, summed coherently by find: +1.2 dB more
+	const val TRAIN = 4
 	const val TRAIN_GAP_MS = 200
 	const val TRAIN_GAP = RATE * TRAIN_GAP_MS / 1000
 
 	/** QUIET, on the owner's word ("a short quiet chirp"): 0.3 of full scale,
 	 * a third of the 2-6 kHz energy a 0 dBFS sweep would have. The train's
 	 * gain of 3 x 2400 samples keeps a metre-away sweep far above the room. */
-	const val AMPLITUDE = 0.3
+	// (b196) 0.3 -> 0.95 of full scale (Hann-windowed, never clips): +9.8 dB, the
+	// track's own level at its maximum; the phone's media volume is never touched
+	const val AMPLITUDE = 0.95
 
 	const val DECIMATION = 4
 	const val REFINE_RADIUS = 64
@@ -147,10 +152,10 @@ internal object ChirpMatch {
 
 	/** One sweep, as floats. Rising: s(n) = w(n) sin(phi(n)); falling: the
 	 * same samples in reverse order. `quadrature` gives w(n) cos(phi(n)). */
-	fun sweep(up: Boolean, quadrature: Boolean = false): FloatArray {
-		val n = REF_SAMPLES
+	fun sweep(up: Boolean, quadrature: Boolean = false, samples: Int = REF_SAMPLES): FloatArray {
+		val n = samples
 		val out = FloatArray(n)
-		val durS = DURATION_MS / 1000.0
+		val durS = n.toDouble() / RATE
 		val k = (F1 - F0) / durS
 		for (i in 0 until n) {
 			val t = i.toDouble() / RATE

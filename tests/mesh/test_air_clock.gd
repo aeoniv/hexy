@@ -47,7 +47,7 @@ static func _round(theta_ms: float, metres: float, my_emit_ms: float, peer_emit_
 	var my_other: Array = []
 	var peer_self: Array = []
 	var peer_other: Array = []
-	for j in 3:
+	for j in AirRound.TRAIN:
 		var me_t: float = my_emit_ms + 200.0 * j + 21.3
 		var peer_t: float = peer_emit_ms + 200.0 * j + 37.9
 		# The distance grows while the trains play, if the phones move.
@@ -67,7 +67,7 @@ func _air_round_math() -> void:
 	var got: Dictionary = c.air_reading(5000)
 	check(absf(float(got.offset_ms) - 431.25) < 0.01,
 		"the offset is the peer's lead, flight and output delays cancelled (%.4f)" % float(got.offset_ms))
-	check(String(got.source) == "air" and int(got.samples) == 3 and bool(got.ready), "three samples, read as the air")
+	check(String(got.source) == "air" and int(got.samples) == AirRound.TRAIN and bool(got.ready), "all the train's samples, read as the air")
 	var floor_ms: float = 2.0 * Chirp.AIR_STAMP_MS + Chirp.AIR_BODY_MS
 	check(float(got.error_bound_ms) >= floor_ms and float(got.error_bound_ms) < 3.0,
 		"the bound holds the stamp and body allowances and no more (%.3f)" % float(got.error_bound_ms))
@@ -138,8 +138,8 @@ func _plan_and_stamps() -> void:
 	var pin: Dictionary = AirRound.pin(5_000_000, 7_005_000_200_000, 5_000_100)
 	check(int(pin.gap_ns) == 7_000_000_150_000 and is_equal_approx(float(pin.read_ms), 0.05),
 		"the pin is the bracket's middle and half its width")
-	var st: Dictionary = AirRound.stamps({"ok": true, "self_ns": [7_000_001_150_000, 7_000_201_150_000, 7_000_401_150_000],
-		"other_ns": [7_000_003_150_000, 7_000_203_150_000, 7_000_403_150_000]}, int(pin.gap_ns))
+	var st: Dictionary = AirRound.stamps({"ok": true, "self_ns": [7_000_001_150_000, 7_000_201_150_000, 7_000_401_150_000, 7_000_601_150_000],
+		"other_ns": [7_000_003_150_000, 7_000_203_150_000, 7_000_403_150_000, 7_000_603_150_000]}, int(pin.gap_ns))
 	check(bool(st.ok) and is_equal_approx(float(st.self_us[0]), 1000.0) and is_equal_approx(float(st.other_us[2]), 403_000.0),
 		"native ns become this phone's Clock us %s" % str(st))
 	var refused: Dictionary = AirRound.stamps({"ok": false, "why": "other snr 4.2 (needs 6.0) peak 0.004 at 2210 ms: no chirp in this window; the other phone's chirp was not heard"}, 0)
@@ -221,7 +221,7 @@ func _room_steps_to_air() -> void:
 	check(absf(room_a - room_b) <= 1.0 and absf(room_a - room_b) <= float(sa.error_bound_ms),
 		"in truth the two room instants now agree within %.3f ms" % absf(room_a - room_b))
 	var st: Dictionary = a.air_status(b_id, t + skew_a)
-	check(bool(st.aligned) and String(st.reading.round) == "act0-1" and int(st.reading.samples) == 3, "air_status names the round")
+	check(bool(st.aligned) and String(st.reading.round) == "act0-1" and int(st.reading.samples) == AirRound.TRAIN, "air_status names the round")
 	# The radio dropping for a while does not drop the air.
 	for step in range(52000, 64000, 50):
 		t = step
@@ -251,7 +251,7 @@ func _flush(queue: Array, t: int, a, b, skew_a: int, skew_b: int) -> void:
 
 func _wire_check() -> void:
 	var ok: Dictionary = {"chirp": {"s": 1000, "e": {}, "room": {"epoch": "ab", "bias_ms": 1.5, "air": {"cd": "r1"}},
-		"air": {"cd": {"r": "r1", "s": [1.0, 2.0, 3.0], "o": [4, 5, 6], "u": 0.05}}}}
+		"air": {"cd": {"r": "r1", "s": [1.0, 2.0, 3.0, 4.0], "o": [4, 5, 6, 7], "u": 0.05}}}}
 	check(HexyMsg.room_clock_valid(ok), "a beacon with air stamps and an air advertisement passes")
 	var shapes: Array = [
 		{"cd": {"r": "r1", "s": [1, 2], "o": [4, 5, 6], "u": 0.0}},

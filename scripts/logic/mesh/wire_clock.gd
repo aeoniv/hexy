@@ -315,7 +315,7 @@ func offset_at_ms(at_local_ms: int) -> float:
 #   read             each phone's ns-to-Clock pin bracket (air_round.gd)
 #   AIR_DRIFT_PPM    two crystals since the round, never a measured slope
 
-const AIR_SAMPLES := 3
+const AIR_SAMPLES := 4  # (b196) AirRound.TRAIN
 const AIR_STAMP_MS := 1.0
 const AIR_BODY_MS := 0.25
 const AIR_DRIFT_PPM := 40.0
