@@ -2459,6 +2459,12 @@ func _meet_heard(peer: String, msg: Dictionary) -> void:
 	_meet = {"peer": peer, "t": int(msg["t"])}
 
 
+## (b192) True when a meeting's start (its instant + LEAD_MS) is already past now (room ms),
+## less the slack a start may still take.
+static func meet_stale(room_now_ms: float, t: int) -> bool:
+	return room_now_ms >= 0.0 and room_now_ms > float(t + AirRoundScript.LEAD_MS + AirRoundScript.LATE_MS)
+
+
 ## The meeting's round, when no act's round is planned or running.
 func _meet_plan() -> void:
 	if _meet.is_empty() or session == null:
@@ -2468,6 +2474,18 @@ func _meet_plan() -> void:
 	var peer: String = String(_meet["peer"])
 	var t: int = int(_meet["t"])
 	var me: String = session.my_id()
+	# (b192, b191 A22: "late 46152 ms", growing to 112 s) a meeting waited behind another round
+	# and was planned from its old instant, its start long past: it is planned again from the
+	# room time now (the smaller id sends a fresh instant, the other asks for one) instead of failing
+	var rn: Variant = room_now()
+	if meet_stale(float(rn) if rn != null else -1.0, t):
+		_meet = {}
+		if me < peer:
+			_meet_send(peer, "replan (start past)")
+		else:
+			_send({"send": [{"to": peer, "msg": {"m": MEET_AGAIN}}]})
+			Proof.raw("meet_chirp again peer=%s why=start past" % peer.left(8))
+		return
 	var pair: String = me + peer if me < peer else peer + me
 	var p: Dictionary = AirRoundScript.plan("meet" + pair.left(11), {me: t, peer: t}, me, peer)
 	_meet = {}
