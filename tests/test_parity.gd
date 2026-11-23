@@ -55,6 +55,7 @@ const OWN: PackedStringArray = [
 	"res://tests/integration/test_wire_slow.gd",  # (b186) the ring's slow reads once a second
 	"res://tests/mesh/test_sign_async.gd",
 	"res://tests/game/test_bond_once.gd",
+	"res://tests/mesh/test_meet_replan.gd",  # (b192) a past meeting is planned again
 	"res://tests/ui/test_radar_friend.gd",  # (b190) the friend visible on the radar
 	"res://tests/logic/lens/test_room_pin_said.gd",  # (b190) a pin said only once held  # (b190) bond quest once per peer per day
 	"res://tests/ui/test_cast_taps.gd",  # (b190) cells take taps while Hexy casts  # (b188) envelopes signed off the main thread
