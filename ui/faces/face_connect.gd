@@ -233,7 +233,7 @@ func _mark(mk: Dictionary, at: Dictionary) -> void:
 	if view.get("metric") is Dictionary:
 		met = ((view["metric"] as Dictionary).get("marks", {}) as Dictionary).get(String(mk["id"]))
 	# (b190) no measured bearing: hollow, no direction claimed; a stale range: faded
-	var hollow: bool = bool(mk["hollow"]) or (met is Dictionary and bool((met as Dictionary).get("known", false)) and bool((met as Dictionary).get("hollow", false)))
+	var hollow: bool = bool(mk["hollow"]) or (met is Dictionary and bool((met as Dictionary).get("hollow", false)))
 	if met is Dictionary and bool((met as Dictionary).get("stale", false)):
 		light *= 0.4
 	Radar.mark(self, p, light, hollow)
