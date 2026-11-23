@@ -182,6 +182,11 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 
 	private fun connectionOptions(): ConnectionOptions = ConnectionOptions.Builder().setLowPower(LOW_POWER).setConnectionType(ConnectionType.DISRUPTIVE).build()
 
+	/** (ixmesh/12) a Hexy whose fast link went to the router: linked again on BLE only (no upgrade). */
+	private val bleOnly = ConcurrentHashMap.newKeySet<String>()
+
+	private fun bleOptions(): ConnectionOptions = ConnectionOptions.Builder().setLowPower(true).build()
+
 	/** (ixmesh/10) Bluetooth and BLE only: no upgrade, so never the router's WIFI_LAN. */
 	private val LOW_POWER = false
 
@@ -210,6 +215,9 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		if (apJoined()) {
 			Log.w(TAG, "mesh_medium endpoint=$endpointId REJECTED wifi_lan quality=${qualityName(quality)} (the phone is on a router)")
 			val name: String? = peers[endpointId] ?: foundNames[endpointId]
+			// (ixmesh/12) never on the router: this Hexy is linked again on BLE only while the
+			// phones share a router (off the router, the next link may take hotspot / Direct)
+			if (name != null) bleOnly.add(name)
 			client?.disconnectFromEndpoint(endpointId)
 			if (name != null) {
 				lostAtMs[name] = now()
@@ -933,7 +941,7 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 	/** Ask Nearby for a connection to [endpointId]. */
 	private fun ask(endpointId: String, name: String, why: String) {
 		val c = client ?: return
-		val options = connectionOptions()
+		val options = if (bleOnly.contains(name)) bleOptions() else connectionOptions()
 		asking.add(endpointId)
 		Log.i(TAG, "mesh_ask endpoint=$endpointId name=$name why=$why")
 		c.requestConnection(myName, endpointId, connectionCallback, options)

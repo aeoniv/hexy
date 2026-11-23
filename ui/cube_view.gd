@@ -293,9 +293,19 @@ func path_point(t: float) -> Vector2:
 
 ## Triple-Loop Caduceus Pathfinder (Moon CCW -> X_top saddle -> Cube Right Bezel CW ->
 ## X_bot saddle -> Sun CCW -> X_bot saddle -> Cube Left Bezel CW -> X_top saddle -> Moon CCW):
-## Orbits both Moon and Sun nodes while gliding strictly along the Cube's outer bezel rim so
-## Hexy NEVER crosses or blocks the inner Cube face!
-func caduceus_point(t: float) -> Vector2:
+## Cached & sampled by UNIFORM ARC-LENGTH (zero per-frame allocation, constant silky velocity
+## across both Moon/Sun circles and the larger Cube bezel rim, never blocking the Cube face!).
+var _cad_key: Vector3 = Vector3.ZERO
+var _cad_lut: PackedVector2Array = PackedVector2Array()
+var _cad_cum: PackedFloat32Array = PackedFloat32Array()
+var _cad_total: float = 0.0
+
+
+func _ensure_caduceus_lut() -> void:
+	var key := Vector3(size.x, size.y, inner)
+	if key.is_equal_approx(_cad_key) and _cad_lut.size() >= 96:
+		return
+	_cad_key = key
 	var mc: Dictionary = moon_circle()
 	var sc: Dictionary = sun_circle()
 	var pad: float = maxf(10.0, size.x * 0.032)
@@ -309,56 +319,73 @@ func caduceus_point(t: float) -> Vector2:
 	var y_xtop: float = (y_m + r_m * 0.78 + y_c - r_c * 0.96) * 0.5
 	var y_xbot: float = (y_c + r_c * 0.96 + y_s - r_s * 0.78) * 0.5
 	var pts: Array[Vector2] = [
-		# Moon CCW Left (12:00 -> 9:30 -> 7:30)
 		Vector2(x_c, y_m - r_m),
 		Vector2(x_c - r_m * 0.96, y_m - r_m * 0.28),
 		Vector2(x_c - r_m * 0.76, y_m + r_m * 0.65),
-		# X_top saddle crossing (Moon Left -> Cube Upper-Right)
 		Vector2(x_c, y_xtop),
-		# Cube Right Bezel CW (-62, -31, 0, +31, +62 deg on exact radius r_c)
 		Vector2(x_c + r_c * 0.469, y_c - r_c * 0.883),
 		Vector2(x_c + r_c * 0.857, y_c - r_c * 0.515),
 		Vector2(x_c + r_c, y_c),
 		Vector2(x_c + r_c * 0.857, y_c + r_c * 0.515),
 		Vector2(x_c + r_c * 0.469, y_c + r_c * 0.883),
-		# X_bot saddle crossing (Cube Lower-Right -> Sun Upper-Left)
 		Vector2(x_c, y_xbot),
-		# Sun CCW Full Bottom (10:30 -> 8:30 -> 6:00 -> 3:30 -> 1:30)
 		Vector2(x_c - r_s * 0.76, y_s - r_s * 0.65),
 		Vector2(x_c - r_s * 0.96, y_s + r_s * 0.28),
 		Vector2(x_c, y_s + r_s),
 		Vector2(x_c + r_s * 0.96, y_s + r_s * 0.28),
 		Vector2(x_c + r_s * 0.76, y_s - r_s * 0.65),
-		# X_bot saddle crossing (Sun Upper-Right -> Cube Lower-Left)
 		Vector2(x_c, y_xbot),
-		# Cube Left Bezel CW (+118, +149, 180, -149, -118 deg on exact radius r_c)
 		Vector2(x_c - r_c * 0.469, y_c + r_c * 0.883),
 		Vector2(x_c - r_c * 0.857, y_c + r_c * 0.515),
 		Vector2(x_c - r_c, y_c),
 		Vector2(x_c - r_c * 0.857, y_c - r_c * 0.515),
 		Vector2(x_c - r_c * 0.469, y_c - r_c * 0.883),
-		# X_top saddle crossing (Cube Upper-Left -> Moon Lower-Right)
 		Vector2(x_c, y_xtop),
-		# Moon CCW Right (4:30 -> 2:30 -> closes back to 12:00)
 		Vector2(x_c + r_m * 0.76, y_m + r_m * 0.65),
 		Vector2(x_c + r_m * 0.96, y_m - r_m * 0.28),
 	]
-	# Shift parameter so t = PI/2 aligns with Moon 12:00 apex, t = PI with Cube East bezel, t = 3*PI/2 with Sun 6:00!
-	var frac: float = fposmod((t - PI * 0.5) / TAU, 1.0)
+	const SAMPLES: int = 192
+	_cad_lut.resize(SAMPLES + 1)
+	_cad_cum.resize(SAMPLES + 1)
 	var n: int = pts.size()
-	var sf: float = frac * float(n)
-	var i1: int = int(floor(sf)) % n
-	var i0: int = (i1 - 1 + n) % n
-	var i2: int = (i1 + 1) % n
-	var i3: int = (i1 + 2) % n
-	var s: float = sf - floor(sf)
-	var s2: float = s * s
-	var s3: float = s2 * s
-	var p0: Vector2 = pts[i0]
-	var p1: Vector2 = pts[i1]
-	var p2: Vector2 = pts[i2]
-	var p3: Vector2 = pts[i3]
-	return 0.5 * ((2.0 * p1) + (-p0 + p2) * s + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * s2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * s3)
+	var total: float = 0.0
+	for k in range(SAMPLES + 1):
+		var frac: float = float(k % SAMPLES) / float(SAMPLES)
+		var sf: float = frac * float(n)
+		var i1: int = int(floor(sf)) % n
+		var i0: int = (i1 - 1 + n) % n
+		var i2: int = (i1 + 1) % n
+		var i3: int = (i1 + 2) % n
+		var s: float = sf - floor(sf)
+		var s2: float = s * s
+		var s3: float = s2 * s
+		var p0: Vector2 = pts[i0]
+		var p1: Vector2 = pts[i1]
+		var p2: Vector2 = pts[i2]
+		var p3: Vector2 = pts[i3]
+		var q: Vector2 = 0.5 * ((2.0 * p1) + (-p0 + p2) * s + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * s2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * s3)
+		_cad_lut[k] = q
+		if k > 0:
+			total += q.distance_to(_cad_lut[k - 1])
+		_cad_cum[k] = total
+	_cad_total = maxf(total, 1.0)
+
+
+func caduceus_point(t: float) -> Vector2:
+	_ensure_caduceus_lut()
+	var frac: float = fposmod((t - PI * 0.5) / TAU, 1.0)
+	var want_d: float = frac * _cad_total
+	var lo: int = 0
+	var hi: int = _cad_cum.size() - 1
+	while lo < hi - 1:
+		var mid: int = (lo + hi) >> 1
+		if _cad_cum[mid] < want_d:
+			lo = mid
+		else:
+			hi = mid
+	var span: float = maxf(_cad_cum[hi] - _cad_cum[lo], 1e-6)
+	var f: float = clampf((want_d - _cad_cum[lo]) / span, 0.0, 1.0)
+	return _cad_lut[lo].lerp(_cad_lut[hi], f)
 
 
 ## (b173) Where Hexy sits on the S: the yang-line count n of the hexagram now (tick.rhythm.hex,

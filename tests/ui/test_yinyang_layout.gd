@@ -139,6 +139,17 @@ func _run() -> void:
 				cad_has_west = true
 	check(cad_min_cube >= cube.inner * 0.90 and cad_top_y < Vector2(mc.c).y and cad_bot_y > Vector2(sc.c).y and cad_has_east and cad_has_west,
 		"Triple-Loop Caduceus Pathfinder: rings Moon & Sun and hugs East/West Cube bezel without blocking Cube face (min_d=%.1f >= %.1f)" % [cad_min_cube, cube.inner * 0.90])
+	var cad_min_step: float = INF
+	var cad_max_step: float = 0.0
+	var prev_cp: Vector2 = cube.caduceus_point(0.0)
+	for ci in range(1, 121):
+		var cp2: Vector2 = cube.caduceus_point(TAU * float(ci) / 120.0)
+		var ds: float = prev_cp.distance_to(cp2)
+		cad_min_step = minf(cad_min_step, ds)
+		cad_max_step = maxf(cad_max_step, ds)
+		prev_cp = cp2
+	var cad_ratio: float = cad_max_step / maxf(cad_min_step, 0.001)
+	check(cad_ratio < 1.35, "Triple-Loop Caduceus Pathfinder: uniform arc-length velocity (max/min step ratio=%.2f < 1.35)" % cad_ratio)
 	screen.queue_free()
 	await process_frame
 	quit(1 if failed else 0)

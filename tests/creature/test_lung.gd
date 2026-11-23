@@ -142,5 +142,23 @@ func run() -> void:
 	check(st.lung.growth == 2 and st.lung.phase == 5, "(b175) the growth is kept; the body stays the full seven-part form")
 	st.mascot_tick({"hex": 0b000011, "turn": "thinking"})
 	check(st.lung.bits == 3 and st.lung.clip == "idle_hover", "the tick's rhythm hexagram and state reach the long")
+	# Regression guard: repeated show_scene() during active swim must NEVER reset the trail or teleport carriers
+	st.show_scene(Vector2(412, 568), true, 1.0)
+	st.set_cube_keepout(Vector2(206, 284), 175.0)
+	check(st.lung.head_p.distance_to(st.lung.cube_keepout_c) >= st.lung.cube_keepout_r - 0.01, "initial keep-out spawns Hexy cleanly outside the Cube disc (no launch snap)")
+	st.set_target(Vector2(340, 120))
+	for sf in range(25):
+		st.lung._process(1.0 / 60.0)
+	var before_pos: Array[Vector3] = []
+	for ci in range(7):
+		before_pos.append(st.lung.carriers[ci].position)
+	var trail_before: int = st.lung._trail_n
+	st.show_scene(Vector2(412, 568), true, 1.0)
+	st.lung._process(1.0 / 60.0)
+	var max_jump: float = 0.0
+	for ci in range(7):
+		max_jump = maxf(max_jump, st.lung.carriers[ci].position.distance_to(before_pos[ci]))
+	check(st.lung._trail_n >= trail_before and max_jump < 0.08,
+		"continuity guard: mid-swim show_scene() never resets trail or snaps carriers (max_jump=%.4f)" % max_jump)
 	st.queue_free()
 	quit(1 if failures else 0)

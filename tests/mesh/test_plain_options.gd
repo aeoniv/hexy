@@ -35,7 +35,7 @@ func _initialize() -> void:
 		"TRAP: a fast link while the phone is on a router is WIFI_LAN: refused and cut")
 	check(gb.contains("medium=WIFI_P2P") and gb.contains("medium=BLE"), "the phones' own Wi-Fi and BLE are allowed")
 	check(kt.contains("guardMedium(endpointId, info.quality)"), "every bandwidth change passes the guard")
-	check(kt.count("Options.Builder()") == 3, "no other options are built (%d)" % kt.count("Options.Builder()"))
+	check(kt.count("Options.Builder()") == 4, "no other options are built (%d)" % kt.count("Options.Builder()"))
 	var extra: PackedStringArray = PackedStringArray()
 	for w: String in ["setDisruptiveUpgrade(", "getDeclaredField", "declaredFields",
 			"isAccessible", "java.lang.reflect", "intArrayOf(", "\"zz", "Medium.WIFI_LAN"]:
@@ -45,7 +45,7 @@ func _initialize() -> void:
 	check(kt.count(".startAdvertising(") == 1 and kt.contains("val adv = advertisingOptions()"), "advertising takes advertisingOptions()")
 	check(kt.count(".startDiscovery(") == 1 and kt.contains("val disc = discoveryOptions()"), "discovery takes discoveryOptions()")
 	check(kt.count(".requestConnection(") == 1 and kt.contains("c.requestConnection(myName, endpointId, connectionCallback, options)")
-		and kt.contains("val options = connectionOptions()"), "every connection request takes connectionOptions()")
+		and kt.contains("val options = if (bleOnly.contains(name)) bleOptions() else connectionOptions()"), "every connection request takes connectionOptions(), or BLE only after a router link was refused")
 	check(kt.contains("Log.i(TAG, \"mesh_medium endpoint=$endpointId medium=BLE upgrade=disruptive\")"),
 		"one mesh_medium line per connection")
 	check(not FileAccess.file_exists("res://android_plugin/ixmesh/consumer-rules.pro")
