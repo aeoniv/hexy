@@ -111,7 +111,7 @@ func _initialize() -> void:
 	g2.free()
 	g.typed("goal cast")
 	for i in range(6):
-		g.shake(30.0, 100 + i)
+		g.tap_line()
 	check(g.goal >= 0 and String(m._said[-1].text).begins_with("Your goal"), "goal cast: the cast picks the goal")
 	g.free()
 	m.free()

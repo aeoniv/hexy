@@ -431,12 +431,35 @@ func start_cast(source: String, question: String = "") -> void:
 	if lung != null and lung.has_method("cast_begin"):
 		lung.call("cast_begin")
 	print("hexy proof: game_cast_start src=%s" % source)
-	var ask: String = "Shake the phone once for each line: 6 shakes."
+	_tap_last_ms = int(now_of.call())
+	# (b190, owner: "Cast by clicking on Hexy, shake isn't practical") six taps on Hexy, bottom to top
+	var ask: String = "Tap Hexy once for each line: 6 taps, bottom to top."
 	if source == "explore":
-		ask = "Explore: shake 6 times. The top trigram gives the direction, the moving lines the distance."
+		ask = "Explore: tap Hexy 6 times. The top trigram gives the direction, the moving lines the distance."
 	elif question != "":
 		ask = "Hold your question. " + ask
-	say(ask, [], ["the coins: how hard you shake + Hexy's brain now"])
+	say(ask, [], ["the coins: when you tap + Hexy's brain now"])
+
+
+## (b190) One tap on Hexy while casting: one line from the tap's timing and the brain.
+var _tap_last_ms: int = 0
+func tap_line() -> Dictionary:
+	if not casting():
+		return {}
+	var now: int = int(now_of.call())
+	var gap: int = maxi(1, now - _tap_last_ms)
+	_tap_last_ms = now
+	var c: Dictionary = session.tap(gap, _brain_now(), session.throws.size() * 7919 + now)
+	if c.is_empty():
+		return c
+	print("hexy proof: game_line n=%d v=%d tap_ms=%d brain=%.2f" % [int(c.line), int(c.value), int(c.tap_ms), float(c.brain)])
+	var lung: Object = _lung()
+	if lung != null and lung.has_method("cast_land"):
+		lung.call("cast_land", int(c.line) - 1, int(c.value))
+	say(CastScript.cause_text(c))
+	if session.done():
+		_finish()
+	return c
 
 
 func cancel_cast() -> void:
@@ -508,7 +531,7 @@ func _finish() -> void:
 func quest_now() -> void:
 	var rh: Variant = _tick().get("rhythm")
 	if not (rh is Dictionary) or (rh as Dictionary).get("hex") == null:
-		say("Shake for a cast first: I have no hexagram of yours yet.")
+		say("Tap Hexy for a cast first: I have no hexagram of yours yet.")
 		start_cast("question")
 		return
 	give_quest(int((rh as Dictionary).hex))
@@ -641,8 +664,6 @@ func _process(_delta: float) -> void:
 	var a: Vector3 = accel_of.call()
 	var live: bool = a != Vector3.ZERO
 	var dev: float = absf(a.length() - CastScript.GRAVITY)
-	if casting() and live:
-		_shake_step(a.length(), now)
 	if (not quest.is_empty() or not explore.is_empty()) and live:
 		if dev > 1.5:
 			_sense["moving_s"] = float(_sense.moving_s) + dt
@@ -731,8 +752,11 @@ func _bind_stage() -> void:
 
 func _on_hexy_tap(res: Dictionary) -> void:
 	var mode: String = String(res.get("mode", ""))
-	if mode == "casting" and int(res.get("line", -1)) == 0 and not casting():
-		start_cast("tap")
+	# (b190) every tap on Hexy while casting throws one line; the first tap starts the cast
+	if mode == "casting" and res.get("line") != null:
+		if not casting():
+			start_cast("tap")
+		tap_line()
 	elif mode == "torus" and casting():
 		cancel_cast()
 
@@ -799,7 +823,7 @@ func _form_typed(t: String, low: String) -> void:
 		return
 	var from: int = hex_now()
 	if from < 0:
-		say("Shake for a cast first: a form walks from your hexagram now.")
+		say("Tap Hexy for a cast first: a form walks from your hexagram now.")
 		start_cast("question")
 		return
 	_give(FormsScript.quest(from, form_target(from)))
@@ -1005,7 +1029,7 @@ func _goal_typed(arg: String) -> void:
 	if arg == "":
 		var mine: int = hex_now()
 		var head: String = ("Your goal: %d %s. " % [KingWen.number(goal), KingWen.name(goal)]) if goal >= 0 else "No goal yet. "
-		var sub: Array = ["goal cast: shake for it", "goal NUMBER or NAME: one of the 64", "goal clear: no goal"]
+		var sub: Array = ["goal cast: tap Hexy for it", "goal NUMBER or NAME: one of the 64", "goal clear: no goal"]
 		if goal >= 0 and mine >= 0:
 			sub.push_front(goal_text(mine))
 		say(head + "Pick the hexagram you want to become.", [], sub)

@@ -56,4 +56,12 @@ func _initialize() -> void:
 	check(ok_len, "64 readings, each a short plain line")
 	check(RD.line_meaning(29, 1).begins_with("At the start of the danger") and RD.line_meaning(29, 6).contains("the danger"), "a line meaning per changing line")
 	print("PASS %d/%d" % [checks - failures, checks])
+	# (b190, owner: cast by tapping Hexy) a tap's timing and the brain make the line
+	var t := Cast.Session.new("tap")
+	var tc: Array = []
+	for i in range(6):
+		tc.append(t.tap(300 + i * 137, 0.4, 50 + i))
+	check(t.done() and t.throws.size() == 6 and t.tap(500, 0.4, 9).is_empty(), "six taps, six lines, then final")
+	var tt: String = Cast.cause_text(tc[0])
+	check(tt.begins_with("Line 1: tap after 300 ms, brain 0.40 -> coins ") and [6, 7, 8, 9].has(int(tc[0].value)), "the tap's cause in chat: " + tt)
 	quit(1 if failures > 0 else 0)

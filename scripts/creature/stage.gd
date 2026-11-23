@@ -483,9 +483,12 @@ var scene_box: Vector2 = Vector2.ZERO
 
 
 func show_scene(box: Vector2, active: bool, pixel_scale: float = 1.0) -> void:
+	var box_changed: bool = not scene_box.is_equal_approx(box)
 	scene_box = box
 	var pixels: Vector2 = box * pixel_scale
-	size = Vector2i(maxi(2, int(pixels.x)), maxi(2, int(pixels.y)))
+	var want_sz := Vector2i(maxi(2, int(pixels.x)), maxi(2, int(pixels.y)))
+	if size != want_sz:
+		size = want_sz
 	transparent_bg = true
 	render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
 	ball.visible = false
@@ -495,12 +498,14 @@ func show_scene(box: Vector2, active: bool, pixel_scale: float = 1.0) -> void:
 	active_now = active
 	if lung == null:
 		return
-	if lung.get_parent() != self:
+	var reparented: bool = lung.get_parent() != self
+	if reparented:
 		lung.reparent(self, false)
 	lung.transform = Transform3D.IDENTITY
 	lung.visible = true
 	lung.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
-	lung.call("set_scene", box / SCENE_PX)
+	if box_changed or reparented:
+		lung.call("set_scene", box / SCENE_PX)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.keep_aspect = Camera3D.KEEP_HEIGHT
 	camera.size = box.y / SCENE_PX

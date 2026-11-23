@@ -2368,6 +2368,9 @@ func _range_point(peer: String, reading: Dictionary) -> void:
 ## heard directly, not only on the mesh's linked signal (it fired before the session existed).
 ## A test of the acts' own rounds may turn the meeting's round off.
 var meet_enabled: bool = true
+## (b190) a linked Hexy's chirp range is measured again this often.
+const RANGE_REMEASURE_MS: int = 30000
+var _remeasure_ms: Dictionary = {}
 
 
 func _meet_poll(now_ms: int) -> void:
@@ -2387,6 +2390,18 @@ func _meet_poll(now_ms: int) -> void:
 				_meet_linked(peer)
 	if busy:
 		return
+	# (b190, owner: the range was measured once a session) while linked, the smaller id asks a
+	# new round once its reading is RANGE_REMEASURE_MS old
+	if who is Array and not _air_waiting() and _meet.is_empty():
+		for id: Variant in who:
+			var peer: String = String(id)
+			if peer == session.my_id() or not _direct(peer) or String(session.my_id()) > peer:
+				continue
+			var rg: Variant = ranges.get(peer)
+			if rg is Dictionary and int(Clock.now_ms()) - int((rg as Dictionary).get("at_ms", 0)) >= RANGE_REMEASURE_MS 					and now_ms - int(_remeasure_ms.get(peer, -RANGE_REMEASURE_MS)) >= RANGE_REMEASURE_MS:
+				_remeasure_ms[peer] = now_ms
+				_meet_send(peer, "remeasure")
+				break
 	for peer: String in _meet_retry.keys():
 		var r: Dictionary = _meet_retry[peer]
 		if now_ms >= int(r["next_ms"]) and not _air_waiting() and _meet.is_empty():

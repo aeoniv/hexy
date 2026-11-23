@@ -49,16 +49,7 @@ func run() -> void:
 	await process_frame
 	var moved: Array = stage.carrier_px()
 	check(moved.size() == 7 and stage.hit_hexy(moved[0], box) and Vector2(moved[0]).distance_to(pts[0]) > 20.0, "the target follows the moved dragon")
-	# the cast handle
-	var g: Node = Game.new()
-	g.bind(model)
-	var hd: Dictionary = cube.cast_handle()
-	check(not hd.is_empty(), "a fixed cast handle beside the Sun")
-	if not hd.is_empty():
-		cube.tap(Vector2(hd.c))
-		check(g.casting(), "the handle starts a cast")
-		var c2: Dictionary = cube.cast_handle()
-		check(Vector2(c2.c) == Vector2(hd.c), "the handle does not move")
-	g.free()
+	# (b190, owner) the cast handle is gone: a cast starts by tapping Hexy
+	check(not cube.has_method("cast_handle"), "no cast handle beside the Sun")
 	print("PASS %d/%d" % [checks - failures, checks])
 	quit(1 if failures > 0 else 0)
