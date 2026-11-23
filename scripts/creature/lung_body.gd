@@ -253,6 +253,7 @@ var _flow: float = 0.0
 var _cast_clock: float = 0.0
 var _head_cur_alpha: float = 0.14
 var _head_cur_explode: float = 0.12
+var _head_kin_init: bool = false
 var _c_pos: Array[Vector3] = []
 var _c_rot: Array[Quaternion] = []
 var _c_sc: Array[float] = []
@@ -754,7 +755,7 @@ func _build_head_ve_and_astrolabe() -> void:
 
 ## Updates the 12 tips, 6 non-intersecting square-face struts, and 24 tension cords of the
 ## Tensegrity Vector Equilibrium (VE / Cuboctahedron Jitterbug) Brain inside Hexy's RD Head.
-func _update_head_ve_geometry(flow_s: float, st_key: String) -> void:
+func _update_head_ve_geometry(flow_s: float, st_key: String, dt: float = 0.0) -> void:
 	if _head_ve == null or _head_struts.size() < 6 or _head_tips.size() < 12:
 		return
 	# (b173) the brain breathes with the wires' activity (the fly brain's glow, the skill lit)
@@ -803,27 +804,27 @@ func _update_head_ve_geometry(flow_s: float, st_key: String) -> void:
 			var is_foc: bool = (cast_focus_line == i)
 			var is_ying_p: bool = (has_focus and i == ((cast_focus_line + 3) % 6))
 			var col_s: Color
-			var em_e: float = 1.0
+			var em_e: float = 0.35
 			if tv == 0:
-				col_s = Color(0.34, 0.44, 0.56)
-				em_e = 0.25
+				col_s = Color(0.36, 0.46, 0.58)
+				em_e = 0.16
 			elif is_just or is_foc:
-				col_s = Color(1.0, 0.96, 0.52) if is_mov_c else Color(0.75, 0.98, 1.0)
-				em_e = 2.2
+				col_s = Color(0.96, 0.88, 0.48) if is_mov_c else Color(0.68, 0.90, 0.98)
+				em_e = 0.68
 			elif is_mov_c:
-				col_s = Color(1.0, 0.90, 0.26).lerp(Color(1.0, 0.98, 0.78), pulse_mov * 0.55)
-				em_e = 1.75 + 0.45 * pulse_mov
+				col_s = Color(0.94, 0.80, 0.34).lerp(Color(0.98, 0.92, 0.64), pulse_mov * 0.45)
+				em_e = 0.52 + 0.18 * pulse_mov
 			elif fut_yang:
-				col_s = Color(0.98, 0.78, 0.22)
-				em_e = 1.15
+				col_s = Color(0.88, 0.74, 0.32)
+				em_e = 0.38
 			else:
-				col_s = Color(0.20, 0.72, 1.0)
-				em_e = 1.10
+				col_s = Color(0.30, 0.70, 0.92)
+				em_e = 0.34
 			if has_focus and not is_foc and not is_ying_p:
-				col_s = col_s.darkened(0.45)
+				col_s = col_s.darkened(0.42)
 				em_e *= 0.35
 			elif is_ying_p:
-				em_e *= 1.35
+				em_e *= 1.25
 			sm.albedo_color = col_s
 			sm.emission = col_s
 			sm.emission_energy_multiplier = em_e
@@ -834,24 +835,24 @@ func _update_head_ve_geometry(flow_s: float, st_key: String) -> void:
 			if not is_fed:
 				sm.albedo_color = Color(0.42, 0.50, 0.58)
 				sm.emission = Color(0.20, 0.28, 0.38)
-				sm.emission_energy_multiplier = 0.30
+				sm.emission_energy_multiplier = 0.18
 			elif is_mov:
-				var mc: Color = Color(1.0, 0.94, 0.28).lerp(Color.WHITE, pulse_mov * 0.55)
+				var mc: Color = Color(0.96, 0.86, 0.38).lerp(Color(1.0, 0.96, 0.78), pulse_mov * 0.45)
 				sm.albedo_color = mc
 				sm.emission = mc
-				sm.emission_energy_multiplier = 1.85
+				sm.emission_energy_multiplier = 0.65
 			elif is_yang:
-				sm.albedo_color = Color(0.96, 0.76, 0.22)
-				sm.emission = Color(0.96, 0.74, 0.20)
-				sm.emission_energy_multiplier = 1.05
+				sm.albedo_color = Color(0.90, 0.74, 0.30)
+				sm.emission = Color(0.88, 0.70, 0.24)
+				sm.emission_energy_multiplier = 0.40
 			else:
-				sm.albedo_color = Color(0.20, 0.68, 0.96)
-				sm.emission = Color(0.16, 0.64, 0.96)
-				sm.emission_energy_multiplier = 0.95
+				sm.albedo_color = Color(0.28, 0.68, 0.92)
+				sm.emission = Color(0.22, 0.60, 0.88)
+				sm.emission_energy_multiplier = 0.36
 
-	var cord_base := Color(0.22, 0.88, 1.0, 0.84)
-	var cord_stretch := Color(1.0, 0.28, 0.75, 0.95)
-	var cord_mov := Color(1.0, 0.95, 0.35, 0.98)
+	var cord_base := Color(0.28, 0.78, 0.94, 0.72)
+	var cord_stretch := Color(0.76, 0.58, 0.86, 0.82)
+	var cord_mov := Color(0.94, 0.84, 0.42, 0.88)
 	var mv_mask: int = cast_moving_bits() if in_cast else ((1 << moving_line) if (moving_line >= 0 and moving_line < 6) else 0)
 	for c in range(_head_cords.size()):
 		var ca: int = VE_CORDS[c][0]
@@ -865,7 +866,7 @@ func _update_head_ve_geometry(flow_s: float, st_key: String) -> void:
 			if ((mv_mask >> li) & 1) == 1:
 				var m_pair: Array = VE_STRUT_PAIRS[li]
 				if ca == m_pair[0] or ca == m_pair[1] or cb == m_pair[0] or cb == m_pair[1]:
-					col = col.lerp(cord_mov, 0.78)
+					col = col.lerp(cord_mov, 0.72)
 					break
 		_head_cord_mats[c].albedo_color = col
 
@@ -876,9 +877,15 @@ func _update_head_ve_geometry(flow_s: float, st_key: String) -> void:
 			if ((mv_mask >> li) & 1) == 1:
 				mv_cnt += 1
 		var head_breath: float = 0.5 - 0.5 * cos(flow_s * 0.95)
-		# Gentle Fuller Jitterbug twist across Cuboctahedron (0 deg) <-> Golden Icosahedron (22.2 deg)
-		var head_alpha: float = deg_to_rad(6.0 + 16.2 * head_breath + float(mv_cnt) * 1.4 + _tap_ripple * 10.0)
-		var head_explode: float = clampf(0.08 + 0.16 * head_breath + (0.04 * float(mv_cnt) if in_cast else 0.0) + _tap_ripple * 0.28 + _cast_pulse_amt * 0.22, 0.0, 0.72)
+		# Gentle Fuller Jitterbug twist across Cuboctahedron (0 deg) <-> Golden Icosahedron (22.2 deg), C1 damped
+		var target_h_alpha: float = deg_to_rad(6.0 + 16.2 * head_breath + float(mv_cnt) * 1.4 + _tap_ripple * 10.0)
+		var target_h_explode: float = clampf(0.08 + 0.16 * head_breath + (0.04 * float(mv_cnt) if in_cast else 0.0) + _tap_ripple * 0.28 + _cast_pulse_amt * 0.22, 0.0, 0.72)
+		var kh: float = (1.0 - exp(-dt * 6.5)) if (dt > 0.0 and _head_kin_init) else 1.0
+		_head_cur_alpha = lerpf(_head_cur_alpha, target_h_alpha, kh)
+		_head_cur_explode = lerpf(_head_cur_explode, target_h_explode, kh)
+		_head_kin_init = true
+		var head_alpha: float = _head_cur_alpha
+		var head_explode: float = _head_cur_explode
 		var r_ve_h: float = VE_R * 0.88
 		var r_rd_h: float = VE_R / VE_A # exact dual radius: inradius = VE_R (kisses VE vertices at e=0!)
 		var d_oct: float = sqrt(2.0 / 3.0) * cos(head_alpha)
@@ -890,9 +897,10 @@ func _update_head_ve_geometry(flow_s: float, st_key: String) -> void:
 			var rot_b: Basis = b0.rotated(u, par * head_alpha)
 			_head_ve_tris[fi].transform = Transform3D(rot_b.scaled(Vector3.ONE * r_ve_h), u * (d_oct * r_ve_h))
 		if _head_ve_tri_mat != null:
-			var h_col: Color = Color(0.18, 0.78, 0.98, 0.36).lerp(Color(1.0, 0.86, 0.30, 0.48), clampf(float(mv_cnt) / 3.0 * 0.55 + _tap_ripple * 0.45, 0.0, 1.0))
+			var h_col: Color = Color(0.18, 0.68, 0.90, 0.34).lerp(Color(0.92, 0.80, 0.38, 0.44), clampf(float(mv_cnt) / 3.0 * 0.48 + _tap_ripple * 0.40, 0.0, 1.0))
 			_head_ve_tri_mat.albedo_color = h_col
 			_head_ve_tri_mat.emission = Color(h_col.r, h_col.g, h_col.b)
+			_head_ve_tri_mat.emission_energy_multiplier = 0.28
 		var plate_sc: float = r_rd_h * (1.0 - head_explode * 0.08)
 		var plate_dist: float = r_rd_h * (VE_A + head_explode * 0.34)
 		for f in range(12):
@@ -1492,19 +1500,19 @@ func _build_rdve_dual_cells() -> void:
 	_strut_mesh_body.radial_segments = 6
 	_strut_mesh_body.rings = 1
 
-	_pin_mat_calm = Members.material(Color(0.38, 0.94, 1.0), true)
-	_pin_mat_calm.metallic = 0.84
-	_pin_mat_calm.roughness = 0.20
+	_pin_mat_calm = Members.material(Color(0.54, 0.84, 0.94), true)
+	_pin_mat_calm.metallic = 0.88
+	_pin_mat_calm.roughness = 0.22
 	_pin_mat_calm.emission_enabled = true
-	_pin_mat_calm.emission = Color(0.22, 0.86, 1.0)
-	_pin_mat_calm.emission_energy_multiplier = 1.05
+	_pin_mat_calm.emission = Color(0.26, 0.72, 0.88)
+	_pin_mat_calm.emission_energy_multiplier = 0.38
 
-	_pin_mat_mov = Members.material(Color(1.0, 0.90, 0.36), true)
-	_pin_mat_mov.metallic = 0.90
-	_pin_mat_mov.roughness = 0.16
+	_pin_mat_mov = Members.material(Color(0.95, 0.84, 0.46), true)
+	_pin_mat_mov.metallic = 0.92
+	_pin_mat_mov.roughness = 0.18
 	_pin_mat_mov.emission_enabled = true
-	_pin_mat_mov.emission = Color(1.0, 0.80, 0.22)
-	_pin_mat_mov.emission_energy_multiplier = 1.65
+	_pin_mat_mov.emission = Color(0.90, 0.74, 0.30)
+	_pin_mat_mov.emission_energy_multiplier = 0.68
 
 	# 4. Upgrade Head (_head_ve) with 8 translucent VE Jitterbug triangles + 12 Exploding Outer RD Plates + 12 Dual Pins
 	_head_ve_tris.clear()
@@ -1780,39 +1788,66 @@ func _update_rdve_dual_cells(dt: float = 0.0) -> void:
 			else:
 				pin.visible = false
 
-		# 4. Update PBR Jewel Core & Golden Strut Illumination
+		# 4. Update PBR Jewel Core & Golden Strut Illumination (restrained geometry-first shading + C1 damping)
 		var ve_mat: StandardMaterial3D = cell["ve_mat"] as StandardMaterial3D
 		var strut_mat: StandardMaterial3D = cell["strut_mat"] as StandardMaterial3D
+		var tgt_ve_col: Color
+		var tgt_ve_emi: Color
+		var tgt_ve_e: float
+		var tgt_st_col: Color
+		var tgt_st_emi: Color
+		var tgt_st_e: float
 		if is_ghost:
-			ve_mat.albedo_color = Color(0.30, 0.40, 0.52)
-			ve_mat.emission = Color(0.10, 0.18, 0.28)
-			ve_mat.emission_energy_multiplier = 0.42 * focus_e
-			strut_mat.emission_energy_multiplier = 0.30 * focus_e
+			tgt_ve_col = Color(0.34, 0.44, 0.56)
+			tgt_ve_emi = Color(0.14, 0.22, 0.32)
+			tgt_ve_e = 0.14 * focus_e
+			tgt_st_col = Color(0.46, 0.54, 0.64)
+			tgt_st_emi = Color(0.20, 0.28, 0.38)
+			tgt_st_e = 0.12 * focus_e
 		elif is_mov:
-			var gold_a := Color(1.0, 0.86, 0.26)
-			var gold_b := Color(0.45, 0.88, 1.0)
-			var gold_hi := Color(1.0, 0.98, 0.74)
-			var base_m: Color = gold_a.lerp(gold_b, 0.26 * twist_norm if tv == 9 else 0.12 * twist_norm)
-			ve_mat.albedo_color = base_m.lerp(gold_hi, mid_flare * 0.65)
-			ve_mat.emission = Color(1.0, 0.78, 0.18).lerp(gold_hi, mid_flare * 0.48)
-			ve_mat.emission_energy_multiplier = (1.85 + 0.90 * mid_flare) * focus_e
-			strut_mat.albedo_color = Color(1.0, 0.94, 0.44)
-			strut_mat.emission = Color(1.0, 0.84, 0.24)
-			strut_mat.emission_energy_multiplier = (1.90 + 0.60 * mid_flare) * focus_e
+			var gold_a := Color(0.92, 0.80, 0.40)
+			var gold_b := Color(0.56, 0.82, 0.94)
+			var gold_hi := Color(0.98, 0.92, 0.66)
+			var base_m: Color = gold_a.lerp(gold_b, 0.24 * twist_norm if tv == 9 else 0.12 * twist_norm)
+			tgt_ve_col = base_m.lerp(gold_hi, mid_flare * 0.42)
+			tgt_ve_emi = Color(0.88, 0.74, 0.32).lerp(gold_hi, mid_flare * 0.32)
+			tgt_ve_e = (0.38 + 0.18 * mid_flare) * focus_e
+			tgt_st_col = Color(0.94, 0.84, 0.48)
+			tgt_st_emi = Color(0.88, 0.76, 0.36)
+			tgt_st_e = (0.42 + 0.14 * mid_flare) * focus_e
 		elif is_yang_now:
-			ve_mat.albedo_color = Color(0.22, 0.95, 1.0)
-			ve_mat.emission = Color(0.14, 0.86, 0.98)
-			ve_mat.emission_energy_multiplier = 1.40 * focus_e
-			strut_mat.albedo_color = Color(0.98, 0.80, 0.26)
-			strut_mat.emission = Color(0.95, 0.74, 0.20)
-			strut_mat.emission_energy_multiplier = 1.15 * focus_e
+			tgt_ve_col = Color(0.30, 0.82, 0.94)
+			tgt_ve_emi = Color(0.18, 0.68, 0.84)
+			tgt_ve_e = 0.26 * focus_e
+			tgt_st_col = Color(0.90, 0.76, 0.38)
+			tgt_st_emi = Color(0.84, 0.68, 0.30)
+			tgt_st_e = 0.32 * focus_e
 		else:
-			ve_mat.albedo_color = Color(0.24, 0.56, 1.0)
-			ve_mat.emission = Color(0.18, 0.48, 0.98)
-			ve_mat.emission_energy_multiplier = 1.35 * focus_e
-			strut_mat.albedo_color = Color(0.92, 0.76, 0.30)
-			strut_mat.emission = Color(0.86, 0.68, 0.24)
-			strut_mat.emission_energy_multiplier = 1.10 * focus_e
+			tgt_ve_col = Color(0.24, 0.52, 0.88)
+			tgt_ve_emi = Color(0.16, 0.42, 0.78)
+			tgt_ve_e = 0.22 * focus_e
+			tgt_st_col = Color(0.78, 0.70, 0.42)
+			tgt_st_emi = Color(0.68, 0.58, 0.30)
+			tgt_st_e = 0.28 * focus_e
+		var k_col: float = (1.0 - exp(-dt * 6.0)) if (dt > 0.0 and cell.has("cur_ve_col")) else 1.0
+		var cur_vc: Color = (cell.get("cur_ve_col", tgt_ve_col) as Color).lerp(tgt_ve_col, k_col)
+		var cur_ve: Color = (cell.get("cur_ve_emi", tgt_ve_emi) as Color).lerp(tgt_ve_emi, k_col)
+		var cur_ve_e: float = lerpf(float(cell.get("cur_ve_e", tgt_ve_e)), tgt_ve_e, k_col)
+		var cur_sc: Color = (cell.get("cur_st_col", tgt_st_col) as Color).lerp(tgt_st_col, k_col)
+		var cur_se: Color = (cell.get("cur_st_emi", tgt_st_emi) as Color).lerp(tgt_st_emi, k_col)
+		var cur_st_e: float = lerpf(float(cell.get("cur_st_e", tgt_st_e)), tgt_st_e, k_col)
+		cell["cur_ve_col"] = cur_vc
+		cell["cur_ve_emi"] = cur_ve
+		cell["cur_ve_e"] = cur_ve_e
+		cell["cur_st_col"] = cur_sc
+		cell["cur_st_emi"] = cur_se
+		cell["cur_st_e"] = cur_st_e
+		ve_mat.albedo_color = cur_vc
+		ve_mat.emission = cur_ve
+		ve_mat.emission_energy_multiplier = cur_ve_e
+		strut_mat.albedo_color = cur_sc
+		strut_mat.emission = cur_se
+		strut_mat.emission_energy_multiplier = cur_st_e
 
 
 ## Shows the phase's parts, each segment in its line's form; every _yin hidden
@@ -1974,7 +2009,7 @@ const BODY_SPAN_W: float = 0.5
 ## Parts overlap: the spacing is this share of a segment's size.
 const OVERLAP: float = 0.62
 const TURN_RATE: float = 2.4
-const TRAIL_CAP: int = 400
+const TRAIL_CAP: int = 600
 var carriers: Array[Node3D] = []
 var _carrier_size: float = 0.5
 var _part_scale: float = 1.0
@@ -2073,6 +2108,13 @@ func set_target(world: Vector2) -> void:
 func set_cube_keepout(centre_world: Vector2, radius_world: float) -> void:
 	cube_keepout_c = centre_world
 	cube_keepout_r = maxf(0.0, radius_world)
+	# On initial spawn (before swimming starts), place Hexy cleanly outside the Cube disc at the Moon saddle
+	# instead of snapping outward from (0,0) on frame 1!
+	if _t < 0.05 and cube_keepout_r > 0.01 and head_p.distance_to(cube_keepout_c) < cube_keepout_r:
+		head_p = cube_keepout_c + Vector2(0.0, minf(cube_keepout_r + spacing * 0.75, scene_size.y * 0.44))
+		head_ang = PI
+		_reset_trail()
+		_c_init = false
 
 
 func _reset_trail() -> void:
@@ -2398,22 +2440,23 @@ func _update_cast_metamorphosis() -> void:
 
 
 ## Places the seven parts on the trail, smoothly morphing into the screen-filling Head-Centered
-## 60-degree casting coil when cast_morph > 0 (no allocation).
-func place_body() -> void:
+## 60-degree casting coil when cast_morph > 0 (C1 central-diff tangents, shortest-arc slerp, damped carriers).
+func place_body(dt: float = 0.0) -> void:
 	if carriers.is_empty():
 		return
 	var idx: int = _trail_head
 	var prev: Vector2 = head_p
 	var acc: float = 0.0
 	var k: int = 0
+	var n_parts: int = TRAIL_PARTS.size()
 	part_pos[0] = head_p
 	part_tan[0] = Vector2.from_angle(head_ang)
 	k = 1
 	var walked: int = 0
-	while k < TRAIL_PARTS.size() and walked < _trail_n - 1:
+	while k < n_parts and walked < _trail_n - 1:
 		var p: Vector2 = _trail[idx]
 		var d: float = prev.distance_to(p)
-		while k < TRAIL_PARTS.size() and acc + d >= spacing * float(k):
+		while k < n_parts and acc + d >= spacing * float(k):
 			var f: float = (spacing * float(k) - acc) / maxf(d, 1e-6)
 			part_pos[k] = prev.lerp(p, f)
 			part_tan[k] = (prev - p).normalized() if d > 1e-6 else part_tan[k - 1]
@@ -2422,14 +2465,14 @@ func place_body() -> void:
 		prev = p
 		idx = (idx - 1 + TRAIL_CAP) % TRAIL_CAP
 		walked += 1
-	while k < TRAIL_PARTS.size():
+	while k < n_parts:
 		part_tan[k] = part_tan[k - 1]
 		part_pos[k] = part_pos[k - 1] - part_tan[k] * spacing
 		k += 1
 	# (b185) the trail clamped: no carrier past the screen's edge, and keep trailing body segments
 	# strictly outside the Cube's circular keep-out disc so they hug its outer bezel channel!
 	var edge: Vector2 = scene_size * 0.5 - Vector2.ONE * (spacing * 0.36 if cube_keepout_r > 0.01 else spacing * 0.5)
-	for j in range(1, TRAIL_PARTS.size()):
+	for j in range(1, n_parts):
 		part_pos[j] = part_pos[j].clamp(-edge, edge)
 		if cube_keepout_r > 0.01 and cast_morph < 0.25:
 			var rel_j: Vector2 = part_pos[j] - cube_keepout_c
@@ -2437,53 +2480,64 @@ func place_body() -> void:
 			if dj < cube_keepout_r * 0.96:
 				var nj: Vector2 = rel_j / maxf(dj, 0.001) if dj > 0.001 else Vector2.RIGHT
 				part_pos[j] = (cube_keepout_c + nj * (cube_keepout_r * 0.96)).clamp(-edge, edge)
+	# Smooth central-difference tangents computed AFTER clamping: zero chord-crossing jitter or roll twitch!
+	for j in range(1, n_parts):
+		var d_tan: Vector2 = (part_pos[j - 1] - part_pos[j + 1]) if j < n_parts - 1 else (part_pos[j - 1] - part_pos[j])
+		if d_tan.length_squared() > 1e-6:
+			part_tan[j] = d_tan.normalized()
+	if _c_pos.size() != n_parts:
+		_c_pos.resize(n_parts)
+		_c_rot.resize(n_parts)
+		_c_sc.resize(n_parts)
+		_c_init = false
+	var kp: float = (1.0 - exp(-dt * 18.0)) if (dt > 0.0 and _c_init) else 1.0
+	var kr: float = (1.0 - exp(-dt * 14.0)) if (dt > 0.0 and _c_init) else 1.0
 	var m_s: float = cast_morph * cast_morph * (3.0 - 2.0 * cast_morph)
 	var cast_span: float = minf(scene_size.x, scene_size.y)
 	var r_cast: float = cast_span * 0.365
 	var head_cast_sc: float = maxf(_part_scale * 2.15, (cast_span * 0.32) / maxf(_carrier_size, 0.01))
 	var body_cast_sc: float = maxf(_part_scale * 1.48, (cast_span * 0.175) / maxf(_carrier_size, 0.01))
-	var n_last: float = float(TRAIL_PARTS.size() - 1)
-	for i in range(TRAIL_PARTS.size()):
+	var n_last: float = float(n_parts - 1)
+	for i in range(n_parts):
 		var tan: Vector2 = part_tan[i]
 		var lat := Vector2(-tan.y, tan.x)
 		var g: float = float(i) / n_last
 		var near_bezel: bool = (cube_keepout_r > 0.01 and absf(part_pos[i].y - cube_keepout_c.y) < cube_keepout_r * 0.85)
-		var wave: float = spacing * (0.12 if near_bezel else 0.28) * g * sin(_t * 3.4 - float(i) * 0.9)
-		var flick: float = (spacing * (0.04 if near_bezel else 0.10) * clampf(_turn_now, -3.0, 3.0) * g * g) if i >= 4 else 0.0
+		var wave: float = spacing * (0.12 if near_bezel else 0.24) * g * sin(_flow * 1.9 - float(i) * 0.85)
+		var flick: float = (spacing * (0.04 if near_bezel else 0.08) * clampf(_turn_now, -3.0, 3.0) * g * g) if i >= 4 else 0.0
 		var p2: Vector2 = part_pos[i] + lat * (wave - flick)
 		if cube_keepout_r > 0.01 and cast_morph < 0.25:
 			var rel_w: Vector2 = p2 - cube_keepout_c
 			var dw: float = rel_w.length()
 			if dw < cube_keepout_r * 0.95:
 				p2 = cube_keepout_c + (rel_w / maxf(dw, 0.001)) * (cube_keepout_r * 0.95)
-		var t_next: Vector2 = part_tan[mini(i + 1, TRAIL_PARTS.size() - 1)]
+		var t_next: Vector2 = part_tan[mini(i + 1, n_parts - 1)]
 		var curv: float = tan.angle_to(part_tan[maxi(i - 1, 0)]) + t_next.angle_to(tan)
-		var roll: float = clampf(curv * 1.2, -0.7, 0.7) + 0.25 * sin(_t * 1.3 - float(i) * 0.5)
+		var roll: float = clampf(curv * 1.05, -0.65, 0.65) + 0.20 * sin(_flow * 0.85 - float(i) * 0.5)
 		var fwd := Vector3(tan.x, tan.y, 0.0)
 		var up: Vector3 = Vector3(0.0, 0.0, 1.0).rotated(fwd, roll)
 		var x: Vector3 = up.cross(fwd).normalized()
-		var breath: float = 1.0 + 0.04 * sin(_t * 2.0 - float(i) * 0.7)
+		var breath: float = 1.0 + 0.035 * sin(_flow * 1.25 - float(i) * 0.65)
 		if i >= 1 and moving_line == 6 - i:
-			breath *= 1.08
+			breath *= 1.06
 		var torus_pos := Vector3(p2.x, p2.y, -0.02 * float(i))
-		var torus_q: Quaternion = Basis(x, fwd.cross(x).normalized(), fwd).get_rotation_quaternion()
+		var torus_q: Quaternion = Basis(x, fwd.cross(x).normalized(), fwd).get_rotation_quaternion().normalized()
 		var torus_sc: float = _part_scale * breath
 
-		if m_s <= 0.001:
-			carriers[i].transform = Transform3D(Basis(torus_q).scaled(Vector3.ONE * torus_sc), torus_pos)
-		else:
+		var target_pos: Vector3 = torus_pos
+		var target_q: Quaternion = torus_q
+		var target_sc: float = torus_sc
+		if m_s > 0.001:
 			var cast_pos: Vector3
 			var cast_q: Quaternion
 			var cast_sc: float
 			if i == 0:
-				# Enlarged RD Head + Hollow-Core VE Brain locked at EXACT CENTER (0,0,+0.35)!
 				cast_pos = Vector3(0.0, 0.0, 0.35)
-				cast_q = Quaternion.from_euler(Vector3(0.18 + sin(_t * 0.7) * 0.05, 0.12 + cos(_t * 0.6) * 0.05, 0.0))
-				cast_sc = head_cast_sc * (1.0 + 0.03 * sin(_t * 2.4) + _tap_ripple * 0.08)
+				cast_q = Quaternion.from_euler(Vector3(0.18 + sin(_flow * 0.45) * 0.04, 0.12 + cos(_flow * 0.38) * 0.04, 0.0)).normalized()
+				cast_sc = head_cast_sc * (1.0 + 0.025 * sin(_flow * 1.2) + _tap_ripple * 0.06)
 			else:
-				# 6 Outer Body RD Cells on the 60-degree Ouroboros Hexagon around the centered Head!
-				var line_idx: int = 6 - i # i=1 -> seg6 (line 5) .. i=6 -> seg1 (line 0)
-				var ang: float = deg_to_rad(CAST_HEX_DEG[i - 1]) + sin(_t * 0.55) * 0.025
+				var line_idx: int = 6 - i
+				var ang: float = deg_to_rad(CAST_HEX_DEG[i - 1]) + sin(_flow * 0.35) * 0.020
 				var tv: int = cast_throws[line_idx]
 				var is_ghost: bool = (tv == 0)
 				var is_mov_c: bool = (tv == 6 or tv == 9)
@@ -2492,79 +2546,67 @@ func place_body() -> void:
 				var is_foc: bool = (cast_focus_line == line_idx)
 				var is_ying_p: bool = (has_focus and line_idx == ((cast_focus_line + 3) % 6))
 				var z_pop: float = 0.16 if is_foc else (0.06 if is_ying_p else (-0.06 if has_focus else 0.0))
-				cast_pos = Vector3(cos(ang) * r_cast, sin(ang) * r_cast, 0.08 * sin(ang * 3.0 + _t) + z_pop)
-				# Orient each outer RD cell along the Ouroboros tangent with a clear 3/4 showcase tilt
+				cast_pos = Vector3(cos(ang) * r_cast, sin(ang) * r_cast, 0.06 * sin(ang * 3.0 + _flow * 0.55) + z_pop)
 				var tang_ring := Vector3(sin(ang), -cos(ang), 0.0)
 				var out_rad := Vector3(cos(ang), sin(ang), 0.45).normalized()
 				var side_ring: Vector3 = out_rad.cross(tang_ring).normalized()
-				cast_q = Basis(side_ring, tang_ring.cross(side_ring).normalized(), tang_ring).get_rotation_quaternion()
-				var mult_c: float = 0.66 if is_ghost else (1.12 + 0.05 * sin(_t * 6.0) if is_mov_c else 1.0)
+				cast_q = Basis(side_ring, tang_ring.cross(side_ring).normalized(), tang_ring).get_rotation_quaternion().normalized()
+				var mult_c: float = 0.68 if is_ghost else (1.08 + 0.03 * sin(_flow * 2.4) if is_mov_c else 1.0)
 				if is_next:
-					mult_c = 0.76 + 0.08 * sin(_t * 5.0)
+					mult_c = 0.78 + 0.05 * sin(_flow * 2.6)
 				if is_foc:
-					mult_c *= 1.22
+					mult_c *= 1.20
 				elif is_ying_p:
 					mult_c *= 1.08
 				elif has_focus:
 					mult_c *= 0.80
 				cast_sc = body_cast_sc * mult_c
-			var fin_pos: Vector3 = torus_pos.lerp(cast_pos, m_s)
-			var fin_q: Quaternion = torus_q.slerp(cast_q, m_s)
-			var fin_sc: float = lerpf(torus_sc, cast_sc, m_s)
-			carriers[i].transform = Transform3D(Basis(fin_q).scaled(Vector3.ONE * fin_sc), fin_pos)
+			if torus_q.dot(cast_q) < 0.0:
+				cast_q = -cast_q
+			target_pos = torus_pos.lerp(cast_pos, m_s)
+			target_q = torus_q.slerp(cast_q, m_s).normalized()
+			target_sc = lerpf(torus_sc, cast_sc, m_s)
 
-	# Update 3D Traditional I Ching Halos (o Solar Ring for Old Yang 9, x Converging Cross-Star for Old Yin 6)
-	if _cast_glyph_rings.size() == 6 and _cast_glyph_crosses.size() == 6 and carriers.size() >= 7:
-		var has_focus_h: bool = (cast_focus_line >= 0)
-		var ying_h: int = (cast_focus_line + 3) % 6 if has_focus_h else -1
+		if kp >= 0.999:
+			_c_pos[i] = target_pos
+			_c_rot[i] = target_q
+			_c_sc[i] = target_sc
+		else:
+			var cur_q: Quaternion = _c_rot[i]
+			if cur_q.dot(target_q) < 0.0:
+				target_q = -target_q
+			_c_pos[i] = _c_pos[i].lerp(target_pos, kp)
+			_c_rot[i] = cur_q.slerp(target_q, kr).normalized()
+			_c_sc[i] = lerpf(_c_sc[i], target_sc, kr)
+		carriers[i].transform = Transform3D(Basis(_c_rot[i]).scaled(Vector3.ONE * _c_sc[i]), _c_pos[i])
+	_c_init = true
+
+	# Geometry-first Casting Mode: keep external o/x halo rings & crosses hidden
+	if _cast_glyph_rings.size() == 6 and _cast_glyph_crosses.size() == 6:
 		for line_idx in range(6):
-			var ci: int = 6 - line_idx
-			var r_mi: MeshInstance3D = _cast_glyph_rings[line_idx]
-			var x_mi: MeshInstance3D = _cast_glyph_crosses[line_idx]
-			var tv: int = cast_throws[line_idx]
-			# (b188 restore) casting is geometry first: the o / x halos stay hidden, the cells say the throw
-			if true or m_s <= 0.15 or (tv != 6 and tv != 9):
-				r_mi.visible = false
-				x_mi.visible = false
-				continue
-			var inv_b: Basis = carriers[ci].basis.orthonormalized().inverse()
-			var focus_boost: float = 1.35 if cast_focus_line == line_idx else (1.10 if line_idx == ying_h else (0.55 if has_focus_h else 1.0))
-			if tv == 9:
-				# o9 Old Yang (1 -> 0): pulsing outward golden solar ring facing the viewer
-				r_mi.visible = true
-				x_mi.visible = false
-				var sc_r: float = (0.98 + 0.12 * cast_phase) * m_s
-				r_mi.transform = Transform3D(inv_b * Basis.from_euler(Vector3(PI * 0.5, 0.0, 0.0)).scaled(Vector3.ONE * sc_r), Vector3.ZERO)
-				_cast_glyph_ring_mats[line_idx].emission_energy_multiplier = (1.85 + 0.65 * cast_phase) * focus_boost
-			else:
-				# x6 Old Yin (0 -> 1): converging golden cross-star drawing inward toward fusion
-				r_mi.visible = false
-				x_mi.visible = true
-				var sc_x: float = (1.12 - 0.14 * cast_phase) * m_s
-				x_mi.transform = Transform3D(inv_b.scaled(Vector3.ONE * sc_x), Vector3.ZERO)
-				_cast_glyph_cross_mats[line_idx].emission_energy_multiplier = (1.85 + 0.75 * (1.0 - absf(cast_phase * 2.0 - 1.0))) * focus_boost
+			_cast_glyph_rings[line_idx].visible = false
+			_cast_glyph_crosses[line_idx].visible = false
 
 	var lead: Vector2 = head_p + Vector2.from_angle(head_ang) * spacing * 1.6
-	var bob: Vector2 = Vector2(0.0, spacing * 0.15 * sin(_t * 2.6))
+	var bob: Vector2 = Vector2(0.0, spacing * 0.14 * sin(_flow * 1.55))
+	var pole_fade: float = clampf(1.0 - m_s * 1.85, 0.0, 1.0)
 	if _pearl_mi != null:
-		_pearl_mi.visible = phase >= 0
+		_pearl_mi.visible = phase >= 0 and pole_fade > 0.01
 		var pp_torus := Vector3(lead.x + bob.x, lead.y + bob.y, 0.05)
 		var pp_cast := Vector3(r_cast * 1.05, r_cast * 1.05, 0.10)
 		var pp_fin: Vector3 = pp_torus.lerp(pp_cast, m_s)
-		var sc_p: float = lerpf(_part_scale, body_cast_sc * 0.72, m_s)
-		_pearl_mi.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * sc_p), pp_fin)
+		var sc_p: float = lerpf(_part_scale, body_cast_sc * 0.72, m_s) * pole_fade
+		_pearl_mi.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * maxf(sc_p, 0.001)), pp_fin)
 	if _moon_pole != null:
 		var tail: Vector2 = part_pos[part_pos.size() - 1] - part_tan[part_tan.size() - 1] * spacing * 1.4 - bob
-		_moon_pole.visible = phase >= 1
+		_moon_pole.visible = phase >= 1 and pole_fade > 0.01
 		var mp_torus := Vector3(tail.x, tail.y, -0.2)
 		var mp_cast := Vector3(-r_cast * 1.05, -r_cast * 1.05, -0.10)
 		var mp_fin: Vector3 = mp_torus.lerp(mp_cast, m_s)
-		var sc_m: float = lerpf(_part_scale, body_cast_sc * 0.72, m_s)
-		_moon_pole.transform = Transform3D(Basis.from_euler(Vector3(-_t * 0.55, _t * 0.9, _t * 0.35)).scaled(Vector3.ONE * sc_m), mp_fin)
+		var sc_m: float = lerpf(_part_scale, body_cast_sc * 0.72, m_s) * pole_fade
+		_moon_pole.transform = Transform3D(Basis.from_euler(Vector3(-_flow * 0.35, _flow * 0.55, _flow * 0.22)).scaled(Vector3.ONE * maxf(sc_m, 0.001)), mp_fin)
 
-	# Update 6 Radial 3D Qi Resonance Spokes + 3 Directional Streaming Beads per Spoke:
-	# - x6 (0 -> 1): streams golden Qi beads OUTWARD (Head VE -> Body RD)
-	# - o9 (1 -> 0): streams azure-gold Qi beads INWARD (Body RD -> Head VE)
+	# Sleek architectural Radial Spokes (restrained thin struts + single subtle directional dot on changing lines)
 	if _cast_spokes.size() == 6 and _cast_spoke_beads.size() == 6 * SPOKE_BEADS_PER_LINE and carriers.size() >= 7:
 		var hc: Vector3 = carriers[0].position
 		var has_focus_s: bool = (cast_focus_line >= 0)
@@ -2582,8 +2624,8 @@ func place_body() -> void:
 			sp_rod.visible = true
 			var bp: Vector3 = carriers[ci].position
 			var dir_r: Vector3 = (bp - hc).normalized()
-			var p_start: Vector3 = hc + dir_r * (cast_span * 0.145)
-			var p_end: Vector3 = bp - dir_r * (cast_span * 0.088)
+			var p_start: Vector3 = hc + dir_r * (cast_span * 0.165)
+			var p_end: Vector3 = bp - dir_r * (cast_span * 0.115)
 			if p_start.distance_to(p_end) < 0.02:
 				sp_rod.visible = false
 				for bi in range(SPOKE_BEADS_PER_LINE):
@@ -2592,54 +2634,36 @@ func place_body() -> void:
 			Members.endpoints(sp_rod, p_start, p_end)
 			var tv: int = cast_throws[line_idx]
 			var is_mov_c: bool = (tv == 6 or tv == 9)
-			var is_just: bool = (_cast_pulse_line == line_idx and _cast_pulse_amt > 0.05)
 			var is_foc_s: bool = (cast_focus_line == line_idx)
 			var is_ying_s: bool = (has_focus_s and line_idx == ying_s)
-			var dim_a: float = 1.0 if (not has_focus_s or is_foc_s or is_ying_s) else 0.24
-			var rad_mult: float = 1.75 if (is_mov_c or is_just or is_foc_s) else (1.05 if is_ying_s else (0.90 if tv != 0 else 0.45))
+			var dim_a: float = 1.0 if (not has_focus_s or is_foc_s or is_ying_s) else 0.22
+			var rad_mult: float = 0.92 if (is_mov_c or is_foc_s) else (0.65 if is_ying_s else (0.52 if tv != 0 else 0.30))
 			sp_rod.scale = Vector3(sp_rod.scale.x * rad_mult, sp_rod.scale.y, sp_rod.scale.z * rad_mult)
+			for bi in range(SPOKE_BEADS_PER_LINE):
+				_cast_spoke_beads[bead_base + bi].visible = false
 			if tv == 0:
-				sp_mat.albedo_color = Color(0.45, 0.58, 0.72, 0.22 * m_s * dim_a)
-				sp_mat.emission = Color(0.25, 0.38, 0.52)
-				sp_mat.emission_energy_multiplier = 0.25
-				for bi in range(SPOKE_BEADS_PER_LINE):
-					_cast_spoke_beads[bead_base + bi].visible = false
+				sp_mat.albedo_color = Color(0.42, 0.52, 0.64, 0.20 * m_s * dim_a)
+				sp_mat.emission = Color(0.24, 0.34, 0.46)
+				sp_mat.emission_energy_multiplier = 0.15
 			elif is_mov_c:
 				var is_old_yin: bool = (tv == 6)
-				var sp_col: Color = Color(1.0, 0.88, 0.28, 0.94 * m_s * dim_a) if is_old_yin else Color(0.96, 0.82, 0.42, 0.92 * m_s * dim_a)
-				sp_mat.albedo_color = sp_col
-				sp_mat.emission = Color(1.0, 0.80, 0.22) if is_old_yin else Color(0.55, 0.86, 1.0)
-				sp_mat.emission_energy_multiplier = (1.65 if is_foc_s else 1.25) * dim_a
-				for bi in range(SPOKE_BEADS_PER_LINE):
-					var bd: MeshInstance3D = _cast_spoke_beads[bead_base + bi]
-					var bd_mat: StandardMaterial3D = _cast_spoke_bead_mats[bead_base + bi]
-					bd.visible = dim_a > 0.3
-					var t_raw: float = fmod(_flow * 0.55 + float(bi) / float(SPOKE_BEADS_PER_LINE) + float(line_idx) * 0.13, 1.0)
-					# x6 (0 -> 1): OUTWARD (Head -> Body); o9 (1 -> 0): INWARD (Body -> Head)
-					var prog: float = t_raw if is_old_yin else (1.0 - t_raw)
-					bd.position = p_start.lerp(p_end, prog)
-					var b_sc: float = (1.30 if is_just or is_foc_s else 1.0) * (0.78 + 0.32 * sin(prog * PI)) * m_s
-					bd.scale = Vector3.ONE * b_sc
-					if is_old_yin:
-						bd_mat.albedo_color = Color(1.0, 0.96, 0.48)
-						bd_mat.emission = Color(1.0, 0.82, 0.20)
-					else:
-						bd_mat.albedo_color = Color(0.76, 0.96, 1.0)
-						bd_mat.emission = Color(0.42, 0.86, 1.0)
-					bd_mat.emission_energy_multiplier = 2.4 * dim_a
+				sp_mat.albedo_color = Color(0.88, 0.78, 0.46, 0.72 * m_s * dim_a)
+				sp_mat.emission = Color(0.82, 0.70, 0.36)
+				sp_mat.emission_energy_multiplier = (0.48 if is_foc_s else 0.35) * dim_a
+				var bd: MeshInstance3D = _cast_spoke_beads[bead_base]
+				var bd_mat: StandardMaterial3D = _cast_spoke_bead_mats[bead_base]
+				bd.visible = dim_a > 0.3
+				var t_raw: float = fmod(_flow * 0.48 + float(line_idx) * 0.17, 1.0)
+				var prog: float = t_raw if is_old_yin else (1.0 - t_raw)
+				bd.position = p_start.lerp(p_end, prog)
+				bd.scale = Vector3.ONE * 0.62 * m_s
+				bd_mat.albedo_color = Color(0.94, 0.84, 0.50) if is_old_yin else Color(0.68, 0.86, 0.96)
+				bd_mat.emission = bd_mat.albedo_color
+				bd_mat.emission_energy_multiplier = 0.65 * dim_a
 			else:
-				sp_mat.albedo_color = Color(0.24, 0.90, 1.0, 0.60 * m_s * dim_a)
-				sp_mat.emission = Color(0.18, 0.82, 1.0)
-				sp_mat.emission_energy_multiplier = 0.85 * dim_a
-				for bi in range(SPOKE_BEADS_PER_LINE):
-					var bd: MeshInstance3D = _cast_spoke_beads[bead_base + bi]
-					var bd_mat: StandardMaterial3D = _cast_spoke_bead_mats[bead_base + bi]
-					bd.visible = (bi == 0 and is_just)
-					if bd.visible:
-						bd.position = p_start.lerp(p_end, 1.0 - _cast_pulse_amt)
-						bd.scale = Vector3.ONE * 1.15 * m_s
-						bd_mat.albedo_color = Color(0.55, 0.96, 1.0)
-						bd_mat.emission = Color(0.20, 0.86, 1.0)
+				sp_mat.albedo_color = Color(0.46, 0.68, 0.84, 0.42 * m_s * dim_a)
+				sp_mat.emission = Color(0.32, 0.56, 0.74)
+				sp_mat.emission_energy_multiplier = 0.24 * dim_a
 
 
 ## The head's place in the stage's plane, for the cube view's taps.
@@ -2649,35 +2673,43 @@ func head_world() -> Vector2:
 	return head_p
 
 
-## Animates the 4 articulated RD Dragon Limbs and 4-Talon Claws with diagonal swimming gait
+## Animates the 4 articulated RD Dragon Limbs and 4-Talon Claws with C1 damped swimming gait
 ## plus dynamic Pole-Reaching IK blend on the inner foreclaw as Hexy rounds the Sun/Moon poles.
-func _animate_dragon_limbs(flow_s: float, st_key: String) -> void:
+func _animate_dragon_limbs(flow_s: float, st_key: String, dt: float = 0.0) -> void:
+	var n_l: int = _limb_roots.size()
+	if _limb_cur_sh.size() != n_l:
+		_limb_cur_sh.resize(n_l)
+		_limb_cur_el.resize(n_l)
+		_limb_cur_pw.resize(n_l)
 	var is_rest: bool = (st_key == "coil")
 	var is_chase: bool = (st_key == "swim" or st_key == "surge")
-	for i in range(_limb_roots.size()):
+	var kl: float = (1.0 - exp(-dt * 7.5)) if dt > 0.0 else 1.0
+	for i in range(n_l):
 		var side: float = 1.0 if (i % 2) == 0 else -1.0
 		var is_fore: bool = i < 2
-		# Diagonal pair phase: FL(0) & BR(3) in phase, FR(1) & BL(2) in counter-phase
 		var diag_phase: float = 0.0 if (i == 0 or i == 3) else PI
-		var swing: float = sin(flow_s * 2.4 + diag_phase) * (0.08 if is_rest else 0.26)
-		# Inner foreclaw reaches gracefully forward toward the Sun/Moon pole during banked turns!
+		var swing: float = sin(flow_s * 2.1 + diag_phase) * (0.06 if (is_rest or cast_morph > 0.5) else 0.24)
 		var pole_reach: float = 0.0
-		if is_fore and not is_rest:
+		if is_fore and not is_rest and cast_morph < 0.5:
 			var inward: float = clampf(-_turn_now * 0.6 * side, 0.0, 1.0)
-			pole_reach = -0.45 * inward - (0.35 * _tap_ripple)
-		var reach: float = (-0.28 if (is_chase and is_fore) else (0.28 if is_rest else 0.10)) + pole_reach
-		var splay: float = (0.32 if is_rest else 0.58) * side
-		_limb_roots[i].rotation = Vector3(reach + swing, side * 0.14 * cos(flow_s * 2.4 + diag_phase), splay)
+			pole_reach = (-0.42 * inward - 0.30 * _tap_ripple) * (1.0 - cast_morph * 2.0)
+		var reach: float = (-0.26 if (is_chase and is_fore) else (0.26 if is_rest else 0.10)) + pole_reach
+		var splay: float = lerpf(0.32 if is_rest else 0.56, 0.38, cast_morph) * side
+		var t_sh := Vector3(reach + swing, side * 0.14 * cos(flow_s * 2.1 + diag_phase), splay)
+		var t_el := Vector3(-0.55 + 0.16 * cos(flow_s * 2.1 + diag_phase) - (0.22 if is_rest else 0.0) - pole_reach * 0.32, side * 0.15, -side * 0.22)
+		var t_pw := Vector3(0.28 + 0.18 * sin(flow_s * 2.1 + diag_phase) + (0.22 if is_chase else 0.0) - pole_reach * 0.40, 0.0, 0.0)
+		_limb_cur_sh[i] = _limb_cur_sh[i].lerp(t_sh, kl)
+		_limb_cur_el[i] = _limb_cur_el[i].lerp(t_el, kl)
+		_limb_cur_pw[i] = _limb_cur_pw[i].lerp(t_pw, kl)
+		_limb_roots[i].rotation = _limb_cur_sh[i]
 		if i < _limb_elbows.size():
-			var flex: float = -0.55 + 0.18 * cos(flow_s * 2.4 + diag_phase) - (0.25 if is_rest else 0.0) - pole_reach * 0.35
-			_limb_elbows[i].rotation = Vector3(flex, side * 0.15, -side * 0.22)
+			_limb_elbows[i].rotation = _limb_cur_el[i]
 		if i < _limb_paws.size():
-			var grasp: float = 0.28 + 0.20 * sin(flow_s * 2.4 + diag_phase) + (0.25 if is_chase else 0.0) - pole_reach * 0.45
-			_limb_paws[i].rotation = Vector3(grasp, 0.0, 0.0)
+			_limb_paws[i].rotation = _limb_cur_pw[i]
 
 
-## Draws the Inter-Vertebral Tensegrity Spine Collars (4 Golden Capsule Cords + 4 Cyan Cruciate
-## X-Tendons bridging adjacent RD cells) and the switching Qi arc to the active Sun or Moon pole.
+## Draws the Inter-Vertebral Tensegrity Spine Collars in Torus mode and ONLY a clean minimalist
+## hexagon perimeter (+ subtle focused Ying chord) in Casting Mode so geometry stays uncluttered.
 func _draw_meridian(vis_count: int, flow_s: float) -> void:
 	if _meridian_mesh == null:
 		return
@@ -2685,57 +2717,55 @@ func _draw_meridian(vis_count: int, flow_s: float) -> void:
 	if vis_count <= 1:
 		return
 	_meridian_mesh.surface_begin(Mesh.PRIMITIVE_LINES)
-	for k in range(vis_count - 1):
-		var pa: Vector3 = _node_pos[k]
-		var pb: Vector3 = _node_pos[k + 1]
-		var tang: Vector3 = (pb - pa).normalized()
-		if tang.length_squared() < 1e-5:
-			continue
-		var ref_u: Vector3 = Vector3.RIGHT if absf(tang.dot(Vector3.UP)) > 0.9 else Vector3.UP
-		var lat: Vector3 = tang.cross(ref_u).normalized()
-		var up_v: Vector3 = lat.cross(tang).normalized()
-		var r_col: float = spacing * (0.19 if k < 5 else 0.11)
-		var seg_num: int = 6 - k
-		var is_mov: bool = (seg_num >= 1 and seg_num <= 6 and moving_line == (seg_num - 1))
-		# Central quantum cyan/gold neural core
-		var c_main: Color = Color(1.0, 0.90, 0.36, 0.95) if is_mov else Color(0.28, 0.94, 1.0, 0.82)
-		_meridian_mesh.surface_set_color(c_main)
-		_meridian_mesh.surface_add_vertex(pa)
-		_meridian_mesh.surface_add_vertex(pb)
-		# 4 Golden Capsule Cords + 4 Cyan Cruciate X-Tendons (Tensegrity Spine Collar)
-		var offs: Array[Vector3] = [up_v * r_col, -up_v * r_col, lat * r_col, -lat * r_col]
-		var c_gold := Color(0.98, 0.82, 0.30, 0.68)
-		var c_x := Color(0.24, 0.88, 1.0, 0.62)
-		for oi in range(4):
-			var o_cur: Vector3 = offs[oi]
-			var o_opp: Vector3 = offs[oi ^ 1]
-			_meridian_mesh.surface_set_color(c_gold)
-			_meridian_mesh.surface_add_vertex(pa + o_cur)
-			_meridian_mesh.surface_add_vertex(pb + o_cur)
-			_meridian_mesh.surface_set_color(c_x)
-			_meridian_mesh.surface_add_vertex(pa + o_cur * 0.78)
-			_meridian_mesh.surface_add_vertex(pb + o_opp * 0.78)
-	# In Casting Mandala mode, close the sacred 60-deg Hexagon loop (seg1 -> seg6) + opposite Ying chords
+	if cast_morph < 0.25:
+		var t_alpha: float = 1.0 - cast_morph * 4.0
+		for k in range(vis_count - 1):
+			var pa: Vector3 = _node_pos[k]
+			var pb: Vector3 = _node_pos[k + 1]
+			var tang: Vector3 = (pb - pa).normalized()
+			if tang.length_squared() < 1e-5:
+				continue
+			var ref_u: Vector3 = Vector3.RIGHT if absf(tang.dot(Vector3.UP)) > 0.9 else Vector3.UP
+			var lat: Vector3 = tang.cross(ref_u).normalized()
+			var up_v: Vector3 = lat.cross(tang).normalized()
+			var r_col: float = spacing * (0.19 if k < 5 else 0.11)
+			var seg_num: int = 6 - k
+			var is_mov: bool = (seg_num >= 1 and seg_num <= 6 and moving_line == (seg_num - 1))
+			var c_main: Color = Color(0.92, 0.80, 0.44, 0.82 * t_alpha) if is_mov else Color(0.45, 0.78, 0.94, 0.65 * t_alpha)
+			_meridian_mesh.surface_set_color(c_main)
+			_meridian_mesh.surface_add_vertex(pa)
+			_meridian_mesh.surface_add_vertex(pb)
+			var offs: Array[Vector3] = [up_v * r_col, -up_v * r_col, lat * r_col, -lat * r_col]
+			var c_gold := Color(0.88, 0.78, 0.46, 0.48 * t_alpha)
+			var c_x := Color(0.42, 0.76, 0.92, 0.42 * t_alpha)
+			for oi in range(4):
+				var o_cur: Vector3 = offs[oi]
+				var o_opp: Vector3 = offs[oi ^ 1]
+				_meridian_mesh.surface_set_color(c_gold)
+				_meridian_mesh.surface_add_vertex(pa + o_cur)
+				_meridian_mesh.surface_add_vertex(pb + o_cur)
+				_meridian_mesh.surface_set_color(c_x)
+				_meridian_mesh.surface_add_vertex(pa + o_cur * 0.78)
+				_meridian_mesh.surface_add_vertex(pb + o_opp * 0.78)
 	if cast_morph > 0.15 and vis_count >= 7:
-		var c_hex := Color(0.98, 0.84, 0.34, 0.52 * cast_morph)
-		_meridian_mesh.surface_set_color(c_hex)
-		_meridian_mesh.surface_add_vertex(_node_pos[6])
-		_meridian_mesh.surface_add_vertex(_node_pos[1])
-		for pair_i in range(3):
-			# pair_i=0: ci 1(L6) <-> 4(L3); pair_i=1: ci 2(L5) <-> 5(L2); pair_i=2: ci 3(L4) <-> 6(L1)
-			var l_a: int = 5 - pair_i
-			var l_b: int = 2 - pair_i
-			var is_foc_pair: bool = (cast_focus_line == l_a or cast_focus_line == l_b)
-			var c_ying: Color = Color(1.0, 0.90, 0.34, 0.92 * cast_morph) if is_foc_pair else Color(0.28, 0.88, 1.0, (0.10 if cast_focus_line >= 0 else 0.26) * cast_morph)
+		var c_hex := Color(0.68, 0.80, 0.90, 0.34 * cast_morph)
+		for hi in range(6):
+			var a_i: int = 1 + hi
+			var b_i: int = 1 + ((hi + 1) % 6)
+			_meridian_mesh.surface_set_color(c_hex)
+			_meridian_mesh.surface_add_vertex(_node_pos[a_i])
+			_meridian_mesh.surface_add_vertex(_node_pos[b_i])
+		if cast_focus_line >= 0:
+			var pair_i: int = (5 - cast_focus_line) % 3
+			var c_ying := Color(0.92, 0.82, 0.48, 0.72 * cast_morph)
 			_meridian_mesh.surface_set_color(c_ying)
 			_meridian_mesh.surface_add_vertex(_node_pos[1 + pair_i])
 			_meridian_mesh.surface_add_vertex(_node_pos[4 + pair_i])
-	# Subtle Qi tether from Head VE Brain toward the nearby active target pole (Torus mode only)
-	var pulse_a: float = 0.38 + 0.16 * sin(flow_s * 3.0)
+	var pulse_a: float = 0.32 + 0.12 * sin(flow_s * 3.0)
 	var target_3d := Vector3(target.x, target.y, 0.0)
 	var d_target: float = _node_pos[0].distance_to(target_3d)
 	if cast_morph < 0.25 and d_target > spacing * 0.65 and d_target < spacing * 3.2:
-		var arc_col: Color = Color(1.0, 0.86, 0.34, pulse_a) if target.x >= 0.0 else Color(0.45, 0.86, 1.0, pulse_a)
+		var arc_col: Color = Color(0.92, 0.80, 0.44, pulse_a) if target.x >= 0.0 else Color(0.46, 0.78, 0.94, pulse_a)
 		var mid_arc: Vector3 = (_node_pos[0] + target_3d) * 0.5 + Vector3(0.0, 0.0, 0.08)
 		_meridian_mesh.surface_set_color(arc_col)
 		_meridian_mesh.surface_add_vertex(_node_pos[0])
@@ -2746,59 +2776,64 @@ func _draw_meridian(vis_count: int, flow_s: float) -> void:
 	_meridian_mesh.surface_end()
 
 
-## Each frame: the head steers, the body follows its trail (no allocation).
+## Each frame: fluid continuous monotonic phase, C1 damped kinematics & shortest-arc quaternions.
 func _process(delta: float) -> void:
 	if model == null:
 		return
 	var w = wire
 	var spd: float = w.speed if w != null else 1.0
-	var dt: float = clampf(delta, 0.0, 0.25)
-	# (b188 restore) the flow counter never wraps: a wrap at 8 TAU snapped every phase-driven part
-	_flow += dt * spd * 1.6
-	_tap_ripple = maxf(0.0, _tap_ripple - dt * 1.6)
-	_cast_pulse_amt = maxf(0.0, _cast_pulse_amt - dt * 1.8)
+	var dt: float = clampf(delta, 0.0, 0.10)
+	# (b188 restore) monotonic continuous clocks: zero wrapf snap ever
+	_flow += dt * clampf(spd, 0.4, 2.0) * 1.45
+	_cast_clock += dt * 1.15
+	_tap_ripple = maxf(0.0, _tap_ripple - dt * 1.4)
+	_cast_pulse_amt = maxf(0.0, _cast_pulse_amt - dt * 1.6)
 	var target_m: float = 1.0 if cast_mode else 0.0
-	cast_morph = lerpf(cast_morph, target_m, 1.0 - exp(-dt * 7.5))
-	if absf(cast_morph - target_m) < 0.002:
+	cast_morph = lerpf(cast_morph, target_m, 1.0 - exp(-dt * 5.8))
+	if absf(cast_morph - target_m) < 0.001:
 		cast_morph = target_m
-	cast_phase = (0.5 - 0.5 * cos(_flow * 0.85)) if (cast_mode or cast_morph > 0.25) else 0.0
+	cast_phase = 0.5 - 0.5 * cos(_cast_clock)
 	if _surge_left > 0.0:
 		_surge_left -= dt
 		if _surge_left <= 0.0:
 			_on_finished(&"surge")
-	var sub: int = 1 + int(dt / 0.05)
-	for i in range(sub):
-		steer(dt * (1.0 if clip != "coil" else 0.5) * clampf(spd, 0.5, 1.6) / float(sub))
-	place_body()
+	var swim_gate: float = clampf(1.0 - cast_morph * 1.15, 0.0, 1.0)
+	if swim_gate > 0.001:
+		var sub: int = 1 + int(dt / 0.033)
+		var eff_dt: float = dt * (1.0 if clip != "coil" else 0.55) * clampf(spd, 0.5, 1.6) * swim_gate / float(sub)
+		for i in range(sub):
+			steer(eff_dt)
+	place_body(dt)
 	_update_cast_metamorphosis()
-	_update_rdve_dual_cells()
+	_update_rdve_dual_cells(dt)
 	# Sync inter-vertebral tensegrity spine collars, Qi bead, dorsal fins, tail fan, and reaching limbs
 	for ci in range(mini(carriers.size(), _node_pos.size())):
 		_node_pos[ci] = carriers[ci].position
 	_draw_meridian(carriers.size(), _flow)
-	_animate_dragon_limbs(_flow, clip)
+	_animate_dragon_limbs(_flow, clip, dt)
 	if _qi_bead != null and carriers.size() >= 2:
-		_qi_bead.visible = cast_morph < 0.55
-		var qt: float = fmod(_flow * 1.35, float(carriers.size() - 1))
+		var qi_fade: float = clampf(1.0 - cast_morph * 2.2, 0.0, 1.0)
+		_qi_bead.visible = qi_fade > 0.01
+		var qt: float = fmod(_flow * 1.20, float(carriers.size() - 1))
 		var qi: int = clampi(int(floor(qt)), 0, carriers.size() - 2)
 		var qf: float = qt - float(qi)
 		_qi_bead.position = carriers[qi].position.lerp(carriers[qi + 1].position, qf)
-		_qi_bead.scale = Vector3.ONE * _part_scale
+		_qi_bead.scale = Vector3.ONE * _part_scale * qi_fade
 	if _tail_fan != null:
-		_tail_fan.rotation = Vector3(0.0, sin(_flow * 3.8) * 0.25 + clampf(_turn_now * 0.18, -0.35, 0.35), cos(_flow * 2.4) * 0.12)
+		_tail_fan.rotation = Vector3(0.0, sin(_flow * 2.8) * 0.22 + clampf(_turn_now * 0.16, -0.32, 0.32), cos(_flow * 1.8) * 0.10)
 	for fi in range(_dorsal_fin_mats.size()):
-		var seg_line_idx: int = 5 - fi # carriers[1] = seg6 (line 5) .. carriers[6] = seg1 (line 0)
+		var seg_line_idx: int = 5 - fi
 		var is_mov: bool = (((cast_moving_bits() >> seg_line_idx) & 1) == 1) if (cast_mode or cast_morph > 0.2) else (moving_line == seg_line_idx)
-		var ripple_boost: float = _tap_ripple * maxf(0.0, sin(_flow * 12.0 - float(fi) * 0.9))
-		var base_c: Color = Color(1.0, 0.88, 0.32, 0.88) if is_mov else Color(0.24, 0.88, 1.0, 0.70)
-		var fin_c: Color = base_c.lerp(Color(1.0, 0.94, 0.42, 0.95), clampf(ripple_boost, 0.0, 1.0))
+		var ripple_boost: float = _tap_ripple * maxf(0.0, sin(_flow * 10.0 - float(fi) * 0.9))
+		var base_c: Color = Color(0.90, 0.78, 0.44, 0.72) if is_mov else Color(0.46, 0.76, 0.92, 0.58)
+		var fin_c: Color = base_c.lerp(Color(0.96, 0.88, 0.56, 0.85), clampf(ripple_boost, 0.0, 1.0))
 		_dorsal_fin_mats[fi].albedo_color = fin_c
 		_dorsal_fin_mats[fi].emission = Color(fin_c.r, fin_c.g, fin_c.b)
-		_dorsal_fin_mats[fi].emission_energy_multiplier = 1.45 if is_mov else 0.78
+		_dorsal_fin_mats[fi].emission_energy_multiplier = 0.42 if is_mov else 0.22
 	if _pearl_ve != null:
-		_pearl_ve.rotation = Vector3(_flow * 0.7, -_flow * 1.1, _flow * 0.5)
+		_pearl_ve.rotation = Vector3(_flow * 0.55, -_flow * 0.85, _flow * 0.38)
 	if _head_ve != null:
-		_update_head_ve_geometry(_flow, clip)
+		_update_head_ve_geometry(_flow, clip, dt)
 		# (b188 restore) the head turns by integrated unit quaternions: no Euler spin-back when
 		# casting starts or ends, at any flow
 		var free_k: float = 1.0 - cast_morph
