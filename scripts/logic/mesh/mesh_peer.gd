@@ -39,7 +39,7 @@ signal peer_alive(id: String)
 ## THE AAR THIS SCRIPT WAS WRITTEN AGAINST, compared with the link's own
 ## plugin_version() before anything is connected (scripts/logic/voice/seam.gd
 ## explains why a mismatch is refused aloud rather than half spoken).
-const REQUIRES := "ixmesh/12"
+const REQUIRES := "ixmesh/13"
 const SIGNALS: PackedStringArray = ["peer_found", "peer_lost", "event_received",
 	"mesh_state", "bandwidth_changed", "probe_done", "peer_alive"]
 

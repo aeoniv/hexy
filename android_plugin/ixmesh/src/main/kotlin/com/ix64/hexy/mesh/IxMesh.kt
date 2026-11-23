@@ -28,7 +28,7 @@ import java.util.concurrent.ConcurrentHashMap
  * `./gradlew exportAllAars` copies this string into addons/ixmesh/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixmesh/12"
+const val PLUGIN_VERSION = "ixmesh/13"
 
 /**
  * Mesh backend for MeshPeer (scripts/logic/mesh/mesh_peer.gd) over Google
@@ -176,19 +176,57 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 	 * DISRUPTIVE, low power off. A link Nearby puts on the router (WIFI_LAN) is refused: see
 	 * guardMedium(). ixmesh/10-11 kept every link on Bluetooth/BLE (too slow: 40-100 s queues).
 	 */
-	private fun advertisingOptions(): AdvertisingOptions = AdvertisingOptions.Builder().setStrategy(strategy).setLowPower(LOW_POWER).setConnectionType(ConnectionType.DISRUPTIVE).build()
+	private fun advertisingOptions(): AdvertisingOptions = AdvertisingOptions.Builder().setStrategy(strategy).setLowPower(LOW_POWER).build()
 
 	private fun discoveryOptions(): DiscoveryOptions = DiscoveryOptions.Builder().setStrategy(strategy).setLowPower(LOW_POWER).build()
 
-	private fun connectionOptions(): ConnectionOptions = ConnectionOptions.Builder().setLowPower(LOW_POWER).setConnectionType(ConnectionType.DISRUPTIVE).build()
+	private fun connectionOptions(): ConnectionOptions = ConnectionOptions.Builder().setLowPower(LOW_POWER).build()
 
-	/** (ixmesh/12) a Hexy whose fast link went to the router: linked again on BLE only (no upgrade). */
-	private val bleOnly = ConcurrentHashMap.newKeySet<String>()
+	/*
+	 * (ixmesh/13, owner: the phones' own Wi-Fi, no router, no slow BLE mesh) Nearby only finds and
+	 * authenticates a Hexy (BLE, low power, no upgrade: never the router) and stays the backup
+	 * link; the traffic goes over a Wi-Fi Direct group between the phones (P2pLink).
+	 */
+	private var p2p: P2pLink? = null
 
-	private fun bleOptions(): ConnectionOptions = ConnectionOptions.Builder().setLowPower(true).build()
+	private fun p2pStart() {
+		val ctx = activity?.applicationContext ?: return
+		if (p2p != null) return
+		p2p = P2pLink(ctx, TAG,
+			endpointOf = { name -> peers.entries.firstOrNull { it.value == name }?.key },
+			onFrame = { ep, text -> deliverText(ep, text) },
+			onUp = { ep, iface -> Log.i(TAG, "mesh_medium endpoint=$ep medium=WIFI_DIRECT iface=$iface") },
+			onDown = { ep -> Log.i(TAG, "mesh_medium endpoint=$ep medium=BLE (the direct link is down; Nearby carries it)") })
+	}
+
+	/** The smaller name owns the group: it makes it and tells the other phone how to join. */
+	private fun p2pOffer(endpointId: String, name: String) {
+		val link = p2p ?: return
+		if (myName >= name) return
+		link.ensureGroup(myName) {
+			val ctl = org.json.JSONObject().put("p2p", org.json.JSONObject().put("ssid", link.ssid).put("pass", link.pass)).toString()
+			client?.sendPayload(endpointId, Payload.fromBytes(ctl.toByteArray(Charsets.UTF_8)))
+			Log.i(TAG, "p2p: offered ${link.ssid} to $endpointId")
+		}
+	}
+
+	/** A mesh text from a link (Nearby bytes or the direct socket): to GDScript. */
+	private fun deliverText(endpointId: String, text: String) {
+		if (text == ALIVE_TEXT) {
+			if (!paused) safeEmit("peer_alive", endpointId)
+			return
+		}
+		safeEmit("event_received", endpointId, text)
+	}
+
+	/** One text to a Hexy: the direct Wi-Fi socket when it is up, else Nearby. */
+	private fun sendTo(endpointId: String, json: String, payload: Payload) {
+		if (p2p?.send(endpointId, json) == true) return
+		client?.sendPayload(endpointId, payload)
+	}
 
 	/** (ixmesh/10) Bluetooth and BLE only: no upgrade, so never the router's WIFI_LAN. */
-	private val LOW_POWER = false
+	private val LOW_POWER = true
 
 	/**
 	 * (ixmesh/12) THE ROUTER GUARD. Nearby 19.x does not publish a link's medium (BandwidthInfo
@@ -217,7 +255,6 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 			val name: String? = peers[endpointId] ?: foundNames[endpointId]
 			// (ixmesh/12) never on the router: this Hexy is linked again on BLE only while the
 			// phones share a router (off the router, the next link may take hotspot / Direct)
-			if (name != null) bleOnly.add(name)
 			client?.disconnectFromEndpoint(endpointId)
 			if (name != null) {
 				lostAtMs[name] = now()
@@ -396,6 +433,7 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		pendingStart = false
 		if (running) return
 		running = true
+		p2pStart()
 		armAlive()
 		Log.i(TAG, "permissions granted; starting advertising + discovery as $myName")
 		val generation = ++startGeneration
@@ -556,6 +594,8 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 	 * clearing has to be done here rather than waited for.
 	 */
 	private fun teardownNearby() {
+		p2p?.stop()
+		p2p = null
 		try {
 			client?.stopAllEndpoints()
 			client?.stopAdvertising()
@@ -630,14 +670,14 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 	@UsedByGodot
 	fun broadcast(json: String) {
 		val payload = Payload.fromBytes(json.toByteArray(Charsets.UTF_8))
-		for (endpointId in peers.keys) client?.sendPayload(endpointId, payload)
+		for (endpointId in peers.keys) sendTo(endpointId, json, payload)
 	}
 
 	/** (ixmesh/12) [broadcast] to every link but [exceptId]: a relay never goes back on its own link. */
 	@UsedByGodot
 	fun broadcast_except(json: String, exceptId: String) {
 		val payload = Payload.fromBytes(json.toByteArray(Charsets.UTF_8))
-		for (endpointId in peers.keys) if (endpointId != exceptId) client?.sendPayload(endpointId, payload)
+		for (endpointId in peers.keys) if (endpointId != exceptId) sendTo(endpointId, json, payload)
 	}
 
 	/** Comma-separated endpoint ids we are connected to. "" when alone. */
@@ -941,7 +981,7 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 	/** Ask Nearby for a connection to [endpointId]. */
 	private fun ask(endpointId: String, name: String, why: String) {
 		val c = client ?: return
-		val options = if (bleOnly.contains(name)) bleOptions() else connectionOptions()
+		val options = connectionOptions()
 		asking.add(endpointId)
 		Log.i(TAG, "mesh_ask endpoint=$endpointId name=$name why=$why")
 		c.requestConnection(myName, endpointId, connectionCallback, options)
@@ -1006,7 +1046,8 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 				peers[endpointId] = name
 				val found = foundAtMs[endpointId]
 				Log.i(TAG, "mesh_connect_ms=${if (found != null) now() - found else -1} endpoint=$endpointId")
-				Log.i(TAG, "mesh_medium endpoint=$endpointId medium=BLE upgrade=disruptive")
+				Log.i(TAG, "mesh_medium endpoint=$endpointId medium=BLE (finding; the direct Wi-Fi link follows)")
+				p2pOffer(endpointId, name)
 				val lost = lostAtMs.remove(name)
 				if (lost != null) {
 					Log.i(TAG, "mesh_relink_ms=${now() - lost} endpoint=$endpointId name=$name")
@@ -1035,6 +1076,7 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		}
 
 		override fun onDisconnected(endpointId: String) {
+			p2p?.drop(endpointId)
 			val name = peers.remove(endpointId) ?: names[endpointId]
 			bandwidth.remove(endpointId)
 			tokens.remove(endpointId)
@@ -1090,6 +1132,14 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 			// receiving end's own clock is the number that matters.
 			if (text.startsWith("{\"probe\":\"")) {
 				noteProbeChunk(endpointId, bytes.size.toLong())
+				return
+			}
+			if (text.startsWith(P2pLink.CONTROL_PREFIX)) {
+				try {
+					val o = org.json.JSONObject(text).getJSONObject("p2p")
+					p2p?.join(endpointId, myName, o.getString("ssid"), o.getString("pass"))
+					Log.i(TAG, "p2p: joining ${o.getString("ssid")} for $endpointId")
+				} catch (e: Exception) { Log.w(TAG, "p2p: bad offer", e) }
 				return
 			}
 			if (text == ALIVE_TEXT) {
