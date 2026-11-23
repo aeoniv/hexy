@@ -350,6 +350,7 @@ static func _room_cell(m: Object, c: Dictionary) -> void:
 	if not near.is_empty():
 		c.distance = near.distance
 		c.bearing = near.bearing
+	_room_pin_said(m, r, list)
 	_room_guide(m, list)
 	var said: String = "state=%s anchors=%d" % ["running" if c.running else "ready" if ok else "unsupported", list.size()]
 	if said != String(m.get_meta("teach_room_said", "")):
@@ -439,9 +440,17 @@ static func _run_room(m: Object, how: String, now_ms: int) -> void:
 				m.say("Room: %s." % String(r.call("reason")), now_ms)
 				return
 			if how == "try":
+				# (b190, b190 A22: "Pinned this spot" was said while ARCore refused the pin, not
+				# tracking) the pin is said once the room holds it, or its failure is said
+				var before: int = (r.call("anchors") as Array).size()
+				if r.get("last_state") != null:
+					r.set("last_state", "")
 				var pin: String = String(r.call("place_anchor"))
 				m.remove_meta("room_finding")
-				m.say(("Pinned this spot (%d in this room)." % maxi(1, (r.call("anchors") as Array).size())) if pin != "" else "Room: %s. Point at a floor or table." % String(r.call("reason")), now_ms)
+				if pin == "":
+					m.say("Room: %s. Point at a floor or table." % String(r.call("reason")), now_ms)
+				else:
+					m.set_meta("room_pin_wait", {"id": pin, "before": before, "at": now_ms})
 			else:
 				var near: Dictionary = nearest_anchor(r.call("anchors"))
 				if near.is_empty():
@@ -465,6 +474,24 @@ static func room_guide_line(near: Dictionary) -> String:
 	var b: float = float(near.bearing)
 	var way: String = "ahead" if absf(b) < 15.0 else ("turn around" if absf(b) > 150.0 else (("%d° right" % int(b)) if b > 0.0 else ("%d° left" % int(-b))))
 	return "Pin %.1f m, %s." % [d, way]
+
+
+## (b190) A pin just asked for: said when the room holds it, or why it was not pinned.
+const ROOM_PIN_WAIT_MS: int = 4000
+static func _room_pin_said(m: Object, r: Object, list: Array) -> void:
+	var w: Variant = m.get_meta("room_pin_wait") if m.has_meta("room_pin_wait") else null
+	if not (w is Dictionary):
+		return
+	var tk: Variant = m.get("tick")
+	var now: int = int((tk as Dictionary).get("time_ms", 0)) if tk is Dictionary else 0
+	if list.any(func(a): return a is Dictionary and String((a as Dictionary).get("id", "")) == String(w.id)):
+		m.remove_meta("room_pin_wait")
+		m.say("Pinned this spot (%d in this room)." % list.size(), now)
+		print("hexy proof: room_pin ok id=%s anchors=%d" % [String(w.id), list.size()])
+	elif String(r.get("last_state")) == "fault" or now - int(w.at) > ROOM_PIN_WAIT_MS:
+		m.remove_meta("room_pin_wait")
+		m.say("I could not pin it: point the camera at the room, move a little, and tap pin again.", now)
+		print("hexy proof: room_pin failed id=%s state=%s" % [String(w.id), String(r.get("last_state"))])
 
 
 ## While finding, the pin's direction is said again when it changes (by 30 deg or a metre).

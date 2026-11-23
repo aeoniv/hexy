@@ -54,7 +54,8 @@ const OWN: PackedStringArray = [
 	"res://tests/game/test_game_first.gd",  # (b186) game commands reach the game first
 	"res://tests/integration/test_wire_slow.gd",  # (b186) the ring's slow reads once a second
 	"res://tests/mesh/test_sign_async.gd",
-	"res://tests/game/test_bond_once.gd",  # (b190) bond quest once per peer per day
+	"res://tests/game/test_bond_once.gd",
+	"res://tests/logic/lens/test_room_pin_said.gd",  # (b190) a pin said only once held  # (b190) bond quest once per peer per day
 	"res://tests/ui/test_cast_taps.gd",  # (b190) cells take taps while Hexy casts  # (b188) envelopes signed off the main thread
 	"res://tests/perf/test_tick_spread.gd",  # (b186) own test of the week's new design
 	"res://tests/port/test_agent_loop_smoke.gd",  # (port batch 7) ix64-hexy tests/agent_loop_smoke.gd, not the frozen source
