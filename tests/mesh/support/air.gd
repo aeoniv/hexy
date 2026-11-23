@@ -25,7 +25,7 @@ extends RefCounted
 ## link says "waiting" and starts by itself on the next resume() that finds it
 ## true, as the plugin does on the grant's result. Unset: nothing is withheld.
 
-const REQUIRES := "ixmesh/12"
+const REQUIRES := "ixmesh/13"
 
 var auto: bool = true
 var _links: Array = []
@@ -231,7 +231,7 @@ class Link:
 		sent += 1
 		air._send(self, json)
 
-	## (ixmesh/12) every link but one (a relay never goes back on its own link)
+	## (ixmesh/13) every link but one (a relay never goes back on its own link)
 	var excepted: int = 0
 	func broadcast_except(json: String, except_ep: String) -> void:
 		if not running:
