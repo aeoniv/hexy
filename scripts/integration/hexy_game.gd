@@ -864,6 +864,8 @@ func _sign_typed(t: String, low: String) -> void:
 		return
 	var sg: int = int(parts[0])
 	var verb: String = parts[1].to_lower() if parts.size() > 1 else ""
+	# (b190, b189 phones: the keyboard autocorrects "area" to "área") the verb is read without accents
+	verb = verb.replace("á", "a").replace("â", "a").replace("ã", "a").replace("é", "e").replace("ê", "e")
 	var rest: String = " ".join(parts.slice(2)) if parts.size() > 2 else ""
 	match verb:
 		"teach":
