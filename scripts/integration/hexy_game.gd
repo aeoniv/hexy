@@ -86,6 +86,33 @@ var _bond_sent: Dictionary = {}
 ## (b190, b189 A22: the bond quest paid +25 XP every few seconds) "<peer>|<local day>" -> true:
 ## a bond quest with a peer is offered and paid once a day.
 var bond_paid: Dictionary = {}
+## (b191) kept on the phone, so a restart does not pay the same peer again that day
+var bond_paid_path: String = "user://hexy_bond_paid.json"
+var _bond_paid_loaded: bool = false
+
+
+func _bond_paid_has(key: String) -> bool:
+	if not _bond_paid_loaded:
+		_bond_paid_loaded = true
+		var v: Variant = JSON.parse_string(FileAccess.get_file_as_string(bond_paid_path)) if FileAccess.file_exists(bond_paid_path) else null
+		if v is Dictionary:
+			for k in v:
+				bond_paid[String(k)] = true
+	return bond_paid.has(key)
+
+
+func _bond_paid_set(key: String) -> void:
+	_bond_paid_has(key)
+	bond_paid[key] = true
+	var today: String = key.get_slice("|", 1)
+	var keep: Dictionary = {}
+	for k in bond_paid:
+		if String(k).ends_with("|" + today):
+			keep[k] = true
+	bond_paid = keep
+	var f := FileAccess.open(bond_paid_path, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(keep))
 
 
 func _bond_key(peer: String) -> String:
@@ -1100,7 +1127,7 @@ func bond_hear(peer: String, msg: Dictionary) -> void:
 		var mine: int = hex_now()
 		if mine < 0 or (String(quest.get("lens", "")) == "bond" and String(quest.get("peer", "")) == peer):
 			return
-		if bond_paid.has(_bond_key(peer)):
+		if _bond_paid_has(_bond_key(peer)):
 			return
 		var rel: Dictionary = RelationScript.relate(_my_id(), mine, peer, int(msg.hex))
 		if String(rel.pair_id) == "":
@@ -1123,7 +1150,7 @@ func bond_hear(peer: String, msg: Dictionary) -> void:
 		quest["peer_done"] = true
 		print("hexy proof: game_bond_peer_done")
 		if bool(quest.get("mine_done", false)):
-			bond_paid[_bond_key(peer)] = true
+			_bond_paid_set(_bond_key(peer))
 			_quest_end("done", true)
 
 
@@ -1139,7 +1166,7 @@ func _bond_local_done(tapped: bool) -> Dictionary:
 			me.call("send_wallet", String(quest.peer), {"m": BOND_DONE_M, "pair": String(quest.pair)})
 		print("hexy proof: game_bond_mine_done")
 	if bool(quest.get("peer_done", false)):
-		bond_paid[_bond_key(String(quest.get("peer", "")))] = true
+		_bond_paid_set(_bond_key(String(quest.get("peer", ""))))
 		return _quest_end("done", true)
 	if tapped:
 		say("Done here. Waiting for your friend's phone to feel it too.")

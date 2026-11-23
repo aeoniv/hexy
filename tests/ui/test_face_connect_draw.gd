@@ -140,7 +140,8 @@ func _items(f, type: String) -> Array:
 func _marks(f, side: float) -> Array:
 	var out: Array = []
 	for it in _items(f, "circle"):
-		if bool(it["filled"]) and absf(float(it["r"]) - 3.0 * side / 200.0) < 0.01 and _same_rgb(it["color"], FaceScript.MARK):
+		# (b191, owner) no measured bearing: every mark is hollow, so a mark is filled or not
+		if absf(float(it["r"]) - 3.0 * side / 200.0) < 0.01 and _same_rgb(it["color"], FaceScript.MARK):
 			out.append(it)
 	return out
 
@@ -391,7 +392,7 @@ func _three_linked(side: float, u: float, tag: String, uu: float, c: Vector2) ->
 				if i != j and _near(it["a"], marks[i]["c"], 0.01) and _near(it["b"], marks[j]["c"], 0.01):
 					joined += 1
 	check(edges.size() == 3 and joined == 3, "[%s] the three pairs that claim each other are joined; the edges to me are not drawn" % tag)
-	check(_items(f, "line").filter(func(it): return _same_rgb(it["color"], FaceScript.MARK)).is_empty() and _hollow_marks(f, side).is_empty(), "[%s] no gathering held: no room lit, no ring" % tag)
+	check(_items(f, "line").filter(func(it): return _same_rgb(it["color"], FaceScript.MARK)).is_empty() and _hollow_marks(f, side).size() == 3, "[%s] no gathering held: no room lit, no ring (the three marks hollow: no bearing)" % tag)
 	# A gathering lights its room.
 	var extra2: Dictionary = extra.duplicate()
 	extra2["gathering"] = {"gathered": true, "who": ["me", "A", "B", "C"], "count": 4, "since_ms": 5, "figure": null}
@@ -400,7 +401,7 @@ func _three_linked(side: float, u: float, tag: String, uu: float, c: Vector2) ->
 	var lit: Array = _items(f2, "line").filter(func(it): return _same_rgb(it["color"], FaceScript.MARK))
 	var rings: Array = _hollow_marks(f2, side)
 	var ring_count: int = _items(f2, "circle").filter(func(it): return not bool(it["filled"]) and absf(float(it["r"]) - 5.5 * uu) < 0.01).size()
-	check(lit.size() == 6 and ring_count == 3 and rings.is_empty(), "[%s] a gathering: each member joined to me and to each other (6 lines), each ringed" % tag)
+	check(lit.size() == 6 and ring_count == 3 and rings.size() == 3, "[%s] a gathering: each member joined to me and to each other (6 lines), each ringed" % tag)
 	# Each mark is its own handle.
 	var ids: Array = []
 	for i in range(3):
@@ -417,9 +418,9 @@ func _relayed_and_bands(side: float, u: float, tag: String, uu: float, c: Vector
 	check(absf(marks[0]["color"].a - 1.0) < 1e-6 and absf(marks[2]["color"].a - 0.55) < 1e-6,
 		"[%s] fresh advert is full light, six seconds old is .55, expired is absent" % tag)
 	# The relayed one is soft: halos about its mark, an arc over its wedge, a line to the Hexy it is heard through.
-	var halos: Array = _items(f, "circle").filter(func(it): return bool(it["filled"]) and (it["c"] as Vector2).distance_to(marks[1]["c"]) < 0.01)
+	var halos: Array = _items(f, "circle").filter(func(it): return (it["c"] as Vector2).distance_to(marks[1]["c"]) < 0.01)
 	check(halos.size() == 3, "[%s] the relayed mark is soft (two halos and its mark) and the direct one sharp" % tag)
-	var own: Array = _items(f, "circle").filter(func(it): return bool(it["filled"]) and (it["c"] as Vector2).distance_to(marks[0]["c"]) < 0.01)
+	var own: Array = _items(f, "circle").filter(func(it): return (it["c"] as Vector2).distance_to(marks[0]["c"]) < 0.01)
 	check(own.size() == 1, "[%s] a Hexy heard directly has no halo" % tag)
 	var arcs: Array = _items(f, "polyline").filter(func(it): return absf(float(it["width"]) - Style.LINE_W * uu) < 0.01 and absf(it["color"].a - 0.35) < 1e-6)
 	var arc_ok: bool = arcs.size() == 1
@@ -437,9 +438,9 @@ func _relayed_and_bands(side: float, u: float, tag: String, uu: float, c: Vector
 func _hollow_and_fan(side: float, u: float, tag: String, uu: float, c: Vector2) -> void:
 	var m = _model({"peers": [_peer("A", null, 1), _peer("B", null, 1), _peer("C", 2, 1)]})
 	var f = _face(m, side, u, tag)
-	var hollow: Array = _hollow_marks(f, side)
+	var hollow: Array = _hollow_marks(f, side).filter(func(it): return absf((it["c"] as Vector2).distance_to(c) - UNK * uu) < 0.01 and not _near(it["c"], _at(side, UNK, 90.0), 0.01))
 	var filled: Array = _marks(f, side)
-	check(hollow.size() == 2 and filled.size() == 1, "[%s] a Hexy that sent no wedge is a hollow mark (2 hollow, 1 filled)" % tag)
+	check(_hollow_marks(f, side).size() == 3 and filled.size() == 3, "[%s] (b191) no measured bearing: every mark is hollow (3 of 3)" % tag)
 	check(_near(hollow[0]["c"], _at(side, UNK, 22.5), 0.01) and _near(hollow[1]["c"], _at(side, UNK, 202.5), 0.01),
 		"[%s] hollow marks sit on the unknown ring, spread from 22.5 degrees, claiming no wedge" % tag)
 	check(f.hit_at(hollow[0]["c"]).get("id") == "A", "[%s] and are touched like the others" % tag)

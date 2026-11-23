@@ -45,6 +45,7 @@ func _initialize() -> void:
 	var mesh := FakeMesh.new()
 	var g: Node = Game.new()
 	g.moves = Moves.new(dir.path_join("moves.jsonl"))
+	g.bond_paid_path = dir.path_join("bond_paid.json")
 	g.bind(m)
 	g.mesh_of = func() -> Object: return mesh
 	g.now_of = func() -> int: return now
@@ -64,5 +65,17 @@ func _initialize() -> void:
 		g.bond_hear(peer, {"m": Game.BOND_M, "hex": 5})
 		g._process(0.05)
 	check(g.quest.is_empty() and xp_lines.call() == 1, "the same peer the same day: no new bond quest, no more XP (%d)" % xp_lines.call())
+	# (b191) a restart the same day: the paid record is read back, no new quest
+	var g2: Node = Game.new()
+	g2.moves = Moves.new(dir.path_join("moves.jsonl"))
+	g2.bond_paid_path = dir.path_join("bond_paid.json")
+	g2.bind(m)
+	g2.mesh_of = func() -> Object: return mesh
+	g2.now_of = func() -> int: return now
+	g2.accel_of = func() -> Vector3: return Vector3(0, 9.81, 0)
+	g2.has_motion = func() -> bool: return true
+	g2.bond_hear(peer, {"m": Game.BOND_M, "hex": 5})
+	check(g2.quest.is_empty(), "after a restart the same day: no new bond quest for the paid peer")
+	g2.free()
 	g.free()
 	quit(1 if failed else 0)
