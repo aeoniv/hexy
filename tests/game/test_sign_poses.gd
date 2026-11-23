@@ -78,6 +78,7 @@ func _initialize() -> void:
 	check(g.teach_sign == -1 and g.signs.card(40).own, "3 holds in the camera save your sign 40: " + String(m._said[-1].text))
 	g.typed("sign 40 name tiger")
 	check(String(m._said[-1].text).begins_with("tiger") and g.typed("sign 40 area arms") and String(m._said[-1].text).contains("arms"), "rename and area by chat")
+	check(g.typed("sign 40 área knees") and String(m._said[-1].text).contains("knees"), "(b190) the keyboard's \"área\" is read as area")
 	cam[0] = skel(5.0)
 	check(g.sign_now() == 40, "the camera reads your version")
 	var q: Dictionary = Forms.quest_of([40], 40, 40, "mine")
