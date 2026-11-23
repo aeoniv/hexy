@@ -73,6 +73,7 @@ func _initialize() -> void:
 	await _wait(3.0, func(): return got_c.size() > 0)
 	_check(got_b.size() == 1, "bravo received the event once")
 	_check(got_c.size() == 1, "charlie received it via bravo's relay (two hops)")
+	_check(lb1.excepted + lb2.excepted >= 1, "(b194) bravo relays except the link it came in on")
 	if got_c.size() == 1:
 		_check(got_c[0]["src"] == a.fabric_id, "src still names alpha after the relay")
 		_check(got_c[0]["kind"] == "greet" and String(got_c[0]["body"]["msg"]) == "from-a",

@@ -1110,6 +1110,17 @@ func busy_until() -> int:
 
 ## The prompt: 'heard: {text}' (screen.chat.prompt); the text goes to the
 ## backend; when it has none the reason is added.
+## (b194) The game command in a typed line: with a friend chat open only "hexy <cmd>" or "/<cmd>";
+## otherwise the line itself (the prefix is still accepted). "" when no command is meant.
+static func game_command(t: String, friend_open: bool) -> String:
+	var low: String = t.strip_edges()
+	if low.to_lower().begins_with("hexy "):
+		return low.substr(5).strip_edges()
+	if low.begins_with("/"):
+		return low.substr(1).strip_edges()
+	return "" if friend_open else low
+
+
 func send(text: String, now_ms: int) -> bool:
 	var t: String = text.strip_edges()
 	# A pending birth question owns the next line, even if a peer chat
@@ -1124,13 +1135,16 @@ func send(text: String, now_ms: int) -> bool:
 			typing = 0.0
 			return true
 	# (b186) a game command by name reaches the game first: before the birth asked and the friend chat
+	# (b194, owner: the friend's words were taken by the game) with a friend chat open only an
+	# explicit prefix ("hexy quest", "/quest") reaches the game; plain words go to the friend
 	var cmd_game: Object = get_meta("hexy_game") if has_meta("hexy_game") else null
-	if t != "" and cmd_game != null and is_instance_valid(cmd_game) and cmd_game.has_method("is_command") 			and bool(cmd_game.call("is_command", t)):
+	var cmd: String = game_command(t, together)
+	if cmd != "" and cmd_game != null and is_instance_valid(cmd_game) and cmd_game.has_method("is_command") 			and bool(cmd_game.call("is_command", cmd)):
 		_tapped()
 		_append_drop({"kind": "me", "text": t, "buttons": []}, now_ms)
-		if bool(cmd_game.call("typed", t)):
-			typing = 0.0
-			return true
+		cmd_game.call("typed", cmd)
+		typing = 0.0
+		return true
 	if birth_ask.active() and t != "":
 		birth_answer(t, now_ms)
 		return true

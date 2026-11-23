@@ -25,7 +25,7 @@ extends RefCounted
 ## link says "waiting" and starts by itself on the next resume() that finds it
 ## true, as the plugin does on the grant's result. Unset: nothing is withheld.
 
-const REQUIRES := "ixmesh/11"
+const REQUIRES := "ixmesh/12"
 
 var auto: bool = true
 var _links: Array = []
@@ -117,8 +117,10 @@ func alive(from: Link) -> void:
 		(from.peers[ep] as Link).peer_alive.emit(from.endpoint)
 
 
-func _send(from: Link, json: String) -> void:
+func _send(from: Link, json: String, except_ep: String = "") -> void:
 	for ep in from.peers:
+		if String(ep) == except_ep:
+			continue
 		_queue.append([from.peers[ep], from.endpoint, json])
 	if auto and not _flush_pending and not _queue.is_empty():
 		_flush_pending = true
@@ -228,6 +230,15 @@ class Link:
 			return
 		sent += 1
 		air._send(self, json)
+
+	## (ixmesh/12) every link but one (a relay never goes back on its own link)
+	var excepted: int = 0
+	func broadcast_except(json: String, except_ep: String) -> void:
+		if not running:
+			return
+		sent += 1
+		excepted += 1
+		air._send(self, json, except_ep)
 
 	func link_token(endpoint: String) -> String:
 		return String(tokens.get(endpoint, ""))

@@ -303,8 +303,26 @@ func _draw() -> void:
 			"poly":
 				var pp: PackedVector2Array = it["pts"]
 				var fill: Color = it["fill"]
-				if fill.a > 0.0:
+				# (b194, b187: 3,125 "triangulation failed") a degenerate polygon (under 3 distinct points,
+				# no area, or not triangulable) draws no fill, only its outline
+				if fill.a > 0.0 and fillable(pp):
 					draw_colored_polygon(pp, fill)
 				var st: Color = it["stroke"]
 				if st.a > 0.0:
 					Kit.outline(self, pp, st, float(it["width"]), float(it["dash"]), float(it["gap"]))
+
+
+## (b194) True when a polygon can be filled: 3+ points, a real area, and triangulable.
+static func fillable(pp: PackedVector2Array) -> bool:
+	if pp.size() < 3:
+		return false
+	var area: float = 0.0
+	for i in range(pp.size()):
+		var a: Vector2 = pp[i]
+		var b: Vector2 = pp[(i + 1) % pp.size()]
+		if not (is_finite(a.x) and is_finite(a.y)):
+			return false
+		area += a.x * b.y - b.x * a.y
+	if absf(area) < 1e-3:
+		return false
+	return not Geometry2D.triangulate_polygon(pp).is_empty()

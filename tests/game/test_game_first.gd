@@ -31,8 +31,14 @@ func _initialize() -> void:
 	# a friend chat open
 	m.tick["together_chat"] = {"since_ms": 0}
 	check(m.together_open(), "the friend chat is open")
-	for w in ["profile", "signs"]:
-		check(m.send(w, 100) and g.got.has(w), "with a friend chat open, %s reaches the game" % w)
+	# (b194, owner) with a friend chat open plain words go to the friend; "hexy <cmd>" or "/<cmd>" to the game
+	m.send("profile", 100)
+	check(not g.got.has("profile"), "with a friend chat open, a plain \"profile\" goes to the friend")
+	check(m.send("hexy profile", 100) and g.got.has("profile"), "\"hexy profile\" reaches the game")
+	check(m.send("/signs", 100) and g.got.has("signs"), "\"/signs\" reaches the game")
+	var mine: int = (m.stream_view() as Array).filter(func(d): return String(d.get("text", "")) == "/signs").size()
+	check(mine == 1, "the line's bubble is added once (%d)" % mine)
+	m.tick["together_chat"] = {}
 	m.birth_ask.start()
 	check(m.birth_ask.active(), "the birth is asked")
 	check(m.send("quest", 200) and g.got.has("quest") and m.birth_ask.active(), "with the birth asked, quest reaches the game, the ask stays")

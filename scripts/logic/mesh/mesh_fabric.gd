@@ -299,6 +299,9 @@ var _sign_sem: Semaphore = null
 var _sign_lock: Mutex = Mutex.new()
 var _key_lock: Mutex = Mutex.new()
 var _sign_queue: Array = []
+## (b194) kinds signed ahead of the rest: the hello, the clock and chirp kinds, the Hexy wire's
+## wallet / control kind (rounds, stops). Set by the mesh; empty keeps the plain order.
+var priority_kinds: PackedStringArray = PackedStringArray()
 var _sign_quit: bool = false
 ## The base64 of an RSA-2048 signature: what "sg" adds to the wire.
 const SG_CHARS: int = 344
@@ -317,7 +320,15 @@ func _originate_async(kind: String, body: Dictionary, ttl: int, prov: String) ->
 		_sign_thread = Thread.new()
 		_sign_thread.start(_sign_loop)
 	_sign_lock.lock()
-	_sign_queue.append(env)
+	# (b194) a time-critical message (a round's request, the clock, a stop, a hello) is signed and
+	# sent ahead of the routine traffic waiting in the queue
+	if priority_kinds.has(kind):
+		var at: int = 0
+		while at < _sign_queue.size() and bool((_sign_queue[at] as Array)[1]):
+			at += 1
+		_sign_queue.insert(at, [env, true])
+	else:
+		_sign_queue.append([env, false])
 	_sign_lock.unlock()
 	_sign_sem.post()
 	return env
@@ -330,7 +341,7 @@ func _sign_loop() -> void:
 		if _sign_quit:
 			_sign_lock.unlock()
 			return
-		var env: Dictionary = _sign_queue.pop_front() if not _sign_queue.is_empty() else {}
+		var env: Dictionary = (_sign_queue.pop_front() as Array)[0] if not _sign_queue.is_empty() else {}
 		var key: CryptoKey = _key
 		_sign_lock.unlock()
 		if env.is_empty() or key == null:
@@ -393,6 +404,15 @@ func _envelope_with(kind: String, body: Dictionary, ttl: int, prov: String, key:
 func _send(env: Dictionary) -> void:
 	for p in _transports:
 		p.broadcast(env)
+
+
+## (b194) A relay: on its arriving transport to every link but the one it came in on.
+func _send_relay(env: Dictionary, via: Variant, from_link: String) -> void:
+	for p in _transports:
+		if p == via and from_link != "" and p.has_method("broadcast_except"):
+			p.broadcast_except(env, from_link)
+		else:
+			p.broadcast(env)
 
 
 ## THE HELLO: a signed message, one hop, on one transport, naming the tokens of
@@ -588,10 +608,9 @@ func _on_transport_event(peer_id: String, data: Dictionary, via: MeshPeer = null
 		swarm_heading_received.emit(src_id, h_val, oa_val)
 	fabric_event.emit(src_id, kind_str, body, String(data["prov"]))
 	if Envelope.may_relay(data, body):
-		# Sent on every transport, including the one it arrived on: links are
-		# not one broadcast domain, and the receiver's seen-set makes the
-		# redundant copy free.
-		_send(Envelope.relayed(data))
+		# (b194) sent on every transport, but never back over the link it came in on (that phone
+		# has it); the other links of the same transport still get it
+		_send_relay(Envelope.relayed(data), via, peer_id)
 	tick()
 
 

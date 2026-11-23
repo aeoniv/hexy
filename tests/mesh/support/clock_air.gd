@@ -23,7 +23,7 @@ func use_phone(index: int, at: int) -> void:
 	Clock.use(Clock.fake(local_ms(index, at), 1790000000000 + local_ms(index, at)))
 
 
-func _send(from: Link, json: String) -> void:
+func _send(from: Link, json: String, except_ep: String = "") -> void:
 	var packet: Dictionary = JSON.parse_string(json)
 	if String(packet.get("kind", "")) == "wmn-room-clock/1":
 		clock_messages += 1
@@ -32,6 +32,8 @@ func _send(from: Link, json: String) -> void:
 	serial += 1
 	var a: int = _links.find(from)
 	for ep in from.peers:
+		if String(ep) == except_ep:
+			continue
 		var to: Link = from.peers[ep]
 		var b: int = _links.find(to)
 		var delay: int = delay_min_ms + ((serial * 7 + a * 3 + b * 5) % delay_jitter_ms) \

@@ -28,7 +28,7 @@ import java.util.concurrent.ConcurrentHashMap
  * `./gradlew exportAllAars` copies this string into addons/ixmesh/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixmesh/11"
+const val PLUGIN_VERSION = "ixmesh/12"
 
 /**
  * Mesh backend for MeshPeer (scripts/logic/mesh/mesh_peer.gd) over Google
@@ -170,15 +170,55 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 	 * for advertising and discovery; a connection with Nearby's default options. ixmesh/8 set
 	 * Nearby's unexported medium lists, and Play services refused them on both phones (build 770).
 	 */
-	private fun advertisingOptions(): AdvertisingOptions = AdvertisingOptions.Builder().setStrategy(strategy).setLowPower(LOW_POWER).build()
+	/*
+	 * (ixmesh/12, owner: "a WMN with Wi-Fi and no internet", no third-party device) the link may
+	 * leave the access point and move to the phones' own Wi-Fi (hotspot or Direct, phone to phone):
+	 * DISRUPTIVE, low power off. A link Nearby puts on the router (WIFI_LAN) is refused: see
+	 * guardMedium(). ixmesh/10-11 kept every link on Bluetooth/BLE (too slow: 40-100 s queues).
+	 */
+	private fun advertisingOptions(): AdvertisingOptions = AdvertisingOptions.Builder().setStrategy(strategy).setLowPower(LOW_POWER).setConnectionType(ConnectionType.DISRUPTIVE).build()
 
 	private fun discoveryOptions(): DiscoveryOptions = DiscoveryOptions.Builder().setStrategy(strategy).setLowPower(LOW_POWER).build()
 
-	private fun connectionOptions(): ConnectionOptions = ConnectionOptions.Builder().setLowPower(LOW_POWER).build()
+	private fun connectionOptions(): ConnectionOptions = ConnectionOptions.Builder().setLowPower(LOW_POWER).setConnectionType(ConnectionType.DISRUPTIVE).build()
 
 	/** (ixmesh/10) Bluetooth and BLE only: no upgrade, so never the router's WIFI_LAN. */
-	private val LOW_POWER = true
-	private val MEDIUM = "bluetooth_ble no_upgrade wifi_lan=off"
+	private val LOW_POWER = false
+
+	/**
+	 * (ixmesh/12) THE ROUTER GUARD. Nearby 19.x does not publish a link's medium (BandwidthInfo
+	 * holds the quality only), so the medium is read from what this phone's Wi-Fi is doing when a
+	 * link turns fast: still joined to an access point (not a DIRECT- group) means the fast link
+	 * rides the router (WIFI_LAN); otherwise it is the phones' own Wi-Fi (hotspot / Direct).
+	 * A slow link is Bluetooth / BLE. A WIFI_LAN link is cut and asked for again, disruptive.
+	 */
+	private fun apJoined(): Boolean {
+		return try {
+			val wm = activity?.applicationContext?.getSystemService(android.content.Context.WIFI_SERVICE) as? android.net.wifi.WifiManager ?: return false
+			@Suppress("DEPRECATION") val info = wm.connectionInfo ?: return false
+			@Suppress("DEPRECATION") val ssid = (info.ssid ?: "").trim('"')
+			info.networkId != -1 && !ssid.startsWith("DIRECT-")
+		} catch (t: Throwable) { false }
+	}
+
+	private fun guardMedium(endpointId: String, quality: Int) {
+		val fast = quality == BandwidthInfo.Quality.HIGH || quality == BandwidthInfo.Quality.MEDIUM
+		if (!fast) {
+			Log.i(TAG, "mesh_medium endpoint=$endpointId medium=BLE quality=${qualityName(quality)}")
+			return
+		}
+		if (apJoined()) {
+			Log.w(TAG, "mesh_medium endpoint=$endpointId REJECTED wifi_lan quality=${qualityName(quality)} (the phone is on a router)")
+			val name = peers[endpointId] ?: names[endpointId]
+			client?.disconnectFromEndpoint(endpointId)
+			if (name != null) {
+				lostAtMs[name] = now()
+				armRelinkWatch()
+			}
+			return
+		}
+		Log.i(TAG, "mesh_medium endpoint=$endpointId medium=WIFI_P2P quality=${qualityName(quality)} (hotspot or Direct)")
+	}
 
 	override fun getPluginName() = "IxMesh"
 
@@ -585,6 +625,13 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		for (endpointId in peers.keys) client?.sendPayload(endpointId, payload)
 	}
 
+	/** (ixmesh/12) [broadcast] to every link but [exceptId]: a relay never goes back on its own link. */
+	@UsedByGodot
+	fun broadcast_except(json: String, exceptId: String) {
+		val payload = Payload.fromBytes(json.toByteArray(Charsets.UTF_8))
+		for (endpointId in peers.keys) if (endpointId != exceptId) client?.sendPayload(endpointId, payload)
+	}
+
 	/** Comma-separated endpoint ids we are connected to. "" when alone. */
 	@UsedByGodot
 	fun connected_peers(): String = peers.keys.joinToString(",")
@@ -951,7 +998,7 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 				peers[endpointId] = name
 				val found = foundAtMs[endpointId]
 				Log.i(TAG, "mesh_connect_ms=${if (found != null) now() - found else -1} endpoint=$endpointId")
-				Log.i(TAG, "mesh_medium endpoint=$endpointId medium=$MEDIUM")
+				Log.i(TAG, "mesh_medium endpoint=$endpointId medium=BLE upgrade=disruptive")
 				val lost = lostAtMs.remove(name)
 				if (lost != null) {
 					Log.i(TAG, "mesh_relink_ms=${now() - lost} endpoint=$endpointId name=$name")
@@ -976,6 +1023,7 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 			Log.i(TAG, "bandwidth $endpointId quality=${info.quality} " +
 				"(${qualityName(info.quality)})")
 			emitBandwidth(endpointId, qualityName(info.quality))
+			guardMedium(endpointId, info.quality)
 		}
 
 		override fun onDisconnected(endpointId: String) {

@@ -39,7 +39,7 @@ signal peer_alive(id: String)
 ## THE AAR THIS SCRIPT WAS WRITTEN AGAINST, compared with the link's own
 ## plugin_version() before anything is connected (scripts/logic/voice/seam.gd
 ## explains why a mismatch is refused aloud rather than half spoken).
-const REQUIRES := "ixmesh/11"
+const REQUIRES := "ixmesh/12"
 const SIGNALS: PackedStringArray = ["peer_found", "peer_lost", "event_received",
 	"mesh_state", "bandwidth_changed", "probe_done", "peer_alive"]
 
@@ -129,6 +129,16 @@ func _notification(what: int) -> void:
 
 func broadcast(data: Dictionary) -> void:
 	if _link != null:
+		_link.call("broadcast", JSON.stringify(data))
+
+
+## (b194) To every link but `except_id` (the one a relayed message came in on).
+func broadcast_except(data: Dictionary, except_id: String) -> void:
+	if _link == null:
+		return
+	if Engine.has_singleton("IxMesh") or _link.has_method("broadcast_except"):
+		_link.call("broadcast_except", JSON.stringify(data), except_id)
+	else:
 		_link.call("broadcast", JSON.stringify(data))
 
 
