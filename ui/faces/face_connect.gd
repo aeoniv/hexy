@@ -145,7 +145,33 @@ func shell_cell(k: int) -> Vector2:
 	return _ctr() + Frame.honeycomb_point(k) * u
 
 
+## (b193) The radar's dots drawn again on a layer above the creature (cube_view's creature
+## layer is z 4), so the dragon never hides a friend on any face.
+var _top_dots: Array = []
+var _top: Control = null
+
+
+func _top_layer() -> Control:
+	if _top == null:
+		_top = Control.new()
+		_top.name = "RadarDotsTop"
+		_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_top.z_as_relative = false
+		_top.z_index = 6
+		_top.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_top.draw.connect(func() -> void:
+			for d: Dictionary in _top_dots:
+				if bool(d.filled):
+					_top.draw_circle(d.p, float(d.r), d.color)
+				else:
+					_top.draw_arc(d.p, float(d.r), 0.0, TAU, 24, d.color, float(d.w), true))
+		add_child(_top)
+	return _top
+
+
 func build(v: Dictionary) -> void:
+	_top_dots = []
+	_top_layer().queue_redraw()
 	_needle = null
 	if side() < 1.0:
 		return
@@ -237,6 +263,9 @@ func _mark(mk: Dictionary, at: Dictionary) -> void:
 	if met is Dictionary and bool((met as Dictionary).get("stale", false)):
 		light *= 0.4
 	Radar.mark(self, p, light, hollow)
+	# (b193, b192 Fold: the hollow dot under the dragon) the same dot again above the creature
+	_top_dots.append({"p": p, "r": Radar.MARK_UNITS * Radar.unit(self), "color": Color(Radar.MARK, light), "filled": not hollow,
+		"w": maxf(1.0, 0.6 * Radar.unit(self))})
 	if met is Dictionary:
 		# (connect refactor) a small nose toward where its phone points (its compass against mine);
 		# none without a compass on both phones

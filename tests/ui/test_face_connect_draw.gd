@@ -337,6 +337,9 @@ func _one_hexy(side: float, u: float, tag: String, uu: float, c: Vector2) -> voi
 	var f = _face(m, side, u, tag)
 	var marks: Array = _marks(f, side)
 	check(marks.size() == 1 and _near(marks[0]["c"], _at(side, UNK, 0.0), 0.01), "[%s] one direct Hexy with no distance yet: on the unknown ring at its slot, straight up" % tag)
+	var top: Control = f.get("_top")
+	check(top != null and not top.z_as_relative and top.z_index > 4 and (f.get("_top_dots") as Array).size() == 1
+		and _near((f.get("_top_dots") as Array)[0]["p"], marks[0]["c"], 0.01), "[%s] (b193) the dot is drawn again above the creature's layer" % tag)
 	var sectors: Array = _items(f, "poly").filter(func(it): return _same_rgb(it["fill"], FaceScript.SECTOR) and it["fill"].a > 0.0)
 	check(sectors.size() == 8, "[%s] the wedge fill is the brain's activity (its eight levels)" % tag)
 	# A touch on the mark opens its shell.

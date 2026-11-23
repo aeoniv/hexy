@@ -2539,6 +2539,10 @@ static func retry_plan(p: Dictionary, k: int) -> Dictionary:
 	return q
 
 
+const RANGE_VOLUME_LINE: String = "Turn the volume up to half so I can measure how far your friend is."
+var _range_volume_said: bool = false
+
+
 func _air_fail(why: String, retry: bool = false) -> void:
 	_air["state"] = "failed"
 	_air["why"] = why
@@ -2549,6 +2553,11 @@ func _air_fail(why: String, retry: bool = false) -> void:
 		# touched: the shot cell says so in plain words and the shot goes best effort
 		_say("shot:volume", SHOT_VOLUME_LINE)
 		Proof.raw("shot_volume_line")
+	# (b193, b192 phones: every range round failed on "the media volume is 2 of 15") said once a session
+	if why.contains("media volume") and not _range_volume_said:
+		_range_volume_said = true
+		_say("range:volume", RANGE_VOLUME_LINE)
+		Proof.raw("range_volume_line")
 	_meet_failed()
 	# (b176) a refused correlation (or lost stamps) is tried again, both phones on one schedule
 	var tries: int = int(_air.get("tries", 0))

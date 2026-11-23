@@ -409,6 +409,12 @@ func _clock_first() -> void:
 	var lines: Array = (a.hold.tick(100200) as Dictionary).get("lines", [])
 	check(lines.any(func(l: Dictionary) -> bool: return String(l.text) == Together.SHOT_VOLUME_LINE), "volume 0: the shot cell says \"turn the volume up\"")
 	check(String(a.hold.session.current(100200).get("kind", "")) == "shot", "after the round the shot arms (best effort on a failed round)")
+	# (b193) a range round refused for volume: "turn the volume up" once a session, not each round
+	check(lines.filter(func(l: Dictionary) -> bool: return String(l.text) == Together.RANGE_VOLUME_LINE).size() == 1, "volume low: Hexy asks to turn it up for the range")
+	a.hold._air_fail("the media volume is 0 of 15: turn it up to half or more")
+	a.hold._air_fail("the media volume is 0 of 15: turn it up to half or more")
+	var lines2: Array = (a.hold.tick(100300) as Dictionary).get("lines", [])
+	check(lines2.filter(func(l: Dictionary) -> bool: return String(l.text) == Together.RANGE_VOLUME_LINE).size() == 1 and a.hold._range_volume_said, "and only once a session")
 	# a round that came back good: the clock is fresh and the next shot starts at once
 	r = _two("fresh")
 	air = r[0]
