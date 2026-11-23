@@ -28,7 +28,7 @@ import java.util.concurrent.ConcurrentHashMap
  * `./gradlew exportAllAars` copies this string into addons/ixmesh/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixmesh/10"
+const val PLUGIN_VERSION = "ixmesh/11"
 
 /**
  * Mesh backend for MeshPeer (scripts/logic/mesh/mesh_peer.gd) over Google
@@ -823,6 +823,15 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 	private fun restartRadios(why: String) {
 		val c = client ?: return
 		if (!running) return
+		// (ixmesh/11, b190: the BLE-only link dropped 1-3 s after it came up, ~9 times) over BLE
+		// a link rides the advertising and discovery that found it: stopping them while any Hexy
+		// is linked tore the link down, and the other phone's restart tore down ours. The radios
+		// restart only while no Hexy is linked; a missing Hexy is still found by the running scan.
+		if (peers.isNotEmpty()) {
+			Log.i(TAG, "mesh_restart skipped why=$why linked=${peers.size}")
+			armRelinkWatch()
+			return
+		}
 		lastRestartMs = now()
 		Log.i(TAG, "mesh_restart why=$why known=${lostAtMs.keys.joinToString(",")}")
 		try {
