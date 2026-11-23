@@ -209,7 +209,7 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		}
 		if (apJoined()) {
 			Log.w(TAG, "mesh_medium endpoint=$endpointId REJECTED wifi_lan quality=${qualityName(quality)} (the phone is on a router)")
-			val name = peers[endpointId] ?: names[endpointId]
+			val name: String? = peers[endpointId] ?: foundNames[endpointId]
 			client?.disconnectFromEndpoint(endpointId)
 			if (name != null) {
 				lostAtMs[name] = now()
