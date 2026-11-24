@@ -72,6 +72,7 @@ internal object ChirpMatch {
 
 	const val DECIMATION = 4
 	const val REFINE_RADIUS = 64
+	const val WIDE_RADIUS = 480
 	/** Half the envelope's main lobe at 4 kHz of band is ~0.25 ms (12 samples):
 	 * a hump nearer than this to the strongest one is the same arrival. */
 	const val LOBE_SAMPLES = 24
@@ -319,14 +320,27 @@ internal object ChirpMatch {
 		var peakSum = 0.0
 		for (j in 0 until count) {
 			val centre = (first + j * gD) * DECIMATION
-			val lo = maxOf(0, centre - REFINE_RADIUS)
-			val hi = minOf(x.size - m, centre + REFINE_RADIUS)
+			// (b201, b200 A22: "other sweep 1 ... the refined peak is pinned to the edge of its
+			// search" three rounds running) the 100 ms sweep's coarse peak can sit a few ms off
+			// the full-rate one; the search widens once (WIDE_RADIUS) before it refuses
+			var radius = REFINE_RADIUS
+			var lo = maxOf(0, centre - radius)
+			var hi = minOf(x.size - m, centre + radius)
 			val centreMs = centre * 1000.0 / RATE
 			if (hi - lo < 3) return refuse(fmt("sweep %d at %.0f ms: a chirp sits past the end of the window", j + 1, centreMs), level, quality, at = bestAt)
-			val fine = envelope(x, refI, refQ, lo, hi)
+			var fine = envelope(x, refI, refQ, lo, hi)
 			var p = 0
 			for (i in fine.indices) if (fine[i] > fine[p]) p = i
-			p = firstArrival(fine, p, REFINE_RADIUS, LOBE_SAMPLES)
+			p = firstArrival(fine, p, radius, LOBE_SAMPLES)
+			if ((p == 0 && lo > 0) || (p == fine.size - 1 && hi < x.size - m)) {
+				radius = WIDE_RADIUS
+				lo = maxOf(0, centre - radius)
+				hi = minOf(x.size - m, centre + radius)
+				fine = envelope(x, refI, refQ, lo, hi)
+				p = 0
+				for (i in fine.indices) if (fine[i] > fine[p]) p = i
+				p = firstArrival(fine, p, radius, LOBE_SAMPLES)
+			}
 			if ((p == 0 && lo > 0) || (p == fine.size - 1 && hi < x.size - m)) {
 				return refuse(fmt("sweep %d at %.0f ms: the refined peak is pinned to the edge of its search", j + 1, centreMs), level, quality, at = bestAt)
 			}

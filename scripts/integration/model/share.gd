@@ -657,7 +657,7 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			if index >= 0 and index < skills.size():
 				_put(m, "pay_picker", false)
 				# The act is on Share, so the prompt names what to touch on Share: the confirm hexagon.
-				var asked: Dictionary = m.act("skill_request", {"peer": String(_state(m).get("peer", "")), "name": String(skills[index])})
+				var asked: Dictionary = m.act("skill_request", {"peer": chosen_peer(m), "name": String(skills[index])})
 				m.say(CONFIRM_SAID if bool(asked.get("ok", false)) else fail_words(String(asked.get("reason", ""))), now_ms)
 		"join_offer":
 			var offer: Variant = Connect.together(m).get("offer")

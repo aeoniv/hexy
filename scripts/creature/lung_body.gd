@@ -2217,6 +2217,12 @@ var _was_startled: bool = false
 func set_drive(d: Variant) -> void:
 	if not (d is Dictionary):
 		return
+	# (b201, b200 A22: six taps on a wandering Hexy missed it) while casting, Hexy holds still:
+	# the fly brain's steering waits until the cast is over
+	if cast_mode:
+		drive_bias = 0.0
+		drive_arousal = 0.0
+		return
 	var cx: Variant = (d as Dictionary).get("cx")
 	if cx is Array and (cx as Array).size() == 8:
 		var sx: float = 0.0

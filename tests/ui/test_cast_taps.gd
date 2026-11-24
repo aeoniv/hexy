@@ -37,6 +37,11 @@ class CastingStage extends SubViewport:
 		return {}
 
 
+class IdleStage extends CastingStage:
+	func is_casting() -> bool:
+		return false
+
+
 func _initialize() -> void:
 	call_deferred("run")
 
@@ -76,6 +81,16 @@ func run() -> void:
 	cube.call("press", Vector2(5, 5), 0)
 	cube.call("release", Vector2(5, 5), 0)
 	check(fake.taps == 1, "a tap on Hexy's body still goes to the cast")
+	# (b201, b200 A22: six taps on Hexy over Reflect's wheel each opened a need) not casting yet,
+	# Hexy lying over a face cell: the tap on its body starts the cast, the cell does not take it
+	fake.set_meta("idle", true)
+	var idle := IdleStage.new()
+	cube.set("creature_stage", idle)
+	idle.body_at = cell
+	cube.call("press", cell, 0)
+	cube.call("release", cell, 0)
+	check(idle.taps == 1, "a tap on Hexy over a face cell starts the cast (taps=%d)" % idle.taps)
+	idle.free()
 	s.queue_free()
 	fake.free()
 	quit(1 if failed else 0)
