@@ -103,7 +103,15 @@ static func stream_of(name: String, bytes: PackedByteArray) -> AudioStream:
 		return null
 	var stream: AudioStream
 	match name.get_extension().to_lower():
-		"mp3": stream = AudioStreamMP3.load_from_buffer(bytes)
+		"mp3":
+			stream = AudioStreamMP3.load_from_buffer(bytes)
+			# (b197, A22: "this phone cannot play 01-Title Screen (2).mp3", a file the desktop
+			# decodes) the road the rave deck already plays on both phones: the bytes as .data
+			if stream == null or stream.get_length() <= 0.0:
+				var mp3 := AudioStreamMP3.new()
+				mp3.data = bytes
+				stream = mp3
+				print("hexy proof: song_decode name=%s bytes=%d buffer_road=failed data_road_len=%.2f" % [name, bytes.size(), mp3.get_length()])
 		"ogg": stream = AudioStreamOggVorbis.load_from_buffer(bytes)
 		"wav": stream = AudioStreamWAV.load_from_buffer(bytes)
 	return stream if stream != null and stream.get_length() > 0.0 else null

@@ -843,6 +843,7 @@ func _scan(dir: String) -> Dictionary:
 		return _own
 	var len: Variant = _player().length_ms(name, bytes)
 	if len == null:
+		print("hexy proof: song_scan cannot play name=%s bytes=%d head=%s" % [name, bytes.size(), bytes.slice(0, 4).hex_encode()])
 		_own = {"why": "this phone cannot play " + name}
 		return _own
 	var hash: String = TrackPoolScript.hash_bytes(bytes)
