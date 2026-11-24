@@ -80,6 +80,14 @@ func _initialize() -> void:
 		phones.append({"mesh": mesh, "host": host, "hold": hold, "player": player, "model": model})
 	var a: Dictionary = phones[0]
 	var b: Dictionary = phones[1]
+	# (b200, b199 Fold: the received song never played) the joiner holds songs of its own too:
+	# its own scan must not take the received track away
+	DirAccess.make_dir_recursive_absolute(String(b.host.dir))
+	var own_b: PackedByteArray = _wav()
+	own_b[100] = 7
+	var fb := FileAccess.open(String(b.host.dir).path_join("its_own.wav"), FileAccess.WRITE)
+	fb.store_buffer(own_b)
+	fb.close()
 	for phone: Dictionary in phones:
 		var other: Dictionary = b if phone == a else a
 		phone.mesh.who = [a.mesh.id, b.mesh.id]
@@ -108,6 +116,10 @@ func _initialize() -> void:
 		_step(phones, air, t)
 		t += 100
 	check(b.hold.pool.ready(track), "the joiner holds the whole track (its bytes arrived)")
+	b.hold.song_seam()
+	b.hold.song_seam()
+	check(b.hold._held.get(track) is Dictionary and b.hold.pool.ready(track),
+		"the joiner's own song scan keeps the received track (b199 Fold played nothing)")
 	check(air.sent.filter(func(row: Dictionary) -> bool: return row.msg.m == "track_chunk" and row.to == b.mesh.id).size()
 		>= Together.TrackPoolScript.chunk_count_for(wav.size(), int(a.hold.pool.chunk_bytes)), "every piece went to the joiner")
 	check(b.hold._song_ready.has(b.mesh.id) and not b.hold._song_fallback, "the joiner plays the file, not Hexy's tune")

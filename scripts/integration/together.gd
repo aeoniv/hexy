@@ -834,7 +834,15 @@ func _scan(dir: String) -> Dictionary:
 	# (b197, b196 A22: "this phone cannot play 01-Title Screen (2).mp3", a file that decodes)
 	# the cached scan named a hash whose bytes a received song or the tune had since
 	# cleared from _held: solo then found nothing to play. The cache holds only with its bytes.
-	if sig == _own_sig and (_own.has("why") or _held.get(String(_own.get("hash", ""))) is Dictionary):
+	# (b200, b199 Fold: the received song never played) re-scanning cleared _held and evicted the
+	# pool every tick after a received song, taking the joiner's track away. The cache holds by the
+	# file; only the own bytes come back, beside whatever else is held.
+	if sig == _own_sig:
+		var own_hash: String = String(_own.get("hash", ""))
+		if own_hash != "" and not (_held.get(own_hash) is Dictionary):
+			var again: PackedByteArray = songs.read_track(name)
+			if not again.is_empty():
+				_held[own_hash] = {"name": name, "bytes": again, "length_ms": _own["length_ms"]}
 		return _own
 	_own_sig = sig
 	var bytes: PackedByteArray = songs.read_track(name)
