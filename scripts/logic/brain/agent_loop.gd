@@ -352,7 +352,8 @@ func _init(t: Tools = null) -> void:
 
 
 static func card() -> String:
-	return SYSTEM_CARD % Tools.schema_json()
+	# (b201) a CRLF checkout puts CR inside the multi-line card literal; the card is LF-only ASCII
+	return (SYSTEM_CARD % Tools.schema_json()).replace(String.chr(13), "")
 
 
 ## TODAY, off the phone's own clock. Overridable so tests/agent_loop_smoke.gd

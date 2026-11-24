@@ -39,7 +39,7 @@ func _initialize() -> void:
 		"the group owner listens only on the p2p address 192.168.49.1")
 	check(pl.contains("c.bind(InetSocketAddress(local, 0))  // never the router's interface") and pl.contains("ni.name.startsWith(\"p2p\")"),
 		"TRAP: the client's socket is bound to the p2p interface's address, never the router's")
-	check(pl.contains("createGroup(channel, cfg") and pl.contains("setNetworkName(") and pl.contains("setPassphrase("), "the group is made with a known name and passphrase (no system dialog)")
+	check(pl.contains("createGroup(channel!!, cfg") and pl.contains("setNetworkName(") and pl.contains("setPassphrase("), "the group is made with a known name and passphrase (no system dialog)")
 	check(pl.contains("out.writeInt(b.size)") and pl.contains("input.readInt()") and pl.contains("MAX = 4 * 1024 * 1024"), "frames: a 4-byte length and its bytes, capped")
 	check(kt.contains("medium=WIFI_DIRECT iface=$iface") and kt.contains("if (p2p?.send(endpointId, json) == true) return"),
 		"mesh_medium says WIFI_DIRECT and every text goes over the direct socket when it is up, Nearby otherwise")
