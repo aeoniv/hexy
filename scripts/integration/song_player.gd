@@ -97,5 +97,11 @@ func _ensure() -> bool:
 		return false
 	_node = AudioStreamPlayer.new()
 	_node.bus = BUS
-	tree.root.add_child.call_deferred(_node)
-	return false
+	# (b198, A22: "this phone cannot play 01-Title Screen (2).mp3" on every first tap, the file
+	# decodes) the node was added deferred and this call answered false: the first play of
+	# every session failed. Added now; deferred only while the root is busy with its children.
+	if tree.root.is_node_ready() and not tree.root.is_blocking_signals():
+		tree.root.add_child(_node)
+	else:
+		tree.root.add_child.call_deferred(_node)
+	return _node.is_inside_tree()
