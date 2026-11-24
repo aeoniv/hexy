@@ -46,4 +46,9 @@ func _initialize() -> void:
 		mesh.now += 100
 		hold.tick(mesh.now)
 	check(hold.player.on and hold.player.stops == 0, "the solo song still plays after five ticks (stops=%d)" % hold.player.stops)
+	# (b203, b202 A22: "song · not played: hush" after a song both phones played: the player's
+	# early stop was resumed 32 ms before the end and the span restarted from there, 0 s)
+	var sp: Dictionary = Together.span_resume({"played_ms": 0.0, "from": 1000.0}, 8621.0)
+	check(is_equal_approx(float(sp.played_ms), 7621.0) and is_equal_approx(float(sp.from), 8621.0),
+		"a resumed song keeps the 7.6 s already played (%s)" % str(sp))
 	quit(1 if failed else 0)
