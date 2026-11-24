@@ -990,7 +990,10 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 				val code = (it as? com.google.android.gms.common.api.ApiException)?.statusCode
 				if (code == ConnectionsStatusCodes.STATUS_ALREADY_CONNECTED_TO_ENDPOINT) return@addOnFailureListener
 				Log.w(TAG, "requestConnection failed endpoint=$endpointId", it)
-				if (lostAtMs.containsKey(name)) armRelinkWatch()
+				// (b199 Fold: 8007 STATUS_RADIO_ERROR on the first ask, then silence for minutes)
+				// a first link that failed is asked again by the relink watch, like a lost one
+				if (!peers.containsKey(endpointId)) lostAtMs.putIfAbsent(name, now())
+				armRelinkWatch()
 			}
 	}
 

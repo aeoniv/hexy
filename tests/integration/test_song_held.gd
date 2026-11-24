@@ -40,4 +40,10 @@ func _initialize() -> void:
 		"after its bytes were cleared, the scan holds them again")
 	var out: Dictionary = hold.solo(ActSession.KIND_SONG)
 	check(bool(out.get("ok", false)), "the solo song plays (%s)" % str(out.get("reason", "")))
+	# (b200, b199 A22: song_stop why=act_over 0.4 s after the solo start) the ticks that follow
+	# do not stop a solo song: no act is running, and none should
+	for i in range(5):
+		mesh.now += 100
+		hold.tick(mesh.now)
+	check(hold.player.on and hold.player.stops == 0, "the solo song still plays after five ticks (stops=%d)" % hold.player.stops)
 	quit(1 if failed else 0)

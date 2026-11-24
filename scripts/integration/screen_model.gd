@@ -1370,7 +1370,13 @@ func chips_now() -> Array:
 			"start":
 				# (connect refactor) rhythm, song and shot start on Share, never from Connect's chat
 				if state != 5:
-					out.append({"key": "act_start:" + String(c.act), "act": "act_start", "args": {"kind": String(c.act)}, "label": String(c.act)})
+					var chip_args: Dictionary = {"kind": String(c.act)}
+					# (b200, b199 A22: the song chip played solo with the Fold linked) with a Hexy
+					# linked, the song chip sends this phone's song to it
+					var chip_peer: String = Share.chosen_peer(self) if String(c.act) == Spine.DOOR_SONG else ""
+					if chip_peer != "":
+						chip_args["args"] = {"peer": chip_peer, "held": true}
+					out.append({"key": "act_start:" + String(c.act), "act": "act_start", "args": chip_args, "label": String(c.act)})
 			"leave":
 				out.append({"key": "act_leave", "act": "act_leave", "args": {}, "label": "leave"})
 			"stop":

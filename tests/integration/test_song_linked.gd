@@ -27,6 +27,8 @@ class Ring:
 			"act_start":
 				var act_args: Dictionary = args.get("args", {})
 				var peer: String = String(act_args.get("peer", ""))
+				if bool(act_args.get("held", false)):
+					return together.start("song", {"peer": peer})
 				if bool(act_args.get("pending", false)) and (peer == "" or not mesh.is_linked(peer)):
 					return together.pick_song_pending()
 				return together.pick_song(peer)
@@ -78,6 +80,14 @@ func _initialize() -> void:
 		phones.append({"mesh": mesh, "host": host, "hold": hold, "player": player, "model": model})
 	var a: Dictionary = phones[0]
 	var b: Dictionary = phones[1]
+	# (b200, b199 Fold: the received song never played) the joiner holds songs of its own too:
+	# its own scan must not take the received track away
+	DirAccess.make_dir_recursive_absolute(String(b.host.dir))
+	var own_b: PackedByteArray = _wav()
+	own_b[100] = 7
+	var fb := FileAccess.open(String(b.host.dir).path_join("its_own.wav"), FileAccess.WRITE)
+	fb.store_buffer(own_b)
+	fb.close()
 	for phone: Dictionary in phones:
 		var other: Dictionary = b if phone == a else a
 		phone.mesh.who = [a.mesh.id, b.mesh.id]
@@ -86,8 +96,12 @@ func _initialize() -> void:
 	# the door with the Fold linked and not selected: the normal flow, with the Fold
 	# (share refactor) no Hexy touched: the first linked is chosen for the acts
 	check(String(a.model.face_view(6).get("selected_peer", "")) == String(b.mesh.id), "no Hexy touched: the linked one is chosen")
-	# (port batch 2) Share's song cell opens the original lanes now; the retired port song is started as its door did
-	a.model.act("act_start", {"kind": "song", "args": {"peer": String(a.model.face_view(6).get("selected_peer", ""))}})
+	# (b200, b199 A22: the chat's song chip played solo with the Fold linked) the song chip
+	# carries the linked Hexy and this phone's own song, no picker
+	var chip: Array = a.model.chips_now().filter(func(c: Dictionary) -> bool: return String(c.key) == "act_start:song")
+	check(chip.size() == 1 and String((chip[0].args as Dictionary).get("args", {}).get("peer", "")) == String(b.mesh.id)
+		and bool((chip[0].args as Dictionary).get("args", {}).get("held", false)), "the song chip names the linked Hexy %s" % str(chip))
+	a.model.act("act_start", chip[0].args if chip.size() == 1 else {"kind": "song", "args": {"peer": String(b.mesh.id), "held": true}})
 	var cur: Dictionary = a.hold.session.current(100000)
 	check(String(cur.get("kind", "")) == "song", "the song starts at once with the linked Hexy")
 	check(a.hold.pending_song == "", "nothing waits: a Hexy is linked")
@@ -102,6 +116,10 @@ func _initialize() -> void:
 		_step(phones, air, t)
 		t += 100
 	check(b.hold.pool.ready(track), "the joiner holds the whole track (its bytes arrived)")
+	b.hold.song_seam()
+	b.hold.song_seam()
+	check(b.hold._held.get(track) is Dictionary and b.hold.pool.ready(track),
+		"the joiner's own song scan keeps the received track (b199 Fold played nothing)")
 	check(air.sent.filter(func(row: Dictionary) -> bool: return row.msg.m == "track_chunk" and row.to == b.mesh.id).size()
 		>= Together.TrackPoolScript.chunk_count_for(wav.size(), int(a.hold.pool.chunk_bytes)), "every piece went to the joiner")
 	check(b.hold._song_ready.has(b.mesh.id) and not b.hold._song_fallback, "the joiner plays the file, not Hexy's tune")
@@ -111,7 +129,9 @@ func _initialize() -> void:
 	_step(phones, air, at + 100)
 	check(a.player.playing() and a.player.starts.size() >= 1, "the picker plays its own file")
 	check(b.player.playing() and b.player.starts.size() >= 1, "the joiner plays the received bytes")
-	check(String(b.hold._held.get(track, {}).get("name", "")) == "proof_song.wav", "the joiner plays the picked song by its name")
+	var sent_name: String = String(a.hold.song_seam().get("name", ""))
+	check(sent_name != "" and String(b.hold._held.get(track, {}).get("name", "")) == sent_name,
+		"the joiner plays the sent song by its name (%s, %s)" % [sent_name, String(b.hold._held.get(track, {}).get("name", ""))])
 	for phone: Dictionary in phones:
 		_update_model(phone, b if phone == a else a)
 		var lines: Array = phone.hold._lines.map(func(l: Dictionary) -> String: return String(l.text))
