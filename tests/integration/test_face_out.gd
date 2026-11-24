@@ -550,7 +550,11 @@ func _test_held() -> void:
 	var rg6 := Ring.new()
 	ml2.ring = rg6
 	_open(ml2, "Leave")
+	var closed: Array = []
+	ml2.close_requested.connect(func() -> void: closed.append(true))
 	_tap(ml2, {"do": "cell", "key": "act:close"}, 5100)
+	# (b202, b200 A22: Leave -> Close left the app open) Close asks the app to close
+	check(closed.size() == 1, "Leave's Close asks the app to close (close_requested)")
 	check(rg6.count("map_close") == 1 and ml2.state != 8, "Close: the act leave, 08 closed")
 	# Screen: motion and reduce motion have no row: dashed.
 	var ms = _model()

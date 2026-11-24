@@ -2803,7 +2803,8 @@ func _process(delta: float) -> void:
 		_surge_left -= dt
 		if _surge_left <= 0.0:
 			_on_finished(&"surge")
-	var swim_gate: float = clampf(1.0 - cast_morph * 1.15, 0.0, 1.0)
+	# (b202, owner: cast taps missed a gliding Hexy) once a cast starts Hexy stops at once, no glide
+	var swim_gate: float = 0.0 if cast_mode else clampf(1.0 - cast_morph * 1.15, 0.0, 1.0)
 	if swim_gate > 0.001:
 		var sub: int = 1 + int(dt / 0.033)
 		var eff_dt: float = dt * (1.0 if clip != "coil" else 0.55) * clampf(spd, 0.5, 1.6) * swim_gate / float(sub)

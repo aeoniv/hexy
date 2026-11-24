@@ -814,9 +814,9 @@ internal class Chirp(
 				!precise -> "this microphone gives no audio timestamp"
 				else -> ""
 			}
-			val nextAt = ChirpSource.next(order, source, own.ok)
+			val nextAt = ChirpSource.next(order, source, own.ok, other.ok, own.rms < ChirpMatch.SILENCE_RMS)
 			if (nextAt != order.indexOf(source)) {
-				Log.i(TAG, "own train not heard on ${ChirpSource.name(source)}: the next round starts on ${ChirpSource.name(order[nextAt])}")
+				Log.i(TAG, "round on ${ChirpSource.name(source)} (own=${own.ok} other=${other.ok}): the next round starts on ${ChirpSource.name(order[nextAt])}")
 			}
 			roundSourceAt = nextAt
 			out.put("ok", why == "").put("why", why)

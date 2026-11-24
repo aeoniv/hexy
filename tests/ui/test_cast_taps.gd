@@ -81,15 +81,18 @@ func run() -> void:
 	cube.call("press", Vector2(5, 5), 0)
 	cube.call("release", Vector2(5, 5), 0)
 	check(fake.taps == 1, "a tap on Hexy's body still goes to the cast")
-	# (b201, b200 A22: six taps on Hexy over Reflect's wheel each opened a need) not casting yet,
-	# Hexy lying over a face cell: the tap on its body starts the cast, the cell does not take it
-	fake.set_meta("idle", true)
+	# (b202, owner: the cell first) not casting yet, Hexy lying over a face cell: the cell takes
+	# the tap; Hexy's body outside any cell starts the cast
 	var idle := IdleStage.new()
 	cube.set("creature_stage", idle)
 	idle.body_at = cell
 	cube.call("press", cell, 0)
 	cube.call("release", cell, 0)
-	check(idle.taps == 1, "a tap on Hexy over a face cell starts the cast (taps=%d)" % idle.taps)
+	check(idle.taps == 0, "a tap on Hexy over a face cell opens the cell (taps=%d)" % idle.taps)
+	idle.body_at = Vector2(5, 5)
+	cube.call("press", Vector2(5, 5), 0)
+	cube.call("release", Vector2(5, 5), 0)
+	check(idle.taps == 1, "a tap on Hexy outside the cells starts the cast (taps=%d)" % idle.taps)
 	idle.free()
 	s.queue_free()
 	fake.free()

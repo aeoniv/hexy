@@ -136,6 +136,10 @@ class ChirpRelativeTest {
 		assertEquals(0, ChirpSource.next(plain, mic, true))
 		assertEquals(1, ChirpSource.next(plain, mic, false))
 		assertEquals(0, ChirpSource.next(plain, vr, false))
+		// (b202) a silent window stays on its road; own heard, other not: back to the best road
+		assertEquals(0, ChirpSource.next(plain, mic, false, false, true))
+		assertEquals(0, ChirpSource.next(plain, cam, true, false))
+		assertEquals(1, ChirpSource.next(plain, cam, true, true))
 		assertEquals("mic", ChirpSource.name(mic))
 		assertEquals("voice_recognition", ChirpSource.name(vr))
 		assertEquals("the media volume is 5 of 15: turn it up to half or more", ChirpSource.volumeWhy(5, 15))
