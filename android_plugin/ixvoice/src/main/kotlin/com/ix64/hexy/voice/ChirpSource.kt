@@ -46,10 +46,18 @@ internal object ChirpSource {
 
 	/** The next round's start after one on `used` (an index into `order`):
 	 * one on when the own train was not heard, the same otherwise. */
-	fun next(order: IntArray, used: Int, ownHeard: Boolean): Int {
+	fun next(order: IntArray, used: Int, ownHeard: Boolean, otherHeard: Boolean = true, silent: Boolean = false): Int {
 		val i = order.indexOf(used)
 		if (i < 0) return 0
-		return if (ownHeard) i else (i + 1) % order.size
+		// (b202, b197-b201 Fold: one silent window, "the microphone delivered nothing", moved it
+		// to CAMCORDER; it heard its own train there (snr 33) and stayed, hearing the A22 at snr
+		// ~2.5 every round. On MIC (b186, b196) it heard the A22 at 13 and 34.) A silent window
+		// is the recorder's hiccup, not the road's: stay. A road that hears its own train but
+		// not the other phone's goes back to the best road.
+		if (silent) return i
+		if (!ownHeard) return (i + 1) % order.size
+		if (!otherHeard && i != 0) return 0
+		return i
 	}
 
 	/** The name the proof line carries (chirp_sync ... source=<name>). */

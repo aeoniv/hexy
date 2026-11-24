@@ -1165,8 +1165,9 @@ func tap(p: Vector2) -> void:
 			_emit("face", face_action_at(p))
 			return
 	# (b201, b200 A22: six taps on Hexy in Reflect each opened a need, no cast) a tap on Hexy's
-	# own body goes to the cast first, on every face, even where Hexy crosses a face's cells
-	if creature_stage != null and creature_stage.has_method("hit_hexy") and bool(creature_stage.call("hit_hexy", p, size)) 			and tile_at(p) < 0:
+	# own body goes to the cast, on every face; (b202, owner) a face's cell comes first: where
+	# Hexy lies over a cell, the cell takes the tap
+	if creature_stage != null and creature_stage.has_method("hit_hexy") and bool(creature_stage.call("hit_hexy", p, size)) 			and tile_at(p) < 0 and (not in_face(p) or face_action_at(p).is_empty()) and rows_action_at(p).is_empty():
 		creature_stage.call("cast_tap", p, size)
 		return
 	var st: int = int(model.get("state"))

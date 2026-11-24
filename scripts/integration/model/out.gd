@@ -983,6 +983,10 @@ static func out_act(m: Object, item: Dictionary, now_ms: int) -> void:
 			var r2: Dictionary = m.act("map_close")
 			m.exit_config(now_ms)
 			m.say(String(r2["reason"]), now_ms)
+			# (b202, b200 A22: Leave -> Close went back to the face, the app stayed open) Leave's
+			# Close closes the app (hexy_view._on_close_requested quits; the ring closes on exit)
+			if m.has_signal("close_requested"):
+				m.emit_signal("close_requested")
 
 
 ## The ✕ of the old settings panel (the map has none; kept for the callers that close 08).

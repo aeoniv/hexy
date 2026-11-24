@@ -81,6 +81,10 @@ func run() -> void:
 	var torus_head_sc: float = b.carriers[0].scale.x
 	var c1: Dictionary = b.on_user_click(null, 1000)
 	check(b.cast_mode and b.cast_count == 0 and int(c1.get("line", -1)) == 0, "a tap opens the casting coil with no line yet (no clock throw)")
+	# (b202, owner: taps missed a gliding Hexy) once the cast starts Hexy's head stops at once
+	var head_before: Vector2 = Vector2(b.head_p)
+	b._process(0.05)
+	check(Vector2(b.head_p).distance_to(head_before) < 1e-5, "the cast's first frame does not move Hexy (moved %.5f)" % Vector2(b.head_p).distance_to(head_before))
 	var vals: Array[int] = [7, 9, 8, 6, 7, 8]
 	for i in range(5):
 		b.cast_land(i, vals[i])
