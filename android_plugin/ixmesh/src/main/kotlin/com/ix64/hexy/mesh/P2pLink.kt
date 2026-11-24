@@ -86,6 +86,9 @@ class P2pLink(
 
 	/** The group owner: make the group once (a name the clients are told), then listen. */
 	@SuppressLint("MissingPermission")
+	private val GROUP_TRIES = 6
+	private val GROUP_RETRY_MS = 1500L
+
 	fun ensureGroup(myName: String, then: () -> Unit) {
 		if (!available()) { Log.w(tag, "p2p: not available on this phone"); return }
 		if (groupUp) { then(); return }
@@ -99,7 +102,7 @@ class P2pLink(
 	}
 
 	@SuppressLint("MissingPermission")
-	private fun create(cfg: WifiP2pConfig, then: () -> Unit) {
+	private fun create(cfg: WifiP2pConfig, then: () -> Unit, tries: Int = 0) {
 		manager!!.createGroup(channel!!, cfg, object : WifiP2pManager.ActionListener {
 			override fun onSuccess() {
 				groupUp = true
@@ -107,7 +110,19 @@ class P2pLink(
 				listen()
 				then()
 			}
-			override fun onFailure(reason: Int) { Log.w(tag, "p2p: createGroup failed reason=$reason") }
+			override fun onFailure(reason: Int) {
+				// (b197 Fold: reason=2 BUSY on a fresh start, the link stayed on BLE) the framework
+				// was still tearing the last group down: remove it again and retry, never give up silently
+				Log.w(tag, "p2p: createGroup failed reason=$reason try=${tries + 1}")
+				if (stopped || tries + 1 >= GROUP_TRIES) return
+				Thread {
+					Thread.sleep(GROUP_RETRY_MS)
+					manager!!.removeGroup(channel!!, object : WifiP2pManager.ActionListener {
+						override fun onSuccess() { create(cfg, then, tries + 1) }
+						override fun onFailure(r: Int) { create(cfg, then, tries + 1) }
+					})
+				}.start()
+			}
 		})
 	}
 
