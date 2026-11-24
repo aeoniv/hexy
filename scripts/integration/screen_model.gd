@@ -1705,6 +1705,7 @@ func guide_pressed(label: String, now_ms: int) -> Dictionary:
 ## dim chip does nothing. In the first minute, Allow all answered lets the
 ## creature explore: the chat gives the screen back.
 func chip_pressed(id: String, now_ms: int) -> Dictionary:
+	print("hexy proof: chip_pressed id=%s" % id)
 	var parts: PackedStringArray = id.split("|")
 	if parts.size() == 2 and parts[0] == GUIDE_CHIP:
 		return guide_pressed(parts[1], now_ms)
@@ -1741,7 +1742,9 @@ func chip_pressed(id: String, now_ms: int) -> Dictionary:
 		for o: Dictionary in _offers:
 			if String(o.key) != parts[1]:
 				continue
-			if o.get("gone") != true:
+			# (b203, b203 A22: the rhythm chip under "song · 8 s" did nothing) the offer was marked
+			# gone while its act is offered again now: the act offered now is what the chip does
+			if true:
 				for c: Dictionary in chips_now():
 					if String(c.key) == parts[1]:
 						if String(c.act).begins_with("rf_"):
@@ -1755,7 +1758,7 @@ func chip_pressed(id: String, now_ms: int) -> Dictionary:
 			if parts[1] == "cast":
 				_do("cast", {}, "", now_ms)
 			else:
-				say("%s: not now" % String(o.get("label", parts[1])), now_ms)
+				say("%s: not now" % String(o.get("label", parts[1])), now_ms, false, true)
 			return {}
 		# (b203, b202 A22: the rhythm/song/shot chips under the song's result line did nothing)
 		# a chip whose offer was dropped from the list still acts while its act is offered now;
