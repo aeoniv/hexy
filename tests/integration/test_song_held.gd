@@ -1,0 +1,43 @@
+extends SceneTree
+## (b197, b196 A22: "this phone cannot play 01-Title Screen (2).mp3", a file that decodes)
+## The own-song scan was cached by the file's signature while its bytes in _held had been
+## cleared (a received song, the tune): Share's song then played nothing. The scan now holds
+## its cache only while its bytes are held, and the solo song plays after such a clear.
+const Together = preload("res://scripts/integration/together.gd")
+const Pair = preload("res://tests/integration/test_song_pair.gd")
+const Linked = preload("res://tests/integration/test_song_linked.gd")
+const Keys = preload("res://tests/mesh/support/keys.gd")
+const ActSession = preload("res://scripts/logic/mesh/act_session.gd")
+var failed: bool = false
+
+
+func check(ok: bool, label: String) -> void:
+	print(("PASS: " if ok else "FAIL: ") + label)
+	if not ok:
+		failed = true
+
+
+func _initialize() -> void:
+	var dir: String = Keys.isolate("song_held")
+	var mesh = Pair.Wire.new()
+	mesh.key = Keys.key(2)
+	mesh.air = Pair.Air.new()
+	mesh.now = 100000
+	var host = Pair.Host.new()
+	host.dir = dir.path_join("songs")
+	DirAccess.make_dir_recursive_absolute(host.dir)
+	var f := FileAccess.open(host.dir.path_join("01-Title Screen (2).wav"), FileAccess.WRITE)
+	f.store_buffer(Linked.new()._wav())
+	f.close()
+	var hold = Together.new(mesh, dir.path_join("p.allies.json"), host)
+	hold.player = Pair.Player.new()
+	hold.tick(mesh.now)
+	var seam: Dictionary = hold.song_seam()
+	check(bool(seam.get("ready", false)), "the own song is ready (%s)" % str(seam))
+	hold._held.clear()
+	var again: Dictionary = hold.song_seam()
+	check(bool(again.get("ready", false)) and hold._held.get(String(again.get("track", ""))) is Dictionary,
+		"after its bytes were cleared, the scan holds them again")
+	var out: Dictionary = hold.solo(ActSession.KIND_SONG)
+	check(bool(out.get("ok", false)), "the solo song plays (%s)" % str(out.get("reason", "")))
+	quit(1 if failed else 0)
