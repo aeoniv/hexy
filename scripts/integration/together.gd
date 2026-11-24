@@ -831,7 +831,10 @@ func _scan(dir: String) -> Dictionary:
 			break
 	var name: String = row["name"]
 	var sig: String = "%s@%d:%d" % [row["path"], row["modified"], row["size_bytes"]]
-	if sig == _own_sig:
+	# (b197, b196 A22: "this phone cannot play 01-Title Screen (2).mp3", a file that decodes)
+	# the cached scan named a hash whose bytes a received song or the tune had since
+	# cleared from _held: solo then found nothing to play. The cache holds only with its bytes.
+	if sig == _own_sig and (_own.has("why") or _held.get(String(_own.get("hash", ""))) is Dictionary):
 		return _own
 	_own_sig = sig
 	var bytes: PackedByteArray = songs.read_track(name)
@@ -2390,6 +2393,12 @@ func _meet_poll(now_ms: int) -> void:
 				_meet_linked(peer)
 	if busy:
 		return
+	if not _meet_ask.is_empty() and meet_can_send(_air_waiting(), false) and _meet.is_empty():
+		var ask_peer: String = String(_meet_ask.keys()[0])
+		var ask_why: String = String(_meet_ask[ask_peer])
+		_meet_ask.erase(ask_peer)
+		if _direct(ask_peer):
+			_meet_send(ask_peer, ask_why + ", own round done")
 	# (b190, owner: the range was measured once a session) while linked, the smaller id asks a
 	# new round once its reading is RANGE_REMEASURE_MS old
 	if who is Array and not _air_waiting() and _meet.is_empty():
@@ -2431,6 +2440,28 @@ func _meet_linked(peer: String) -> void:
 	_meet_send(peer, "linked")
 
 
+## (b197, b196 duo: the two phones never recorded the same round) the smaller id sent a
+## fresh instant while its own round (or that round's retries) still ran: the other phone
+## planned it at once, this one could not, its plan went stale, it sent another instant the
+## other phone was now too busy to take, and so on: each phone listened alone, hearing its
+## own train at snr 26-42 and nothing else (2.5). The one round both planned landed (snr 6.2
+## and 14, heard=4). So the instant goes out only when this phone can plan it at once.
+static func meet_can_send(air_waiting: bool, act_busy: bool) -> bool:
+	return not air_waiting and not act_busy
+
+
+var _meet_ask: Dictionary = {}
+
+
+func _meet_request(peer: String, why: String) -> void:
+	if meet_can_send(_air_waiting(), not session.current(room_now()).is_empty()):
+		_meet_ask.erase(peer)
+		_meet_send(peer, why)
+	else:
+		_meet_ask[peer] = why
+		Proof.raw("meet_chirp wait peer=%s why=%s (own round still running)" % [peer.left(8), why])
+
+
 func _meet_send(peer: String, why: String) -> void:
 	var now: Variant = room_now()
 	if now == null:
@@ -2448,7 +2479,7 @@ func _meet_heard(peer: String, msg: Dictionary) -> void:
 	if String(msg.get("m", "")) == MEET_AGAIN:
 		Proof.raw("meet_chirp recv again peer=%s" % peer.left(8))
 		if String(session.my_id()) < peer:
-			_meet_send(peer, "asked again")
+			_meet_request(peer, "asked again")
 		return
 	if not _whole_wire(msg.get("t")):
 		Proof.raw("meet_chirp skip peer=%s why=no instant" % peer.left(8))
@@ -2483,7 +2514,7 @@ func _meet_plan() -> void:
 	if meet_stale(float(rn) if rn != null else -1.0, t):
 		_meet = {}
 		if me < peer:
-			_meet_send(peer, "replan (start past)")
+			_meet_request(peer, "replan (start past)")
 		else:
 			_send({"send": [{"to": peer, "msg": {"m": MEET_AGAIN}}]})
 			Proof.raw("meet_chirp again peer=%s why=start past" % peer.left(8))
