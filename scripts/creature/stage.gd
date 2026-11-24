@@ -357,6 +357,7 @@ const COST_S: float = 10.0
 ## Off by default: on only to read the frame cost on a phone.
 const COST_LOG: bool = false
 var _cost_t: float = 0.0
+var _px_t: float = 0.0
 var active_now: bool = false
 
 
@@ -364,6 +365,14 @@ var active_now: bool = false
 func _process(delta: float) -> void:
 	if DRAGON_HOME and active_now:
 		_mascot_frame(delta)
+	# (b203) where Hexy's head is on screen now, twice a second while the stage is shown: the
+	# phone harness taps it there (a stale layout line missed it), and the log shows the target
+	_px_t += delta
+	if active_now and _px_t >= 0.5:
+		_px_t = 0.0
+		var cps: Array = carrier_px()
+		if not cps.is_empty():
+			print("hexy proof: hexy_px x=%d y=%d box=%dx%d" % [int((cps[0] as Vector2).x), int((cps[0] as Vector2).y), int(scene_box.x), int(scene_box.y)])
 	if COST_LOG and active_now:
 		_cost_t += delta
 		if _cost_t >= COST_S:

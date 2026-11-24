@@ -1757,6 +1757,15 @@ func chip_pressed(id: String, now_ms: int) -> Dictionary:
 			else:
 				say("%s: not now" % String(o.get("label", parts[1])), now_ms)
 			return {}
+		# (b203, b202 A22: the rhythm/song/shot chips under the song's result line did nothing)
+		# a chip whose offer was dropped from the list still acts while its act is offered now;
+		# otherwise it says so, never nothing
+		for c: Dictionary in chips_now():
+			if String(c.key) == parts[1]:
+				_do(String(c.act), c.args, "", now_ms)
+				return {}
+		say("%s: not now" % parts[1].get_slice(":", parts[1].get_slice_count(":") - 1), now_ms, false, true)
+		return {}
 	return {}
 
 
@@ -1949,7 +1958,9 @@ func _do(id: String, args: Dictionary, ok_line: String, now_ms: int) -> bool:
 		if ok_line != "":
 			say(ok_line, now_ms)
 		return true
-	say(String(r["reason"]) if String(r["reason"]) != "" else "not built: " + id, now_ms)
+	# (b203, b202 A22: the chips under the song's result did nothing) a together act's refusal
+	# from a chip is said, not silenced: the person tapped and must hear why
+	say(String(r["reason"]) if String(r["reason"]) != "" else "not built: " + id, now_ms, false, id == "act_start")
 	return false
 
 

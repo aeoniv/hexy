@@ -132,6 +132,21 @@ func _initialize() -> void:
 	var sent_name: String = String(a.hold.song_seam().get("name", ""))
 	check(sent_name != "" and String(b.hold._held.get(track, {}).get("name", "")) == sent_name,
 		"the joiner plays the sent song by its name (%s, %s)" % [sent_name, String(b.hold._held.get(track, {}).get("name", ""))])
+	# (b203, b202 A22: "song · not played: hush" after a song both phones played) the player
+	# stops early (another sound, the track's own end a frame before the deck's), the deck
+	# resumes it, and the result still counts the seconds played
+	var end_at: int = int(a.hold.deck.end_at()) if a.hold.deck != null else at + 500
+	var tt: int = at + 200
+	while tt < end_at - 40:
+		_step(phones, air, tt)
+		tt += 50
+	a.player.on = false
+	while tt < at + 20000 and not a.hold._lines.any(func(l: Dictionary) -> bool: return String(l.text).begins_with("song · ")):
+		_step(phones, air, tt)
+		tt += 20
+	var res_lines: Array = a.hold._lines.filter(func(l: Dictionary) -> bool: return String(l.text).begins_with("song · ")).map(func(l: Dictionary) -> String: return String(l.text))
+	check(not res_lines.is_empty() and not String(res_lines[0]).contains("not played"),
+		"the song's result counts the seconds played across a resume %s" % str(res_lines))
 	for phone: Dictionary in phones:
 		_update_model(phone, b if phone == a else a)
 		var lines: Array = phone.hold._lines.map(func(l: Dictionary) -> String: return String(l.text))

@@ -2900,7 +2900,9 @@ func _song_tick(local_ms: int, now: Variant, cur: Dictionary, t: Dictionary) -> 
 				var said: String = String((held as Dictionary).get("name", ""))
 				Proof.raw("song_play_file name=%s ok=%s" % [said if said != "" else "-", str(played).to_lower()])
 			if played:
-				_span["from"] = float(now)
+				# (b203, b202 A22: "song · not played: hush" after a song both phones played) a
+				# resume must keep the span already played: it was overwritten, the result read 0 s
+				_span = span_resume(_span, float(now))
 				_song_probe = {"peer": _rhythm_peer(cur), "key": _song_key + ":" + str(deck.generation()),
 					"at": int(roundf(deck.boundary_at())), "gen": deck.generation(),
 					"pos_ms": int(roundf(float(st["position_ms"]))), "boundary_pos": deck.boundary_position(),
@@ -3055,6 +3057,15 @@ func _song_hush(at: Variant = null) -> void:
 	if player != null and player.playing():
 		player.stop()
 	_stop_why = "hush"
+
+
+## (b203) A played span restarted at `now`: the time since its last start is kept in played_ms.
+static func span_resume(span: Dictionary, now: float) -> Dictionary:
+	var out: Dictionary = span.duplicate()
+	if out.has("from"):
+		out["played_ms"] = float(out.get("played_ms", 0.0)) + maxf(0.0, now - float(out["from"]))
+	out["from"] = now
+	return out
 
 
 func _song_stop(why: String = "act_over") -> void:

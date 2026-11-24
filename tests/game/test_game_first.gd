@@ -47,6 +47,12 @@ func _initialize() -> void:
 	m.birth_ask.start()
 	check(m.birth_ask.active(), "the birth is asked")
 	check(m.send("quest", 200) and g.got.has("quest") and m.birth_ask.active(), "with the birth asked, quest reaches the game, the ask stays")
+	# (b203, b202 A22: the rhythm/song/shot chips under the song's result line did nothing) a chip
+	# whose offer is gone and whose act is not offered now answers in a line, never nothing
+	m.chip_pressed("act|act_start:rhythm", 250)
+	var line: String = String(m.chat_line(250).get("text", ""))
+	check(line.contains("rhythm: not now"),
+		"a stale rhythm chip says \"rhythm: not now\" (%s)" % line)
 	g.got.clear()
 	m.send("hello there", 300)
 	check(g.got.is_empty(), "a plain line does not reach the game while the birth is asked")
