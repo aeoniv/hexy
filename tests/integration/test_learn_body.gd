@@ -95,6 +95,9 @@ func _test(m: Object) -> void:
 	# tap Body through the face
 	var a: Dictionary = _tap_at(m, _face.slot_at(3))
 	check(String(a.get("do", "")) == "learn_slot" and String(a.get("id", "")) == "body", "the Body slot tapped (%s)" % str(a))
+	# (b204, owner) Body opens the board of the 64 sign poses; "gestures" turns to the remote's map
+	check((m.face_view(4).get("board", {}).get("cells", []) as Array).size() == 64, "Body opens the board of the 64 sign poses")
+	m.face_tap({"do": "learn_board", "set": "gestures"}, 0)
 	var rv: Dictionary = m.face_view(4).get("remote", {})
 	# (b176) the "+ pose" cell follows the "+ new" one
 	check((rv.get("gestures", []) as Array).size() == 18 and String((rv.gestures as Array)[-2].id) == "new" and String((rv.gestures as Array)[-1].id) == LearnSlots.NEW_POSE and m.sense_card_view().is_empty(), "Body: 16 gestures + the new and the pose cells, no sense card (%d %s)" % [(rv.get("gestures", []) as Array).size(), str(m.sense_card_view().keys())])

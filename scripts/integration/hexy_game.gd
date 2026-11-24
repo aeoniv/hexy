@@ -819,6 +819,8 @@ func learned_poses() -> Dictionary:
 
 
 func _form_typed(t: String, low: String) -> void:
+	if low == "form" or low == "forms":
+		_board()
 	if low == "forms":
 		var all: Dictionary = forms.all()
 		say("Your forms: " + (", ".join(PackedStringArray(all.keys())) if not all.is_empty() else "none yet."), [],
@@ -900,7 +902,19 @@ func skeleton_now() -> PackedFloat32Array:
 
 # --- (b184 a) the 64 sign poses, editable ------------------------------------------------------
 
+## (b204, owner) "signs", "sign N ..." and "form" open the board of the 64 sign poses on Learn.
+func _board(sign: int = -1) -> void:
+	var m: Object = model_of.call() if model_of.is_valid() else null
+	if m != null and is_instance_valid(m):
+		(load("res://scripts/integration/model/learn_board.gd") as GDScript).show(m, int(now_of.call()) if now_of.is_valid() else 0, sign)
+
+
 func _sign_typed(t: String, low: String) -> void:
+	if low == "signs":
+		_board()
+	elif low.begins_with("sign "):
+		var p0: PackedStringArray = t.substr(5).strip_edges().split(" ", false)
+		_board(int(p0[0]) if not p0.is_empty() and p0[0].is_valid_int() and p0.size() == 1 else -1)
 	if low == "signs":
 		var mine: Array = []
 		for k in signs.own:

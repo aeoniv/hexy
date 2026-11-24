@@ -174,6 +174,8 @@ static func tap_slot(m: Object, id: String, now_ms: int = 0) -> void:
 			m.set_meta("sense_card", {})
 		m.set_meta("learn_slot_open", id)
 		m.set_meta("learn_gesture", "")
+		# (b204, owner) Body opens the board of the 64 sign poses; the gestures are a chip away
+		m.set_meta("learn_body_view", "board")
 		ProofScript.raw("learn_slot id=body state=%s" % String(slot(m, id).state))
 		return
 	m.set_meta("learn_slot_open", id)
@@ -355,7 +357,7 @@ static func guide(m: Object) -> Dictionary:
 
 ## The gestures drawn on the face while Body is open: {gestures [{id, word, on, action, target}], pick}.
 static func remote_view(m: Object) -> Dictionary:
-	if int(m.state) != 4 or String(m.get_meta("learn_slot_open", "")) != BODY:
+	if int(m.state) != 4 or String(m.get_meta("learn_slot_open", "")) != BODY 			or String(m.get_meta("learn_body_view", "board")) == "board":
 		return {}
 	var mp: Dictionary = RemoteMap.current()
 	var out: Array = []
@@ -406,7 +408,8 @@ static func remote_tap(m: Object, a: Dictionary, now_ms: int) -> void:
 			elif String(m.get_meta("learn_gesture", "")) != "":
 				m.set_meta("learn_gesture", "")
 			else:
-				m.set_meta("learn_slot_open", "")
+				# (b204) the gestures' back returns to the board of the sign poses
+				m.set_meta("learn_body_view", "board")
 		"gname":
 			gs.set_name(String(a.get("v", "")))
 		"gaction":
@@ -461,6 +464,8 @@ static func gesture_guide(m: Object, back: Dictionary) -> Dictionary:
 
 
 static func body_guide(m: Object) -> Dictionary:
+	if String(m.get_meta("learn_body_view", "board")) == "board":
+		return (load("res://scripts/integration/model/learn_board.gd") as GDScript).guide(m)
 	var back: Dictionary = {"label": "back", "taps": [{"do": "learn_remote", "set": "back"}]}
 	if GestureSkill.of(m).learning():
 		return gesture_guide(m, back)

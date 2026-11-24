@@ -226,7 +226,7 @@ func _sense(live: bool) -> void:
 func _process(delta: float) -> void:
 	if overlay == null:
 		return
-	_sense(live_now() or _gesture_learning())
+	_sense(live_now() or _gesture_learning() or _board_wants())
 	step(delta)
 	_gesture_step()
 	var up: bool = shown()
@@ -332,6 +332,12 @@ func _on_hand(_side: String, lms: PackedFloat32Array) -> void:
 func _gestures() -> RefCounted:
 	var m: Object = model_of.call() if model_of.is_valid() else null
 	return GestureSkillScript.of(m) if m != null else null
+
+
+## (b204) the board of the sign poses practising a stance (or a form running): the body sense on.
+func _board_wants() -> bool:
+	var m: Object = model_of.call() if model_of.is_valid() else null
+	return m != null and bool((load("res://scripts/integration/model/learn_board.gd") as GDScript).wants_body(m))
 
 
 ## A new gesture's rounds run on Learn (the body sense is lit for them); leaving Learn stops them.
