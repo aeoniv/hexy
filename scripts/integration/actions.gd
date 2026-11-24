@@ -630,6 +630,10 @@ func _together_act(id: String, args: Dictionary) -> Dictionary:
 					if bool(alone_song.get("ok", false)):
 						ProofScript.raw("act_start kind=song clock=phone")
 					return alone_song
+				if bool(act_args.get("held", false)):
+					# (b200, b199 A22: the chat's song chip played solo with the Fold linked) the
+					# chip sends this phone's own song to the linked Hexy, no picker
+					return r.together.start(kind, {"peer": peer})
 				if bool(act_args.get("now", false)):
 					# (gd6, build 740: a skill's yes tapped the song door, the phone's music picker
 					# opened behind Learn and nothing was offered) a skill's song starts now, no picker

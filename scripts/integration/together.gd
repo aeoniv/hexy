@@ -1577,6 +1577,16 @@ func _solo_beat(now: int) -> bool:
 	return buzz.is_valid() and bool(buzz.call(BUZZ_MS))
 
 
+## Whether this phone's solo song still plays (its track not yet over).
+func solo_song_on(now_ms: int) -> bool:
+	if String(_solo.get("kind", "")) != ActSessionScript.KIND_SONG:
+		return false
+	if now_ms >= int(_solo.get("until", 0)):
+		_solo = {}
+		return false
+	return true
+
+
 func solo_kind() -> String:
 	return String(_solo.get("kind", ""))
 
@@ -2775,6 +2785,10 @@ func _song_tick(local_ms: int, now: Variant, cur: Dictionary, t: Dictionary) -> 
 	var mine: bool = not cur.is_empty() and now != null and (phase == "counting" or phase == "running")
 	mine = mine and String(cur["kind"]) == ActSessionScript.KIND_SONG and String(cur["state"]) == "joined"
 	if not mine:
+		# (b200, b199 A22: "song_start members=1 via=solo" then "song_stop why=act_over" 0.4 s
+		# later) a solo song is no act: the deck's "no act running" stop is not for it
+		if solo_song_on(int(Clock.now_ms())):
+			return
 		# (build 742) why the song stopped: a stop tapped, the other phone gone, or the act over
 		if not cur.is_empty() and String(cur.get("kind", "")) == ActSessionScript.KIND_SONG and now != null \
 				and int(cur.get("end_at", 0)) < int(cur.get("at", 0)) + int(cur.get("len_ms", SONG_MAX_MS)) and phase == "ended":
