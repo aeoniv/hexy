@@ -1165,6 +1165,14 @@ func send(text: String, now_ms: int) -> bool:
 	if not together and game != null and is_instance_valid(game) and bool(game.call("typed", t)):
 		typing = 0.0
 		return true
+	# (b201, b200 A22: "hexy what should I eat tonight?" went to the friend) with a friend chat
+	# open, a line addressed to Hexy ("hexy ...", "/...") is asked of Hexy, not sent to the friend
+	if together and cmd != "":
+		together = false
+		t = cmd
+		if game != null and is_instance_valid(game) and bool(game.call("typed", t)):
+			typing = 0.0
+			return true
 	if together:
 		# (mc1) The two people talk: the line goes to the other phone, Hexy
 		# listens (its model is not asked). A refusal (too long, too soon) is said.

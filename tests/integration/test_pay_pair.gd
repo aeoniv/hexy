@@ -47,7 +47,7 @@ func run_case() -> void:
 	model_b.update(b.last_tick, clock.ticks_ms())
 	face_a.show_view(model_a.face_view(6), 1.0)
 	face_b.show_view(model_b.face_view(6), 1.0)
-	model_a.face_tap({"do": "to", "id": b.mesh.my_id(), "name": "Fold", "linked": true}, clock.ticks_ms())
+	# (b201, b200 A22: "a named skill needs a linked Hexy" with the Fold linked) no Hexy touched: the first linked is paid
 	model_a.face_tap({"do": "activity_door", "act": "pay"}, clock.ticks_ms())
 	check(String(model_a.chat_line(clock.ticks_ms()).get("text", "")).contains("no coin")
 		and a.tick(clock.ticks_ms()).exchange == null and a.actions.wallet.balance(a.mesh.my_id()) == 0,

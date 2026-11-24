@@ -36,6 +36,11 @@ func _initialize() -> void:
 	check(not g.got.has("profile"), "with a friend chat open, a plain \"profile\" goes to the friend")
 	check(m.send("hexy profile", 100) and g.got.has("profile"), "\"hexy profile\" reaches the game")
 	check(m.send("/signs", 100) and g.got.has("signs"), "\"/signs\" reaches the game")
+	# (b201, b200 A22: "hexy what should I eat tonight?" went to the friend) a line addressed to
+	# Hexy that is no command is asked of Hexy (the game's typed, then the model), not the friend
+	g.got.clear()
+	check(m.send("hexy what should I eat tonight?", 100) and g.got.has("what should I eat tonight?"),
+		"\"hexy <question>\" with a friend chat open is asked of Hexy %s" % str(g.got))
 	var mine: int = (m.stream_view() as Array).filter(func(d): return String(d.get("text", "")) == "/signs").size()
 	check(mine == 1, "the line's bubble is added once (%d)" % mine)
 	m.tick["together_chat"] = {}
