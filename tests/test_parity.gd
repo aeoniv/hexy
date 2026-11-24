@@ -59,6 +59,7 @@ const OWN: PackedStringArray = [
 	"res://tests/ui/test_face_fillable.gd",  # (b194) degenerate polygons are not filled  # (b194) routine traffic thinned over BLE
 	"res://tests/mesh/test_meet_replan.gd",  # (b192) a past meeting is planned again
 	"res://tests/integration/test_song_held.gd",  # (b197) the own song scan keeps its bytes
+	"res://tests/integration/test_song_first_play.gd",  # (b198) the first song play plays
 	"res://tests/ui/test_radar_friend.gd",  # (b190) the friend visible on the radar
 	"res://tests/logic/lens/test_room_pin_said.gd",  # (b190) a pin said only once held  # (b190) bond quest once per peer per day
 	"res://tests/ui/test_cast_taps.gd",  # (b190) cells take taps while Hexy casts  # (b188) envelopes signed off the main thread
