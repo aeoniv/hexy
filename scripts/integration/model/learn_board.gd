@@ -27,7 +27,7 @@ const FRESH_MS: int = 500
 
 
 static func open(m: Object) -> bool:
-	return int(m.state) == 4 and String(m.get_meta("learn_slot_open", "")) == "body" \
+	return m.get("state") != null and int(m.get("state")) == 4 and String(m.get_meta("learn_slot_open", "")) == "body" \
 		and String(m.get_meta("learn_body_view", "board")) == "board"
 
 
@@ -54,7 +54,7 @@ static func building(m: Object) -> bool:
 
 ## Open the board on Learn (chat "signs", "sign N", "form" come here too).
 static func show(m: Object, now_ms: int, sign: int = -1) -> void:
-	if int(m.state) != 4 and m.has_method("go"):
+	if m.get("state") != null and int(m.get("state")) != 4 and m.has_method("go"):
 		m.go(4, now_ms)
 	m.set_meta("learn_slot_open", "body")
 	m.set_meta("learn_body_view", "board")
@@ -84,8 +84,16 @@ static func view(m: Object) -> Dictionary:
 	for c: Dictionary in SignBoard.cells():
 		var d: Dictionary = c.duplicate()
 		d["learned"] = bool(signs.card(int(c.sign)).own)
+		d["figure"] = SignBoard.figure(int(c.sign))
 		cells.append(d)
-	return {"cells": cells, "form": form(m), "building": building(m), "practice": practice(m)}
+	var pr: Dictionary = practice(m).duplicate()
+	if not pr.is_empty():
+		pr["figure"] = SignBoard.figure(int(pr.sign))
+	var path: Array = []
+	for s: Variant in form(m):
+		var at: Vector2i = SignBoard.cell_of(int(s))
+		path.append([at.y, at.x])
+	return {"cells": cells, "form": form(m), "path": path, "building": building(m), "practice": pr}
 
 
 static func tap(m: Object, a: Dictionary, now_ms: int) -> void:

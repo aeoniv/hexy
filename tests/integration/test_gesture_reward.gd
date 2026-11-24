@@ -210,6 +210,7 @@ func _test_flow() -> void:
 	root.add_child(face)
 	face.size = Vector2(400, 400)
 	m.face_tap({"do": "learn_slot", "id": "body"}, t)
+	m.face_tap({"do": "learn_board", "set": "gestures"}, t)  # (b204) Body opens the sign board; the gestures are a chip away
 	face.show_view(m.face_view(4), 1.0)
 	var rv: Dictionary = m.face_view(4).get("remote", {})
 	var gl: Array = rv.get("gestures", [])
