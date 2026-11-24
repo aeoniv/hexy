@@ -41,6 +41,10 @@ func build(v: Dictionary) -> void:
 	var c0: Vector2 = size / 2.0
 	var slots: Array = v.get("slots", []) if v.get("slots") is Array else []
 	var f: Dictionary = v.get("focus", {}) if v.get("focus") is Dictionary else {}
+	var bv: Dictionary = v.get("board", {}) if v.get("board") is Dictionary else {}
+	if not bv.is_empty():
+		_board(bv, c0)
+		return
 	var rv: Dictionary = v.get("remote", {}) if v.get("remote") is Dictionary else {}
 	if not rv.is_empty():
 		_remote(rv, c0)
@@ -164,3 +168,97 @@ func _remote(rv: Dictionary, c0: Vector2) -> void:
 		act_cell(at, s, on, String(g.get("id", "")) == String(rv.get("pick", "")), String(g.get("word", "")),
 			String(g.get("action", "")) if on else "", null, not on)
 		hit(Rect2(at - Vector2.ONE * s * 0.8, Vector2.ONE * s * 1.6), {"do": "learn_remote", "id": String(g.get("id", ""))})
+
+
+# ── (b204, owner) THE BOARD OF THE 64 SIGN POSES ──────────────────────────────
+## 8 x 8 in the disc: each cell a small stick figure of its pose (sign_board.gd figure), bright when
+## learned, dim when not; no words. A form in progress joins its cells in order like a path.
+## Practising: the live skeleton in the centre, each limb lit when its line matches the sign, the
+## target's figure faint behind it, a hold ring filling over the second, three round dots.
+const SignBoard = preload("res://scripts/logic/body/sign_board.gd")
+## MediaPipe bones per line (bottom up: ankle, knee, hip, shoulder, elbow, wrist), both sides.
+const BONES: Array = [[[27, 31], [28, 32]], [[25, 27], [26, 28]], [[23, 25], [24, 26]],
+	[[11, 13], [12, 14]], [[13, 15], [14, 16]], [[15, 19], [16, 20]]]
+const TRUNK: Array = [[11, 12], [23, 24], [11, 23], [12, 24]]
+var _board_told: String = ""
+
+
+func board_cell_at(row: int, col: int) -> Rect2:
+	var R: float = side() / 2.0
+	var span: float = R * 1.36
+	var cs: float = span / 8.0
+	var o: Vector2 = size / 2.0 - Vector2(span, span) / 2.0
+	return Rect2(o + Vector2(col * cs, row * cs), Vector2(cs, cs))
+
+
+func _figure_at(sign: int, r: Rect2, color: Color, w: float) -> void:
+	var sc: float = r.size.y * 0.27
+	var c: Vector2 = r.get_center() + Vector2(0, sc * 0.35)
+	for pl: PackedVector2Array in SignBoard.figure(sign):
+		var pts := PackedVector2Array()
+		for q: Vector2 in pl:
+			pts.append(c + q * sc)
+		polyline(pts, color, w)
+
+
+func _board(bv: Dictionary, c0: Vector2) -> void:
+	var p: Dictionary = bv.get("practice", {}) if bv.get("practice") is Dictionary else {}
+	if not p.is_empty():
+		_practise(p, c0)
+		return
+	var form: Array = bv.get("form", []) if bv.get("form") is Array else []
+	for cell: Dictionary in bv.get("cells", []):
+		var r: Rect2 = board_cell_at(int(cell.row), int(cell.col))
+		var on: bool = bool(cell.get("learned", false))
+		var in_form: bool = form.has(int(cell.sign))
+		box(r.grow(-r.size.x * 0.06), Color(Style.LINE, 0.08 if not in_form else 0.22), Color(Style.LINE, 0.25), px(Style.LINE_W))
+		_figure_at(int(cell.sign), r, Color(Style.LINE if not on else Kit.GOLD, 1.0 if on else 0.38), px(Style.LINE_W))
+		hit(r, {"do": "learn_board", "sign": int(cell.sign)})
+	if form.size() >= 2:
+		var pts := PackedVector2Array()
+		for s: Variant in form:
+			var at: Vector2i = SignBoard.cell_of(int(s))
+			pts.append(board_cell_at(at.y, at.x).get_center())
+		polyline(pts, Kit.GOLD, px(Style.W_HEAVY))
+	for i in range(form.size()):
+		var at2: Vector2i = SignBoard.cell_of(int(form[i]))
+		circle(board_cell_at(at2.y, at2.x).get_center(), px(3.0), Kit.GOLD, true)
+	var told: String = "board %d %d" % [form.size(), (bv.get("cells", []) as Array).filter(func(c): return bool(c.get("learned", false))).size()]
+	if told != _board_told:
+		_board_told = told
+		print("hexy drawn: learn_board cells=%d learned=%s form=%d" % [(bv.get("cells", []) as Array).size(), told.get_slice(" ", 2), form.size()])
+
+
+func _practise(p: Dictionary, c0: Vector2) -> void:
+	var R: float = side() / 2.0
+	var sign: int = int(p.get("sign", 0))
+	# the target, faint, the size of the skeleton
+	var tr := Rect2(c0 - Vector2(R, R) * 0.7, Vector2(R, R) * 1.4)
+	_figure_at(sign, tr, Color(Style.LINE, 0.22), px(Style.W_HEAVY))
+	# the live skeleton: centred on the hips, a torso long R * 0.36
+	var sk: Array = p.get("skeleton", []) if p.get("skeleton") is Array else []
+	var limbs: Array = p.get("limbs", []) if p.get("limbs") is Array else []
+	if sk.size() == 66:
+		var sc: float = tr.size.y * 0.27
+		var hc: Vector2 = tr.get_center() + Vector2(0, sc * 0.35)
+		var at := func(j: int) -> Vector2: return hc + Vector2(float(sk[j * 2]), float(sk[j * 2 + 1])) * sc
+		for b: Array in TRUNK:
+			line(at.call(int(b[0])), at.call(int(b[1])), Color(Kit.INK, 0.7), px(Style.W_HEAVY))
+		for i in range(6):
+			var ok: int = int(limbs[i]) if i < limbs.size() else -1
+			var col: Color = Kit.GOLD if ok == 1 else (Color(Style.LINE, 0.55) if ok == 0 else Color(Style.LINE, 0.2))
+			for b2: Array in BONES[i]:
+				line(at.call(int(b2[0])), at.call(int(b2[1])), col, px(Style.W_HEAVY * (1.6 if ok == 1 else 1.0)))
+	# the hold ring and the round dots
+	var hold: float = clampf(float(p.get("hold", 0.0)), 0.0, 1.0)
+	arc(c0, R * 0.86, -PI / 2.0, -PI / 2.0 + TAU, Color(Style.LINE, 0.18), px(Style.LINE_W))
+	if hold > 0.0:
+		arc(c0, R * 0.86, -PI / 2.0, -PI / 2.0 + TAU * hold, Kit.GOLD, px(Style.W_HEAVY))
+	var rounds: int = int(p.get("rounds", 3))
+	for k in range(rounds):
+		peer_dot(c0 + Vector2((float(k) - float(rounds - 1) / 2.0) * R * 0.16, R * 0.74), k < int(p.get("caught", 0)))
+	hit(Rect2(c0 - Vector2(R, R), Vector2(R, R) * 2.0), {"do": "learn_board", "set": "back"})
+	var told: String = "practise %d %s %d" % [sign, String(p.get("phase", "")), int(p.get("caught", 0))]
+	if told != _board_told:
+		_board_told = told
+		print("hexy drawn: learn_practise sign=%d phase=%s caught=%d skeleton=%s" % [sign, String(p.get("phase", "")), int(p.get("caught", 0)), str(sk.size() == 66).to_lower()])

@@ -92,6 +92,7 @@ const Teach = preload("res://scripts/integration/model/teach.gd")
 const GestureLive = preload("res://scripts/integration/model/gesture_live.gd")
 const Learn = preload("res://scripts/integration/model/learn.gd")
 const Connect = preload("res://scripts/integration/model/connect.gd")
+const LearnBoard = preload("res://scripts/integration/model/learn_board.gd")
 const Share = preload("res://scripts/integration/model/share.gd")
 const Reflect = preload("res://scripts/integration/model/reflect.gd")
 const Out = preload("res://scripts/integration/model/out.gd")
@@ -750,6 +751,7 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 	Sense.note_tick(self)  # (gd2) the cells' live traces
 	Sense.step(self, now_ms)  # (gd2) the sense card: closed off its face, catching on NEW SKILL
 	LearnSlots.step(self, now_ms)  # (gd6) one Learn slot at a time; off Learn, none
+	LearnBoard.step(self, now_ms)  # (b204) the sign pose held on the board
 	Trigger.step(self, now_ms)  # (gd3) a bound skill Hexy saw: ask, or fire its trigger
 	# A sensed act committed on this tick: the chat line says so (its reason).
 	for c in _list("sensed"):
@@ -1123,6 +1125,12 @@ static func game_command(t: String, friend_open: bool) -> String:
 
 func send(text: String, now_ms: int) -> bool:
 	var t: String = text.strip_edges()
+	# (b204) a form waiting for its name takes the next line
+	if t != "" and LearnBoard.name_typed(self, t, now_ms):
+		_tapped()
+		_append_drop({"kind": "me", "text": t, "buttons": []}, now_ms)
+		typing = 0.0
+		return true
 	# A pending birth question owns the next line, even if a peer chat
 	# arrives again after the local ask left it.
 	var together: bool = together_open() and t != ""
