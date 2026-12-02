@@ -49,6 +49,13 @@ class FakeGame extends RefCounted:
 class FakeModel extends Object:
 	var state: int = 4
 	var lines: Array = []
+	var tick: Dictionary = {}
+	var acts: Array = []
+	func _dict(k: String) -> Dictionary:
+		return tick.get(k, {}) if tick.get(k) is Dictionary else {}
+	func act(id: String, args: Dictionary = {}) -> Dictionary:
+		acts.append([id, args])
+		return {"ok": true}
 	func say(t: String, _n: int = 0, _a = null, _b = null, _c = null) -> void:
 		lines.append(t)
 	func go(s: int, _n: int) -> void:
@@ -137,5 +144,21 @@ func _initialize() -> void:
 	for s2 in [5, 12, 40]:
 		Forms.step(q, s2, Forms.HOLD_S)
 	check(Forms.done(q), "held in order: the form is done")
+	# (b204, Fold: body_off one tick after the board lit the camera: Live's tick let it go on Learn)
+	var Live = load("res://scripts/integration/model/live.gd")
+	var m2 := FakeModel.new()
+	var g2 := FakeGame.new()
+	g2.signs = g.signs
+	g2.forms = g.forms
+	m2.set_meta("hexy_game", g2)
+	LearnBoard.show(m2, 0)
+	LearnBoard.tap(m2, {"do": "learn_board", "sign": 3}, 0)
+	m2.tick = {"body": {"on": true}}
+	Live.tick(m2, 100)
+	check(not m2.acts.any(func(a): return String(a[0]) == "body_sense"), "practising on the board keeps the camera on Learn %s" % str(m2.acts))
+	LearnBoard.tap(m2, {"do": "learn_board", "set": "back"}, 100)
+	Live.tick(m2, 200)
+	check(m2.acts.any(func(a): return String(a[0]) == "body_sense" and not bool(a[1].get("on", true))), "practice over: the camera is let go off Live")
+	m2.free()
 	m.free()
 	quit(1 if failed else 0)

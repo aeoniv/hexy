@@ -218,10 +218,22 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 						break
 	return {}
 
+static func _learn_needs_body(m: Object) -> bool:
+	if int(m.state) != 4:
+		return false
+	if bool((load("res://scripts/integration/model/learn_board.gd") as GDScript).wants_body(m)):
+		return true
+	var gs: Variant = m.get_meta("gesture_skill") if m.has_meta("gesture_skill") else null
+	return gs != null and (gs as Object).has_method("learning") and bool((gs as Object).call("learning"))
+
+
 ## Bytes change every tick; words change only with the download's stage or failure.
 static func tick(m: Object, now_ms: int) -> bool:
 	# (lb1 fix) The camera reads only while Live is in front: on any other face it is let go.
-	if int(m.state) != 2 and _body_on(m):
+	# (b204, owner: "body gestures are never learned, always not detected pose") Learn's rounds
+	# (a new gesture or pose, a sign pose practised on the board, a form running) need the camera
+	# too: this let it go one tick after Learn lit it (body_off by live.gd tick, Fold b204)
+	if int(m.state) != 2 and _body_on(m) and not _learn_needs_body(m):
 		left(m, now_ms)
 	# (lb1) A body sense that stopped on its own (a denial, the camera lost) says why once.
 	var bv: Variant = m.tick.get("body")
