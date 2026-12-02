@@ -118,7 +118,7 @@ func switch(want: bool, now_ms: int, camera_why: String) -> Dictionary:
 		why = ""
 		_reading = {}
 		_said = ""
-		ProofScript.raw("body_off")
+		ProofScript.raw("body_off by=%s" % ",".join(get_stack().slice(1, 4).map(func(f): return "%s:%d" % [String(f.source).get_file(), int(f.line)])))
 		return {"ok": true, "reason": "", "on": false}
 	var shut: String = _refusal(camera_why)
 	if shut != "":
