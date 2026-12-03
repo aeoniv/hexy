@@ -78,7 +78,10 @@ const SENSE_CARD_PATH: String = "res://ui/sense_card.gd"
 ## (gd6 connect) the compatibility rows under Connect's disc (the radar stays alone in it)
 const CONNECT_ROWS_PATH: String = "res://ui/connect_rows.gd"
 const Cube3D = preload("res://ui/cube3d.gd")
-const HexRing = preload("res://ui/hex_ring.gd")
+## (b205) loaded on first layout, off the first frame's closure (test_boot_weight)
+const HEX_RING_PATH: String = "res://ui/hex_ring.gd"
+func _hex_ring() -> GDScript:
+	return load(HEX_RING_PATH)
 
 ## interface.css .stage perspective.
 const PERSPECTIVE: float = 1400.0
@@ -255,7 +258,7 @@ func layout_scene() -> void:
 	# (b205 A2, mock v7) the shell: the ring of 42 cells fills the old disc; the cube's disc
 	# is what the ring leaves inside it
 	shell_r = Style.disc_radius(size, u)
-	inner = HexRing.disc_for(shell_r, Style.STRUT * u)
+	inner = _hex_ring().disc_for(shell_r, Style.STRUT * u)
 	content = face_square(int(model.get("state")) if model != null else 1)
 
 
@@ -1898,14 +1901,14 @@ func ring_cells() -> Array:
 
 
 func ring_side() -> float:
-	return HexRing.side_for(shell_r)
+	return _hex_ring().side_for(shell_r)
 
 
 ## The ring's cell under `p` (this control's px), -1 none (or the ring is not drawn).
 func ring_cell_at(p: Vector2) -> int:
 	if model == null or bool(model.get("config_mode")) or not is_face_state(int(model.get("state"))):
 		return -1
-	return HexRing.cell_at(p - centre, ring_side())
+	return _hex_ring().cell_at(p - centre, ring_side())
 
 
 ## {outline: [PackedVector2Array], cells: [{pts, at, word, gold}]} in this control's px.
@@ -1916,10 +1919,10 @@ func ring_plan() -> Dictionary:
 	var side: float = ring_side()
 	if side <= 0.0:
 		return out
-	var cs: Array[Vector2] = HexRing.centres(side)
+	var cs: Array[Vector2] = _hex_ring().centres(side)
 	var fill: Array = ring_cells()
 	for i in range(cs.size()):
-		var pts: PackedVector2Array = HexRing.hexagon(centre + cs[i], side)
+		var pts: PackedVector2Array = _hex_ring().hexagon(centre + cs[i], side)
 		if i < fill.size():
 			var f: Dictionary = fill[i]
 			out.cells.append({"pts": pts, "at": centre + cs[i], "word": String(f.get("word", "")), "gold": bool(f.get("gold", false))})
