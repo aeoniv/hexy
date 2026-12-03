@@ -38,8 +38,9 @@ func _run() -> void:
 
 	# the cube: centred, as large as the width allows
 	check(Vector2(cube.centre).distance_to(cube.size / 2.0) < 0.5, "the cube's disc sits at the scene's centre (%s in %s)" % [str(cube.centre), str(cube.size)])
-	check(is_equal_approx(float(cube.inner), Style.disc_radius(cube.size, float(cube.u))), "the disc is as large as the scene allows (%.1f)" % float(cube.inner))
-	check(float(cube.inner) * 2.0 >= minf(cube.size.x, cube.size.y) - 2.0 * Style.DISC_MARGIN * float(cube.u) - 0.5, "max size: only the margin left")
+	# (b205 A2, mock v7) the shell is as large as the scene allows; the ring of 42 cells fills it, the disc inside
+	check(is_equal_approx(float(cube.shell_r), Style.disc_radius(cube.size, float(cube.u))), "the shell is as large as the scene allows (%.1f)" % float(cube.shell_r))
+	check(is_equal_approx(float(cube.inner), (load("res://ui/hex_ring.gd") as GDScript).call("disc_for", float(cube.shell_r), Style.STRUT * float(cube.u))), "the disc is what the ring leaves (%.1f)" % float(cube.inner))
 	check(not Rect2(cube.hexy_band).has_area(), "no half/half split: no Hexy band")
 
 	# moon above, sun below

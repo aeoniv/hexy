@@ -469,8 +469,14 @@ func _birth_first_launch() -> void:
 	m.update(tk, 1000)
 	s.refresh(1000)
 	var cv: Dictionary = m.chat_view(1000)
-	check(String(cv.bubbles[0].text) == Model.CHAT_GREETING + " " + BirthAsk.ASK_DATE,
-		"the first launch's one thing is the birth: the greeting asks its date")
+	# (b205 A4, owner 2026-12-03) first contact is the mirror: the greeting asks a wave; the first
+	# wave asks the birth
+	check(String(cv.bubbles[0].text) == Model.FIRST_LINE and m.state == 2 and not m.birth_ask.active(),
+		"the first launch opens on Live: I see you, wave")
+	preload("res://tests/support/first_wave.gd").wave(m)
+	cv = m.chat_view(1000)
+	check(m.birth_ask.active() and _last_hexy(m, 1000) == BirthAsk.ASK_DATE,
+		"then the first launch's one thing is the birth: the wave asks its date")
 	# (b186) the answer chips ride the newest line that asks (Connect's opening may ask again)
 	var asking: Array = cv.bubbles.filter(func(bb): return String(bb.side) == "hexy" and String(bb.text).contains("?"))
 	check(not asking.is_empty() and (asking[-1].chips as Array).any(func(c): return String(c.label) == "later"), "a later chip on the asking bubble")

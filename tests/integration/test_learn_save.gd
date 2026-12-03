@@ -61,6 +61,7 @@ func _initialize() -> void:
 	s.call("bind", m)
 	await process_frame
 	m.turn_until_ms = 0
+	preload("res://tests/support/first_wave.gd").wave(m)  # (b205 A4) first contact: the wave asks the birth
 	m.go(4, 0)
 	m.turn_until_ms = 0
 	_run(1.0, "still")

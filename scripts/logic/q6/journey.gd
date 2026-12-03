@@ -2,9 +2,9 @@ extends RefCounted
 ## THE GAME PATH (b205 A1): the hero's journey ported byte-for-byte from
 ## packages/game/src/data/game-path.json. 12 phases, each a 2-hour organ-clock window
 ## (phase 1 = Lung, 3-5 am), holding 64 steps in Rave-wheel order (gate 41 first).
-## Pure: reads the data file once, no UI.
+## Pure: the shell hands in the data file's text (scripts/integration/journey_data.gd reads
+## data/journey/game_path.json); q6 loads no file of its own. No UI.
 
-const PATH: String = "res://data/journey/game_path.json"
 const PHASES: int = 12
 const FIRST_HOUR: int = 3
 const WINDOW_H: int = 2
@@ -12,15 +12,21 @@ const WINDOW_H: int = 2
 static var _phases: Array = []
 
 
-## The 12 phases, as in the file (each with its own "steps").
+## The data file's text parsed; false when it is not the game path.
+static func load_text(text: String) -> bool:
+	var d: Variant = JSON.parse_string(text)
+	if d is Dictionary and (d as Dictionary).get("pathway") is Array:
+		_phases = d["pathway"]
+		return true
+	return false
+
+
+static func loaded() -> bool:
+	return not _phases.is_empty()
+
+
+## The 12 phases, as in the file (each with its own "steps"); [] before load_text.
 static func phases() -> Array:
-	if _phases.is_empty():
-		var f := FileAccess.open(PATH, FileAccess.READ)
-		if f == null:
-			return []
-		var d: Variant = JSON.parse_string(f.get_as_text())
-		if d is Dictionary and d.get("pathway") is Array:
-			_phases = d["pathway"]
 	return _phases
 
 

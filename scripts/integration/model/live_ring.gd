@@ -64,6 +64,7 @@ static func found(m: Object, id: String, now_ms: int) -> bool:
 		m.call("say", q if q != "" else "When and where were you born?", now_ms)
 	if not Commands.discover(id, now_ms):
 		return false
+	m.set_meta("ring_found_ms", now_ms)
 	ProofScript.raw("ring_found id=%s source=%s n=%d" % [id, Commands.source_of(id), Commands.found_ids().size()])
 	if String(m.get_meta("first_contact", "")) != "birth" or id != WAVE:
 		m.call("say", "New command: %s → %s!" % [Commands.word(id), Commands.action_word(Commands.action_of(id))], now_ms)

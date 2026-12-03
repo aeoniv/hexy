@@ -4,6 +4,7 @@ extends SceneTree
 
 const Journey := preload("res://scripts/logic/q6/journey.gd")
 const RaveWheel := preload("res://scripts/logic/q6/rave_wheel.gd")
+const JourneyData := preload("res://scripts/integration/journey_data.gd")
 
 var fails: int = 0
 
@@ -15,6 +16,8 @@ func check(ok: bool, what: String) -> void:
 		print("FAIL ", what)
 
 func _init() -> void:
+	check(Journey.phases().is_empty() and not Journey.load_text("{}"), "empty before load, junk refused")
+	check(JourneyData.ensure(), "the data file loads")
 	check(Journey.phases().size() == 12, "12 phases")
 	var st: Array = Journey.steps()
 	check(st.size() == 64, "64 steps")
