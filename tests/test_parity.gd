@@ -61,6 +61,7 @@ const OWN: PackedStringArray = [
 	"res://tests/integration/test_song_held.gd",  # (b197) the own song scan keeps its bytes
 	"res://tests/body/test_static_pose.gd",  # (b204) static pose, the board, practise, forms
 	"res://tests/journey/test_journey.gd",  # (b205) the game path, Rave-wheel order
+	"res://tests/ui/test_shell_ring.gd",  # (b205) the shell ring, commands found, first contact
 	"res://tests/integration/test_song_first_play.gd",  # (b198) the first song play plays
 	"res://tests/ui/test_radar_friend.gd",  # (b190) the friend visible on the radar
 	"res://tests/logic/lens/test_room_pin_said.gd",  # (b190) a pin said only once held  # (b190) bond quest once per peer per day

@@ -335,10 +335,8 @@ func _titles(ph: Array) -> void:
 		m.go(st, 0)
 		m.turn_until_ms = 0
 		s.refresh(1000)
-		var tp: Dictionary = s.cube.title_plan()
-		var above: bool = not tp.is_empty() and Vector2(tp.at).y < s.cube.centre.y - s.cube.inner and Vector2(tp.at).y > 0.0
-		check(not tp.is_empty() and tp.text == names[st] and int(tp.size) == Style.type_px(Style.SMALL, s.u) and above,
-			"the screen's name above the disc on %d: %s" % [st, str(tp)])
+		# (b205 A2, mock v7) the ring holds the space above the disc: the name is the menu cube's only
+		check(s.cube.title_plan().is_empty(), "no name over the ring on %d (the menu cube says %s)" % [st, names[st]])
 	m.turn_until_ms = 0
 	m.go(8, 0)
 	s.refresh(1000)

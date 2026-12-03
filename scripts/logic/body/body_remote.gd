@@ -70,6 +70,10 @@ var _cand_ms: int = -1
 var _fired_name: String = ""
 var _last_fire_ms: int = -1000000
 var fires: int = 0
+## (b205 A3) the shape held long enough to be found (held()), once per hold.
+var _held_cand: String = ""
+var _held_ms: int = -1
+var _held_said: String = ""
 
 
 # ── the shapes ─────────────────────────────────────────────────────────────────
@@ -269,3 +273,17 @@ func tick(now_ms: int) -> Dictionary:
 	fires += 1
 	return {"name": name, "conf": float(s.get("conf", 0.0)), "range": RemoteMap.range_of(name), "action": String(e.action),
 		"target": String(e.get("target", RemoteMap.ME))}
+
+
+## (b205 A3, found by doing) The shape held HOLD_MS now, whatever the user's map says, once per
+## hold ("" none): Live lands it on the ring the first time (commands.gd discover).
+func held(now_ms: int) -> String:
+	var name: String = String(current(now_ms).get("name", ""))
+	if name != _held_cand:
+		_held_cand = name
+		_held_ms = now_ms
+		_held_said = ""
+	if name == "" or name == _held_said or now_ms - _held_ms < HOLD_MS:
+		return ""
+	_held_said = name
+	return name

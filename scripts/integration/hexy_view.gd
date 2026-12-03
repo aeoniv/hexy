@@ -971,7 +971,7 @@ func _step_creature(now: int) -> void:
 			"chat_open": screen != null and bool(screen.call("chat_open")),
 			"find": model != null and String(model.get_meta("teach_active", "")) == "find",
 			"peers": last.get("peers"), "night": hour >= 22 or hour < 6,
-			"hex": (last.get("rhythm") as Dictionary).get("hex") if last.get("rhythm") is Dictionary else null})
+			"hex": _hexy_hex(now)})
 		# (cr1) The original's tensegrity, driven by this tick (drive.gd's map).
 		creature_stage.drive(CreatureDrive.of(last, now))
 
@@ -1114,3 +1114,15 @@ static func fmt(v: Variant) -> String:
 ## B4 replaces these legacy need bits with the new six-line readings.
 static func creature_lines(tick: Dictionary) -> Array:
 	return CreatureDrive.lines(tick)
+
+
+## (b205 A2 / A4) Hexy's six lines: the rhythm's hexagram now; the birth hexagram when there is
+## no rhythm yet, and for BIRTH_SHOW_MS after the birth was kept (first contact's reward).
+const BIRTH_SHOW_MS: int = 120000
+func _hexy_hex(now: int) -> Variant:
+	var rh: Variant = (last.get("rhythm") as Dictionary).get("hex") if last.get("rhythm") is Dictionary else null
+	var bf: Variant = (last.get("birth") as Dictionary).get("figure") if last.get("birth") is Dictionary else null
+	var kept: int = int(model.get_meta("birth_kept_ms", -BIRTH_SHOW_MS - 1)) if model != null else -BIRTH_SHOW_MS - 1
+	if (bf is int or bf is float) and (rh == null or now - kept <= BIRTH_SHOW_MS):
+		return int(bf)
+	return rh
