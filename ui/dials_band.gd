@@ -320,8 +320,9 @@ func _draw_menu() -> void:
 		var loop: PackedVector2Array = front.duplicate()
 		loop.append(front[0])
 		draw_polyline(loop, Style.BRIGHT, Style.LINE_W * u, true)
-	if menu_waiting:
-		draw_circle(gear_centre() + Vector2(gear_radius(), -gear_radius()) * 0.7, 3.5 * u, Style.AMBER)
+	var wd: Dictionary = waiting_dot()
+	if not wd.is_empty():
+		draw_circle(wd.c, float(wd.r), Style.AMBER)
 	var t: String = menu_title()
 	if t == "":
 		return
@@ -394,3 +395,11 @@ func set_waiting(on: bool) -> void:
 	if on != menu_waiting:
 		menu_waiting = on
 		queue_redraw()
+
+
+## (b205a2) The gold dot on the menu cube's top-right corner while another face waits: {c, r}
+## ({} none); r 5 dp, a dot a finger-width from the cube that reads on a phone.
+func waiting_dot() -> Dictionary:
+	if not menu_waiting:
+		return {}
+	return {"c": gear_centre() + Vector2(gear_radius(), -gear_radius()) * 0.75, "r": 5.0 * u}

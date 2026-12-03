@@ -200,6 +200,12 @@ func _init() -> void:
 	face_ring_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	face_ring_layer.draw.connect(_draw_face_ring)
 	add_child(face_ring_layer)
+	# (b205a2, A22 fps) the shell's ring on its own layer: redrawn only when it changes
+	ring_layer = Control.new()
+	ring_layer.name = "HexRing"
+	ring_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ring_layer.draw.connect(_draw_hex_ring)
+	add_child(ring_layer)
 	cube3d = Cube3D.new()
 	add_child(cube3d)
 	core_face = CoreFace.new()
@@ -250,7 +256,7 @@ func clock_strip_h() -> float:
 
 
 func layout_scene() -> void:
-	for l: Control in [rings_layer, content_layer, creature_layer, face_ring_layer]:
+	for l: Control in [rings_layer, content_layer, creature_layer, face_ring_layer, ring_layer]:
 		l.position = Vector2.ZERO
 		l.size = size
 	hexy_band = Rect2()
@@ -324,7 +330,7 @@ func _ensure_caduceus_lut() -> void:
 	var y_s: float = Vector2(sc.c).y
 	var r_m: float = clampf(float(mc.r) * 1.28, 12.0, minf(y_m - pad, size.x * 0.42))
 	var r_s: float = clampf(float(sc.r) * 1.28, 12.0, minf(size.y - y_s - pad, size.x * 0.42))
-	var r_c: float = minf(inner * 1.03, size.x * 0.5 - pad)
+	var r_c: float = minf(maxf(inner, shell_r) * 1.03, size.x * 0.5 - pad)
 	var y_xtop: float = (y_m + r_m * 0.78 + y_c - r_c * 0.96) * 0.5
 	var y_xbot: float = (y_c + r_c * 0.96 + y_s - r_s * 0.78) * 0.5
 	var pts: Array[Vector2] = [
@@ -594,6 +600,7 @@ func animate(now: int) -> void:
 	content_layer.queue_redraw()
 	creature_layer.queue_redraw()
 	face_ring_layer.queue_redraw()
+	_ring_redraw_if_changed()
 
 
 ## The turn drawn now: the model's; else the one a finger holds or springs
@@ -1434,8 +1441,12 @@ func creature_now() -> Dictionary:
 ## while respecting the Cube's circular keep-out disc so Hexy never blocks the Cube face.
 const HEAD_LEAD: float = 0.22
 func _send_target() -> void:
+	if creature_stage != null and creature_stage.has_method("set_body_len"):
+		creature_stage.call("set_body_len", hexy_len())
+	if _send_live_target():
+		return
 	if creature_stage != null and creature_stage.has_method("set_cube_keepout"):
-		creature_stage.call("set_cube_keepout", centre, inner * 0.96)
+		creature_stage.call("set_cube_keepout", centre, hexy_keep_r())
 	if creature_stage != null and creature_stage.has_method("set_target"):
 		creature_stage.call("set_target", caduceus_point(hexy_t() + HEAD_LEAD))
 
@@ -1753,7 +1764,6 @@ func face_ring_plan() -> Array:
 func _draw_face_ring() -> void:
 	if model == null or frame.is_empty() or bool(model.get("config_mode")):
 		return
-	_draw_hex_ring()
 	for sk: Dictionary in sky_plan():
 		face_ring_layer.draw_arc(Vector2(sk.c), float(sk.r), 0.0, TAU, 96, sk.color, float(sk.w), true)
 		face_ring_layer.draw_circle(Vector2(sk.mark), float(sk.w) * 2.0, Style.BRIGHT)
@@ -1919,7 +1929,7 @@ func ring_plan() -> Dictionary:
 	var side: float = ring_side()
 	if side <= 0.0:
 		return out
-	var cs: Array[Vector2] = _hex_ring().centres(side)
+	var cs: Array[Vector2] = _ring_centres(side)
 	var fill: Array = ring_cells()
 	for i in range(cs.size()):
 		var pts: PackedVector2Array = _hex_ring().hexagon(centre + cs[i], side)
@@ -1932,18 +1942,80 @@ func ring_plan() -> Dictionary:
 
 
 func _draw_hex_ring() -> void:
+	ring_draws += 1
 	var plan: Dictionary = ring_plan()
 	var w: float = Style.HAIR * u
 	for pts: PackedVector2Array in plan.outline:
 		var loop: PackedVector2Array = pts.duplicate()
 		loop.append(pts[0])
-		face_ring_layer.draw_polyline(loop, Color(Style.DIM, 0.5), w, true)
+		ring_layer.draw_polyline(loop, Color(Style.DIM, 0.5), w, true)
 	var fs: int = Style.type_px(Style.TINY, u) - 1
 	for c: Dictionary in plan.cells:
 		var col: Color = Style.AMBER if bool(c.gold) else Style.LINE
-		face_ring_layer.draw_colored_polygon(c.pts, Color(col, 0.18))
+		ring_layer.draw_colored_polygon(c.pts, Color(col, 0.18))
 		var loop2: PackedVector2Array = (c.pts as PackedVector2Array).duplicate()
 		loop2.append(loop2[0])
-		face_ring_layer.draw_polyline(loop2, col, (Style.STRUT if bool(c.gold) else Style.LINE_W) * u, true)
+		ring_layer.draw_polyline(loop2, col, (Style.STRUT if bool(c.gold) else Style.LINE_W) * u, true)
 		if String(c.word) != "":
-			Kit.text_centre(face_ring_layer, Vector2(c.at), String(c.word), maxi(1, fs), Style.AMBER if bool(c.gold) else Style.BRIGHT, Kit.sans())
+			Kit.text_centre(ring_layer, Vector2(c.at), String(c.word), maxi(1, fs), Style.AMBER if bool(c.gold) else Style.BRIGHT, Kit.sans())
+
+
+# --- (b205a2) the ring redrawn on change only; Hexy's size and place by mock v7 ---------------
+
+var ring_layer: Control = null
+var _ring_sig: String = ""
+var _ring_geo_side: float = -1.0
+var _ring_geo: Array[Vector2] = []
+## How many times the ring was drawn (a test reads it: no redraw without a change).
+var ring_draws: int = 0
+
+
+func _ring_centres(side: float) -> Array[Vector2]:
+	if not is_equal_approx(side, _ring_geo_side):
+		_ring_geo_side = side
+		_ring_geo = _hex_ring().centres(side)
+	return _ring_geo
+
+
+## What the ring shows, as one string: the layout and the cells (the model caches them per tick).
+func ring_signature() -> String:
+	if model == null or bool(model.get("config_mode")) or not is_face_state(int(model.get("state"))):
+		return "off"
+	return "%d|%.1f|%.1f,%.1f|%s" % [int(model.get("state")), shell_r, centre.x, centre.y, str(ring_cells())]
+
+
+func _ring_redraw_if_changed() -> void:
+	if ring_layer == null:
+		return
+	var sig: String = ring_signature()
+	if sig != _ring_sig:
+		_ring_sig = sig
+		ring_layer.queue_redraw()
+
+
+## Hexy's length (head to tail, px): riding the chest on Live, a short swimmer on the S elsewhere.
+func hexy_len() -> float:
+	if model != null and int(model.get("state")) == 2:
+		return inner * 0.55
+	return clampf(sky_r() * 1.6, inner * 0.5, inner * 0.8)
+
+
+## The keep-out Hexy swims around off Live: the ring's outer edge, so no cell is covered.
+func hexy_keep_r() -> float:
+	return maxf(inner, shell_r) + 2.0 * u
+
+
+## On Live Hexy rides the chest (live_glass.gd hands creature_offset: the chest, else the disc's
+## centre) inside the disc; true when it did.
+func _send_live_target() -> bool:
+	if model == null or int(model.get("state")) != 2 or creature_stage == null:
+		return false
+	if creature_stage.has_method("set_cube_keepout"):
+		creature_stage.call("set_cube_keepout", centre, 0.0)
+	if creature_stage.has_method("set_target"):
+		var at: Vector2 = centre + creature_offset
+		var lim: float = maxf(0.0, inner - hexy_len() * 0.5)
+		if at.distance_to(centre) > lim:
+			at = centre + (at - centre).normalized() * lim
+		creature_stage.call("set_target", at)
+	return true

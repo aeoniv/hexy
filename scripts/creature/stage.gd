@@ -515,6 +515,8 @@ func show_scene(box: Vector2, active: bool, pixel_scale: float = 1.0) -> void:
 	lung.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
 	if box_changed or reparented:
 		lung.call("set_scene", box / SCENE_PX)
+		_body_base = [float(lung.get("spacing")), float(lung.get("_part_scale"))]
+		_apply_body_len()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.keep_aspect = Camera3D.KEEP_HEIGHT
 	camera.size = box.y / SCENE_PX
@@ -525,6 +527,30 @@ func show_scene(box: Vector2, active: bool, pixel_scale: float = 1.0) -> void:
 	camera.transform = Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 20.0))
 	if active:
 		set_process(true)
+
+
+## (b205a2, mock v7) HEXY'S LENGTH in the cube view's px (head to tail): on Live it rides the
+## chest inside the disc, elsewhere it swims the S between the Moon and the Sun without hiding
+## the ring. The lóng's own spacing (set_scene: 0.56 of the scene's width) is scaled down to it;
+## <= 0 keeps the lóng's own length.
+var body_len_px: float = 0.0
+var _body_base: Array = []
+
+
+func set_body_len(px: float) -> void:
+	if is_equal_approx(px, body_len_px):
+		return
+	body_len_px = px
+	_apply_body_len()
+
+
+func _apply_body_len() -> void:
+	if lung == null or _body_base.size() != 2 or float(_body_base[0]) <= 0.0:
+		return
+	var parts: float = 6.0
+	var k: float = 1.0 if body_len_px <= 0.0 else clampf(body_len_px / (parts * float(_body_base[0]) * SCENE_PX), 0.05, 1.0)
+	lung.set("spacing", float(_body_base[0]) * k)
+	lung.set("_part_scale", float(_body_base[1]) * k)
 
 
 ## (b179) The head's target: a point of the cube view (px).

@@ -18,6 +18,9 @@ const HavataSign = preload("res://scripts/logic/body/havata_sign.gd")
 const GestureSkill = preload("res://scripts/integration/gesture_skill.gd")
 const KingWen = preload("res://scripts/logic/q6/king_wen.gd")
 const ProofScript = preload("res://scripts/logic/floor/proof.gd")
+const Spine = preload("res://scripts/logic/floor/spine.gd")
+## (b205a2) Live without the camera: the one line and its one chip.
+const CAMERA_LINE: String = "I can't see you yet. Let me use the camera."
 
 const LIVE: int = 2
 const PICK_MS: int = 20000
@@ -81,6 +84,8 @@ static func tap(m: Object, a: Dictionary, now_ms: int) -> Dictionary:
 			Commands.seen(id)
 			m.set_meta("ring_pick", {"id": id, "ms": now_ms})
 			return {"picked": id}
+		"live_settings":
+			return m.call("act", "open_settings", {}) if m.has_method("act") else {}
 		"ring_set":
 			var act: String = String(a.get("a", ""))
 			var ok: bool = Commands.set_action(id, act)
@@ -95,6 +100,10 @@ static func tap(m: Object, a: Dictionary, now_ms: int) -> Dictionary:
 static func guide(m: Object) -> Dictionary:
 	if String(m.get_meta("first_contact", "")) == "wave":
 		return {}  # the greeting says it (screen_model._wake); Allow all stays the newest line
+	var cam: String = camera_state(m)
+	if cam in ["unknown", "asked", "denied"]:
+		var chip: Dictionary = {"label": "open settings", "taps": [{"do": "live_settings"}]} if cam == "denied" 			else {"label": "Allow all", "taps": [{"do": "allow"}]}
+		return {"face": "live", "phase": "camera", "text": CAMERA_LINE, "chips": [chip]}
 	var pick: Variant = m.get_meta("ring_pick", {})
 	if not (pick is Dictionary) or (pick as Dictionary).is_empty() or _now(m) - int(pick.ms) > PICK_MS:
 		return {}
@@ -149,3 +158,9 @@ static func feed(m: Object, n: PackedFloat32Array, now_ms: int) -> int:
 static func sun_bits(m: Object) -> Variant:
 	var s: Variant = m.get_meta("stance_sun", {})
 	return int(s.bits) if s is Dictionary and (s as Dictionary).has("bits") else null
+
+
+## The camera's permission on the tick: granted, unknown, asked, denied, no reader ("" unknown).
+static func camera_state(m: Object) -> String:
+	var p: Dictionary = m.call("_dict", "permissions") if m.has_method("_dict") else {}
+	return String(p.get(Spine.SENSE_SIGHT, ""))
