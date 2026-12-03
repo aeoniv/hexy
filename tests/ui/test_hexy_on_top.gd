@@ -62,7 +62,10 @@ func _phone(ph: Array) -> void:
 		# Hexy on the S path, Connect's Moon clock above the cube and its cross below
 		var scene: Rect2 = Rect2(s.cube.position, s.cube.size)
 		check(cube.get_center().distance_to(scene.get_center()) < 1.0, tag + ": the cube centred in the scene")
-		check(cube.size.x >= minf(scene.size.x, scene.size.y) - 2.0 * 24.0 * float(ph[1]), tag + ": the cube as large as the width allows (%d)" % int(cube.size.x))
+		# (b205 A2, mock v7) the cube's disc is what the shell's ring leaves inside it
+		var shell_w: float = minf(scene.size.x, scene.size.y) - 2.0 * 24.0 * float(ph[1])
+		var disc_w: float = 2.0 * float((load("res://ui/hex_ring.gd") as GDScript).call("disc_for", shell_w / 2.0, 2.0 * float(ph[1])))
+		check(cube.size.x >= disc_w, tag + ": the cube as large as the ring allows (%d >= %d)" % [int(cube.size.x), int(disc_w)])
 		var want: Vector2 = s.cube.position + s.cube.creature_centre(st)
 		check(hexy.get_center().distance_to(want) < 1.0, tag + ": Hexy on its S path")
 		check(hexy.size.x >= 48.0 * float(ph[1]), tag + ": Hexy at least 48 dp across (%d)" % int(hexy.size.x))

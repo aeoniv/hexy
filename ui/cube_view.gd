@@ -286,9 +286,9 @@ static func eight_point(t: float, c: Vector2, w: float, l: float) -> Vector2:
 
 
 func eight_wl() -> Vector2:
-	var reach: float = inner + sky_gap() / 2.0 + sky_r() * 1.05
+	var reach: float = maxf(inner, shell_r) + sky_gap() / 2.0 + sky_r() * 1.05
 	var l: float = minf(reach, size.y / 2.0 - hexy_r() * 0.2)
-	var w: float = minf(size.x / 2.0 - hexy_r() * 0.2, maxf(inner * 0.8, sky_r() * 1.6))
+	var w: float = minf(size.x / 2.0 - hexy_r() * 0.2, maxf(maxf(inner, shell_r) * 0.8, sky_r() * 1.6))
 	return Vector2(maxf(w, 0.0), maxf(l, 0.0))
 
 

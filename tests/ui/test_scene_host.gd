@@ -94,8 +94,10 @@ func _test_sizes() -> void:
 		var cube: Control = s.get("cube")
 		var uu: float = float(s.get("u"))
 		var want: float = minf(cube.size.x, cube.size.y) / 2.0 - Style.DISC_MARGIN * uu
-		check(absf(float(cube.get("inner")) - want) < 1e-3 and want > 150.0 * uu,
-			"sizes at %s: the disc is the field's inscribed radius less 16 dp (%.1f across)" % [str(sz), want * 2.0])
+		# (b205 A2, mock v7) that radius is the shell: the ring of 42 cells fills it, the disc inside
+		var disc: float = (load("res://ui/hex_ring.gd") as GDScript).call("disc_for", want, Style.STRUT * uu)
+		check(absf(float(cube.get("shell_r")) - want) < 1e-3 and absf(float(cube.get("inner")) - disc) < 1e-3 and want > 150.0 * uu,
+			"sizes at %s: the shell is the field's inscribed radius less 16 dp (%.1f across), the disc inside the ring (%.1f)" % [str(sz), want * 2.0, disc * 2.0])
 		_clear(s, cube, sz)
 		s.free()
 

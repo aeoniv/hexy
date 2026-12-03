@@ -197,7 +197,8 @@ func _live() -> void:
 	check(out.chat.answering == false, "a thought is not answering a typed line")
 	# A fresh install asks birth first. Until 'later', input belongs to that
 	# question, not Qwen; this used to make 'asked once' depend on the profile.
-	check(m.birth_ask.active(), "fresh profile asks birth before voice chat")
+	preload("res://tests/support/first_wave.gd").wave(m)  # (b205 A4) first contact: the first wave asks the birth
+	check(m.birth_ask.active(), "fresh profile (after the wave) asks birth before voice chat")
 	m.send("not a date", t0 + 1)
 	check(stand.prompts.size() == 1 and String(_last_line(m, t0 + 1).get("text", "")) == ScreenModel.BirthAsk.AGAIN_DATE,
 		"birth input is kept out of Qwen")
@@ -300,13 +301,17 @@ func _live() -> void:
 	m.send("silent", tb + 200)
 	out = ring.tick(tb + 210)
 	var nl: int = m.stream_view(tb + 210).filter(func(d): return String(d.kind) == "line").size()
+	var before_id: String = String(_last_line(m, tb + 210).get("id", ""))
 	out = ring.tick(tb + 200 + 59_000)
 	check(out.chat.answering == true, "before 60 s the mark holds")
 	out = ring.tick(tb + 200 + 61_000)
 	m.update(out, tb + 200 + 61_000)
 	check(out.chat.answering == false, "past 60 s the mark falls on the tick")
 	var nl2: int = m.stream_view(tb + 200 + 61_000).filter(func(d): return String(d.kind) == "line").size()
-	check(nl2 == nl + 1 and String(_last_line(m, tb + 200 + 61_000).text) == speech, "the speech is said once")
+	# (b205) the stream keeps its last lines only: once full, a new line is a new last id, not a longer list
+	var after: Array = m.stream_view(tb + 200 + 61_000).filter(func(d): return String(d.kind) == "line" 		and String(d.get("id", "")).begins_with("said:") and int(String(d.id).split(":")[1]) > int(before_id.split(":")[-1]))
+	var one_more: bool = after.size() == 1
+	check(one_more and String(_last_line(m, tb + 200 + 61_000).text) == speech, "the speech is said once")
 	out = ring.tick(tb + 200 + 70_000)
 	m.update(out, tb + 200 + 70_000)
 	check(m.stream_view(tb + 200 + 70_000).filter(func(d): return String(d.kind) == "line").size() == nl2, "and not again")
