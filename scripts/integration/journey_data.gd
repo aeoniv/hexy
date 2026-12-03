@@ -7,7 +7,7 @@ const PATH: String = "res://data/journey/game_path.json"
 
 
 ## The journey loaded (once); false when the file is missing or broken.
-static func ensure() -> bool:
+static func read_once() -> bool:
 	if Journey.loaded():
 		return true
 	if not FileAccess.file_exists(PATH):
