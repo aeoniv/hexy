@@ -760,6 +760,7 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 	LearnBoard.step(self, now_ms)  # (b204) the sign pose held on the board
 	if state == LIVE_STATE:
 		_ring().step(self, now_ms)  # (b205) a stance held on Live sets the Sun
+	ring_refresh()  # (b205a2) the ring's cells and the gold dot, once per tick (never per frame)
 	Trigger.step(self, now_ms)  # (gd3) a bound skill Hexy saw: ask, or fire its trigger
 	# A sensed act committed on this tick: the chat line says so (its reason).
 	for c in _list("sensed"):
@@ -1617,7 +1618,10 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 		# (gd6 connect, owner: "move the things that does not fit here") Connect is GRAPHS: only
 		# the chips of a link with a Hexy near (the chat together, an act's leave / stop) are offered
 		# there; learn, teach, cast, downloads, settings, installs and 08's close wait for their faces.
-		if (state == 1 or state == 5) and not CONNECT_CHIPS.has(String(o.key)):
+		# (b205a2, owner via the coordinator: "one guiding line, chips only when they answer it")
+		# on every face only the chips that answer a line with a Hexy near are offered; the rest
+		# (downloads, learn, teach, leave, settings) wait for their faces' own lines
+		if not CONNECT_CHIPS.has(String(o.key)):
 			continue
 		for b: Dictionary in bubbles:
 			if String(b.id) == String(o.anchor) and o.get("gone") != true:  # (cl2) a gone offer is hidden, not dimmed
@@ -2831,8 +2835,10 @@ func face_tap(a: Dictionary, now_ms: int) -> Dictionary:
 			say(String(a["text"]), now_ms)
 		"gesture_answer":
 			return GestureLive.answer(self, a.get("v") == true, now_ms)
-		"ring_cell", "ring_set":
-			return _ring().tap(self, a, now_ms)
+		"ring_cell", "ring_set", "live_settings":
+			var rr: Dictionary = _ring().tap(self, a, now_ms)
+			ring_refresh()
+			return rr
 		_:
 			var face: int = face_of_tap(id, a)
 			if face > 0:
@@ -2883,18 +2889,32 @@ func sky_goal(tk: Dictionary) -> Dictionary:
 # --- (b205 A2 / A3) the shell's ring, read by ui/cube_view.gd ----------------------------------
 
 ## The ring's cells for the face in front: [{id, word, gold}].
+## (b205a2, A22 fps) the cells and the gold dot are read once per tick (ring_refresh) and on a
+## change; a frame only reads these copies.
+var _ring_cells_now: Array = []
+var _waiting_now: bool = false
+
+
+func ring_refresh() -> void:
+	_ring_cells_now = _ring().cells(self) if state == LIVE_STATE else []
+	_waiting_now = has_meta("ring_found_ms") and state != LIVE_STATE and _ring().waiting(self)
+
+
 func ring_cells() -> Array:
-	return _ring().cells(self) if state == LIVE_STATE else []
+	return _ring_cells_now if state == LIVE_STATE else []
 
 
 ## The menu cube's gold dot: another face has something waiting.
 func waiting_elsewhere() -> bool:
-	return has_meta("ring_found_ms") and state != LIVE_STATE and _ring().waiting(self)
+	return _waiting_now and state != LIVE_STATE
 
 
 ## A shape held on Live (live_glass.gd): found by doing.
 func command_found(id: String) -> bool:
-	return _ring().found(self, id, _now_ms)
+	var f: bool = _ring().found(self, id, _now_ms)
+	if f:
+		ring_refresh()
+	return f
 
 
 ## A practice of stances runs: arm shapes give way.
