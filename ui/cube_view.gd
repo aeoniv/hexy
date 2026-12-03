@@ -78,6 +78,7 @@ const SENSE_CARD_PATH: String = "res://ui/sense_card.gd"
 ## (gd6 connect) the compatibility rows under Connect's disc (the radar stays alone in it)
 const CONNECT_ROWS_PATH: String = "res://ui/connect_rows.gd"
 const Cube3D = preload("res://ui/cube3d.gd")
+const HexRing = preload("res://ui/hex_ring.gd")
 
 ## interface.css .stage perspective.
 const PERSPECTIVE: float = 1400.0
@@ -232,6 +233,8 @@ static func masked(st: int) -> bool:
 ## it (pure yin), the Sun/Earth's below (pure yang); Hexy rides a figure-eight through the cube's
 ## centre, one loop round each circle. `hexy_band` is kept (empty) for older callers.
 var hexy_band: Rect2 = Rect2()
+## (b205 A2) The ring's outer circle (the old disc): the Moon and the Sun keep their places.
+var shell_r: float = 0.0
 
 
 static func hexy_band_h(_sz: Vector2, _uu: float = 1.0) -> float:
@@ -249,13 +252,16 @@ func layout_scene() -> void:
 		l.size = size
 	hexy_band = Rect2()
 	centre = size / 2.0
-	inner = Style.disc_radius(size, u)
+	# (b205 A2, mock v7) the shell: the ring of 42 cells fills the old disc; the cube's disc
+	# is what the ring leaves inside it
+	shell_r = Style.disc_radius(size, u)
+	inner = HexRing.disc_for(shell_r, Style.STRUT * u)
 	content = face_square(int(model.get("state")) if model != null else 1)
 
 
 ## (b173) The room above (and below) the cube's disc, px.
 func sky_gap() -> float:
-	return maxf(0.0, size.y / 2.0 - inner)
+	return maxf(0.0, size.y / 2.0 - maxf(inner, shell_r))
 
 
 ## (b173) The Moon's and the Sun/Earth's circles: {c, r} in this control's px (r 0: no room).
@@ -264,11 +270,11 @@ func sky_r() -> float:
 
 
 func moon_circle() -> Dictionary:
-	return {"c": centre - Vector2(0.0, inner + sky_gap() / 2.0), "r": sky_r()}
+	return {"c": centre - Vector2(0.0, maxf(inner, shell_r) + sky_gap() / 2.0), "r": sky_r()}
 
 
 func sun_circle() -> Dictionary:
-	return {"c": centre + Vector2(0.0, inner + sky_gap() / 2.0), "r": sky_r()}
+	return {"c": centre + Vector2(0.0, maxf(inner, shell_r) + sky_gap() / 2.0), "r": sky_r()}
 
 
 ## (b173) THE S PATH: a vertical figure-eight (Gerono's lemniscate) through the cube's centre,
@@ -1171,6 +1177,12 @@ func tap(p: Vector2) -> void:
 		creature_stage.call("cast_tap", p, size)
 		return
 	var st: int = int(model.get("state"))
+	var rc: int = ring_cell_at(p)
+	if rc >= 0:
+		var cells: Array = ring_cells()
+		if rc < cells.size():
+			_emit("face", {"do": "ring_cell", "id": String((cells[rc] as Dictionary).get("id", "")), "i": rc})
+		return
 	var tf: int = tile_at(p)
 	if tf >= 0:
 		if tf != face_of(st):
@@ -1543,6 +1555,10 @@ func body_glyphs() -> Array:
 ## (gd2) THE SCREEN'S NAME, small and quiet above the disc on every face (01 shows
 ## Connect's radar: Connect): {text, at (centre of the words), size}; {} in 08.
 func title_plan() -> Dictionary:
+	# (b205 A2, mock v7) the shell's ring holds the room above the disc: the face's name is the
+	# menu cube's (top right) only
+	if true:
+		return {}
 	if model == null or bool(model.get("config_mode")) or inner <= 0.0:
 		return {}
 	var f: int = face_of(int(model.get("state")))
@@ -1667,7 +1683,9 @@ func sky_data() -> Dictionary:
 	var mp: Dictionary = {}
 	if model != null and model.get("tick") is Dictionary and model.has_method("sky_moon_pair"):
 		mp = model.call("sky_moon_pair")
-	return {"now": rd.get("hex"), "next": ft.get("figure"), "next_from": ft.get("now"),
+	# (b205 A3) a stance held on Live sets the Sun's hexagram
+	var sb: Variant = model.call("stance_sun") if model != null and model.has_method("stance_sun") else null
+	return {"now": sb if sb != null else rd.get("hex"), "next": ft.get("figure"), "next_from": ft.get("now"),
 		"dials": dials, "needles": needles, "steady": st.get("lines"),
 		"cast": _cast_now(), "match": mp if mp.get("theirs") is Dictionary else null,
 		"dip": _dip_near(rd.get("nudge")), "radar": _radar_goal(tk)}
@@ -1732,6 +1750,7 @@ func face_ring_plan() -> Array:
 func _draw_face_ring() -> void:
 	if model == null or frame.is_empty() or bool(model.get("config_mode")):
 		return
+	_draw_hex_ring()
 	for sk: Dictionary in sky_plan():
 		face_ring_layer.draw_arc(Vector2(sk.c), float(sk.r), 0.0, TAU, 96, sk.color, float(sk.w), true)
 		face_ring_layer.draw_circle(Vector2(sk.mark), float(sk.w) * 2.0, Style.BRIGHT)
@@ -1864,3 +1883,64 @@ func _sync_creature() -> void:
 	creature_stage.call("show_ball", box, Rect2(Vector2.ZERO, box), r > 0.0 and not bool(model.get("config_mode")), canvas_scale())
 	if hexy_moving():
 		set_process(true)
+
+
+# --- (b205 A2) the shell's ring ------------------------------------------------------------
+
+## What fills the ring now, from the model (screen_model.ring_cells): [{id, word, gold}], in
+## fill order (cell 0 at the top, clockwise). [] off the faces.
+func ring_cells() -> Array:
+	if model == null or bool(model.get("config_mode")) or not model.has_method("ring_cells"):
+		return []
+	if not is_face_state(int(model.get("state"))):
+		return []
+	return model.call("ring_cells")
+
+
+func ring_side() -> float:
+	return HexRing.side_for(shell_r)
+
+
+## The ring's cell under `p` (this control's px), -1 none (or the ring is not drawn).
+func ring_cell_at(p: Vector2) -> int:
+	if model == null or bool(model.get("config_mode")) or not is_face_state(int(model.get("state"))):
+		return -1
+	return HexRing.cell_at(p - centre, ring_side())
+
+
+## {outline: [PackedVector2Array], cells: [{pts, at, word, gold}]} in this control's px.
+func ring_plan() -> Dictionary:
+	var out: Dictionary = {"outline": [], "cells": []}
+	if model == null or bool(model.get("config_mode")) or not is_face_state(int(model.get("state"))):
+		return out
+	var side: float = ring_side()
+	if side <= 0.0:
+		return out
+	var cs: Array[Vector2] = HexRing.centres(side)
+	var fill: Array = ring_cells()
+	for i in range(cs.size()):
+		var pts: PackedVector2Array = HexRing.hexagon(centre + cs[i], side)
+		if i < fill.size():
+			var f: Dictionary = fill[i]
+			out.cells.append({"pts": pts, "at": centre + cs[i], "word": String(f.get("word", "")), "gold": bool(f.get("gold", false))})
+		else:
+			out.outline.append(pts)
+	return out
+
+
+func _draw_hex_ring() -> void:
+	var plan: Dictionary = ring_plan()
+	var w: float = Style.HAIR * u
+	for pts: PackedVector2Array in plan.outline:
+		var loop: PackedVector2Array = pts.duplicate()
+		loop.append(pts[0])
+		face_ring_layer.draw_polyline(loop, Color(Style.DIM, 0.5), w, true)
+	var fs: int = Style.type_px(Style.TINY, u) - 1
+	for c: Dictionary in plan.cells:
+		var col: Color = Style.AMBER if bool(c.gold) else Style.LINE
+		face_ring_layer.draw_colored_polygon(c.pts, Color(col, 0.18))
+		var loop2: PackedVector2Array = (c.pts as PackedVector2Array).duplicate()
+		loop2.append(loop2[0])
+		face_ring_layer.draw_polyline(loop2, col, (Style.STRUT if bool(c.gold) else Style.LINE_W) * u, true)
+		if String(c.word) != "":
+			Kit.text_centre(face_ring_layer, Vector2(c.at), String(c.word), maxi(1, fs), Style.AMBER if bool(c.gold) else Style.BRIGHT, Kit.sans())

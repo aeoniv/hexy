@@ -242,8 +242,15 @@ func _process(delta: float) -> void:
 	_listen_remote()
 	_chip(up, r)
 	if up:
+		var mm: Object = model_of.call() if model_of.is_valid() else null
+		# (b205 A3) a shape held is found by doing: its first time lands it on the ring (and
+		# switches it on, so this same hold fires it); while a stance practice runs, the stance wins
+		var wins: bool = mm != null and mm.has_method("stance_wins") and bool(mm.call("stance_wins"))
+		var held: String = remote.held(Clock.now_ms())
+		if held != "" and mm != null and mm.has_method("command_found") and not (wins and RemoteMapCustoms.range_of(held) == "far"):
+			mm.call("command_found", held)
 		var fired: Dictionary = remote.tick(Clock.now_ms())
-		if not fired.is_empty():
+		if not fired.is_empty() and not (wins and String(fired.get("range", "")) == "far"):
 			_fire(fired)
 
 
@@ -372,6 +379,8 @@ func _gesture_step() -> void:
 
 ## An own gesture seen: Hexy says it (yes / no chips on Live's line), hops, and the action runs.
 func fire_own(m: Object, f: Dictionary, now: int) -> void:
+	if m.has_method("command_found") and String(f.get("id", "")) != "":
+		m.call("command_found", String(f.id))  # (b205 A3) an own move found lands on the ring
 	var st: Object = stage_of.call() if stage_of.is_valid() else null
 	if st != null and st.has_method("cheer"):
 		st.call("cheer")

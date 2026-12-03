@@ -531,6 +531,8 @@ func _mirror_menu() -> void:
 		return
 	var c3: Object = cube.get("cube3d")
 	dials.call("show_menu", c3.call("shown"), c3.get("skin"), CubeView.face_of(int(model.get("state"))))
+	if model.has_method("waiting_elsewhere"):
+		dials.call("set_waiting", bool(model.call("waiting_elsewhere")))
 
 
 ## The dials as the model has them now, with a tapped dial's six values.

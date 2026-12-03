@@ -93,6 +93,7 @@ const GestureLive = preload("res://scripts/integration/model/gesture_live.gd")
 const Learn = preload("res://scripts/integration/model/learn.gd")
 const Connect = preload("res://scripts/integration/model/connect.gd")
 const LearnBoard = preload("res://scripts/integration/model/learn_board.gd")
+const LiveRing = preload("res://scripts/integration/model/live_ring.gd")
 const Share = preload("res://scripts/integration/model/share.gd")
 const Reflect = preload("res://scripts/integration/model/reflect.gd")
 const Out = preload("res://scripts/integration/model/out.gd")
@@ -752,6 +753,7 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 	Sense.step(self, now_ms)  # (gd2) the sense card: closed off its face, catching on NEW SKILL
 	LearnSlots.step(self, now_ms)  # (gd6) one Learn slot at a time; off Learn, none
 	LearnBoard.step(self, now_ms)  # (b204) the sign pose held on the board
+	LiveRing.step(self, now_ms)  # (b205) a stance held on Live sets the Sun
 	Trigger.step(self, now_ms)  # (gd3) a bound skill Hexy saw: ask, or fire its trigger
 	# A sensed act committed on this tick: the chat line says so (its reason).
 	for c in _list("sensed"):
@@ -1340,8 +1342,14 @@ func _wake(now_ms: int) -> void:
 		return
 	var ask: String = String(_dict("ask").get("text", "")).strip_edges()
 	if birth_absent():
-		# (bd1) D97's one thing is the birth: the greeting asks its date.
-		ask = birth_ask.start()
+		# (b205 A4, owner 2026-12-03) first contact is the mirror: Live opens, Hexy asks a wave;
+		# the birth is asked after the first wave (live_ring.gd found)
+		set_meta("first_contact", "wave")
+		print("hexy proof: first_contact step=wave")
+		_greeting = {"id": "hello", "side": "hexy", "text": LiveRing.FIRST_LINE, "sub": [], "chips": []}
+		_first_minute = true
+		go(LiveRing.LIVE, now_ms)
+		return
 	# (gd6, build 740: "The six lines are absent: no line cells are loaded." in the greeting) the
 	# lowest line's words are the log's (_say_ask): the greeting asks the birth or the name
 	if not birth_absent():
@@ -1662,7 +1670,8 @@ const GUIDE_CHIP: String = "guide"
 func guide_view(n: int = -1) -> Dictionary:
 	var k: int = state if n < 0 else n
 	if k == 2:
-		return GestureLive.guide(self)
+		var gl: Dictionary = GestureLive.guide(self)
+		return gl if not gl.is_empty() else LiveRing.guide(self)
 	if k == 3:
 		return Teach.guide(self)
 	if k == 4:
@@ -1852,6 +1861,7 @@ func birth_answer(text: String, now_ms: int) -> void:
 	print("hexy proof: %s" % ("connect_birth_saved date=%s" % String(args.get("date", "")) if bool(done["ok"]) else "connect_birth_reject why=%s" % String(done.get("reason", "")).replace(" ", "_")))
 	if bool(done["ok"]):
 		_match_birth_offer = false
+		set_meta("birth_kept_ms", now_ms)  # (b205 A4) Hexy's six lines take the birth hexagram now
 		if String(r["how"]) == "city":
 			say(BIRTH_KEPT_CITY % [String(args.date), String(args.hour), String(args.city),
 				BirthAsk.BirthPlace.offset_text(int(done["offset_s"]))], now_ms)
@@ -2814,6 +2824,8 @@ func face_tap(a: Dictionary, now_ms: int) -> Dictionary:
 			say(String(a["text"]), now_ms)
 		"gesture_answer":
 			return GestureLive.answer(self, a.get("v") == true, now_ms)
+		"ring_cell", "ring_set":
+			return LiveRing.tap(self, a, now_ms)
 		_:
 			var face: int = face_of_tap(id, a)
 			if face > 0:
@@ -2859,3 +2871,30 @@ func sky_moon_pair() -> Dictionary:
 
 func sky_goal(tk: Dictionary) -> Dictionary:
 	return (load("res://scripts/integration/goal_bearing.gd") as GDScript).call("goal", tk)
+
+
+# --- (b205 A2 / A3) the shell's ring, read by ui/cube_view.gd ----------------------------------
+
+## The ring's cells for the face in front: [{id, word, gold}].
+func ring_cells() -> Array:
+	return LiveRing.cells(self)
+
+
+## The menu cube's gold dot: another face has something waiting.
+func waiting_elsewhere() -> bool:
+	return LiveRing.waiting(self)
+
+
+## A shape held on Live (live_glass.gd): found by doing.
+func command_found(id: String) -> bool:
+	return LiveRing.found(self, id, _now_ms)
+
+
+## A practice of stances runs: arm shapes give way.
+func stance_wins() -> bool:
+	return LiveRing.stance_wins(self)
+
+
+## The Sun's hexagram a held stance set (bits), or null.
+func stance_sun() -> Variant:
+	return LiveRing.sun_bits(self)

@@ -279,6 +279,9 @@ static func _state_ended(m: Object, name: String) -> bool:
 ## The trigger runs; direct: the buzz and "Wave → rhythm" first.
 static func fire(m: Object, e: Dictionary, via: String, now_ms: int) -> bool:
 	var then: String = String(e.get("then", ""))
+	# (b205 A3) a sense trigger is a command too: its first fire lands it on Live's ring
+	if m.has_method("command_found") and String(e.get("name", "")) != "":
+		m.call("command_found", "sense:" + String(e.get("name", "")))
 	if via == "direct":
 		var last: int = int(m.get_meta("trigger_fired_ms", -FIRE_COOLDOWN_MS - 1))
 		# (gd4 fix D1) a state's enter has its own edge: no fire cooldown for it

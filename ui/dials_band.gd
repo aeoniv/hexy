@@ -71,6 +71,8 @@ var vals: Array = []
 var menu_basis: Basis = Basis.IDENTITY
 var menu_skin: Dictionary = {5: 5, 3: 3, 4: 4, 6: 6, 2: 2, 7: 7}
 var menu_face: int = 5
+## (b205 A2) another face has something waiting: a gold dot on the menu cube.
+var menu_waiting: bool = false
 
 var _pressing: int = -2
 ## Draws done (the cost report: on a change only).
@@ -318,6 +320,8 @@ func _draw_menu() -> void:
 		var loop: PackedVector2Array = front.duplicate()
 		loop.append(front[0])
 		draw_polyline(loop, Style.BRIGHT, Style.LINE_W * u, true)
+	if menu_waiting:
+		draw_circle(gear_centre() + Vector2(gear_radius(), -gear_radius()) * 0.7, 3.5 * u, Style.AMBER)
 	var t: String = menu_title()
 	if t == "":
 		return
@@ -384,3 +388,9 @@ func teaching_plan() -> Array[Dictionary]:
 		return []
 	return [{"op": "glow", "c": centre(0), "r": radius() + 2.0 * u, "color": Color(Kit.HEX_GLOW, 0.55)},
 		{"op": "rim", "c": centre(0), "r": radius() + 2.0 * u, "color": Kit.HEX_LIT}]
+
+
+func set_waiting(on: bool) -> void:
+	if on != menu_waiting:
+		menu_waiting = on
+		queue_redraw()

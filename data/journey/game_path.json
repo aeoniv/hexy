@@ -1,0 +1,788 @@
+{
+    "pathway": [
+        {
+            "phase": 1,
+            "phase_name": "Ordinary World",
+            "time_window": "3:00 AM - 5:00 AM",
+            "meridian": "Lung (Shou Tai Yin)",
+            "organ_function": "Governs Qi and Respiration; Diffuses and descends Qi.",
+            "zodiac": "Aries",
+            "cell_salt": "Kali Phosphoricum",
+            "addiction": "Nostalgia / Smoking & Melancholy",
+            "steps": [
+                {
+                    "hex": 41,
+                    "ganzhi": "Jiǎ-Zǐ (甲子)",
+                    "codon": "AUG",
+                    "amino": "Met/START",
+                    "title": "Decrease",
+                    "center": "Root",
+                    "nerve": "T10",
+                    "instruction": "Clear the field; identify one internal resource to sacrifice to create space for the journey."
+                },
+                {
+                    "hex": 19,
+                    "ganzhi": "Yǐ-Chǒu (乙丑)",
+                    "codon": "AUU",
+                    "amino": "Ile",
+                    "title": "Approach",
+                    "center": "Root",
+                    "nerve": "T11",
+                    "instruction": "Observe the mundane environment with the sensitivity of an apprentice awaiting a sign."
+                },
+                {
+                    "hex": 13,
+                    "ganzhi": "Bǐng-Yín (丙寅)",
+                    "codon": "CAA",
+                    "amino": "Gln",
+                    "title": "Fellowship",
+                    "center": "G-Center",
+                    "nerve": "T12",
+                    "instruction": "Listen to the stories of those around you; identify the shared frequency of your current tribe."
+                },
+                {
+                    "hex": 49,
+                    "ganzhi": "Dīng-Mǎo (丁卯)",
+                    "codon": "CAC",
+                    "amino": "His",
+                    "title": "Revolution",
+                    "center": "Solar Plexus",
+                    "nerve": "L1",
+                    "instruction": "Notice the internal pressure for change; recognize that the 'old calendar' of your life is ending."
+                },
+                {
+                    "hex": 30,
+                    "ganzhi": "Wù-Chén (戊辰)",
+                    "codon": "CAG",
+                    "amino": "Gln",
+                    "title": "Radiance",
+                    "center": "Solar Plexus",
+                    "nerve": "L2",
+                    "instruction": "Ensure your awareness is sustained; do not let the fire of your intent flicker before the journey starts."
+                }
+            ]
+        },
+        {
+            "phase": 2,
+            "phase_name": "Call to Adventure",
+            "time_window": "5:00 AM - 7:00 AM",
+            "meridian": "Large Intestine (Shou Yang Ming)",
+            "organ_function": "Excretion and Elimination; letting go of the old and the toxic.",
+            "zodiac": "Taurus",
+            "cell_salt": "Natrum Sulphuricum",
+            "addiction": "Perfectionism / Defensive attitude",
+            "steps": [
+                {
+                    "hex": 55,
+                    "ganzhi": "Jǐ-Sì (己巳)",
+                    "codon": "CAU",
+                    "amino": "His",
+                    "title": "Abundance",
+                    "center": "Solar Plexus",
+                    "nerve": "L3",
+                    "instruction": "Recognize the 'peak moment' of the call; the energy for the quest is at its maximum—seize it."
+                },
+                {
+                    "hex": 37,
+                    "ganzhi": "Gēng-Wǔ (庚午)",
+                    "codon": "CCA",
+                    "amino": "Pro",
+                    "title": "Family",
+                    "center": "Solar Plexus",
+                    "nerve": "L4",
+                    "instruction": "Define the roles of your inner council; prepare your psychological house for your departure."
+                },
+                {
+                    "hex": 63,
+                    "codon": "CCC",
+                    "amino": "Pro",
+                    "title": "After Completion",
+                    "gate": "Alchemical Bridge",
+                    "center": "Head",
+                    "nerve": "L5",
+                    "instruction": "Understand that one cycle has ended; the call is the signal that the next crossing has begun."
+                },
+                {
+                    "hex": 22,
+                    "ganzhi": "Xīn-Wèi (辛未)",
+                    "codon": "CCG",
+                    "amino": "Pro",
+                    "title": "Grace",
+                    "center": "Solar Plexus",
+                    "nerve": "S1",
+                    "instruction": "Accept the invitation with elegance; focus on the 'outer form' of your new commitment."
+                },
+                {
+                    "hex": 36,
+                    "ganzhi": "Rén-Shēn (壬申)",
+                    "codon": "CCU",
+                    "amino": "Pro",
+                    "title": "Darkening Light",
+                    "center": "Solar Plexus",
+                    "nerve": "S2",
+                    "instruction": "Guard your intent from skeptics; keep your calling secret while it is still a fragile spark."
+                },
+                {
+                    "hex": 25,
+                    "ganzhi": "Guǐ-Yǒu (癸酉)",
+                    "codon": "CGA",
+                    "amino": "Arg",
+                    "title": "Innocence",
+                    "center": "G-Center",
+                    "nerve": "S3",
+                    "instruction": "Notice when you try to 'un-know' the truth; return to the pure impulse before fear intervened."
+                }
+            ]
+        },
+        {
+            "phase": 3,
+            "phase_name": "Refusal of the Call",
+            "time_window": "7:00 AM - 9:00 AM",
+            "meridian": "Stomach (Zu Yang Ming)",
+            "organ_function": "Reception and Digestion; rotting and ripening of food/ideas.",
+            "zodiac": "Gemini",
+            "cell_salt": "Kali Muriaticum",
+            "addiction": "Consumption / Emotional Eating",
+            "steps": [
+                {
+                    "hex": 17,
+                    "ganzhi": "Jiǎ-Xū (甲戌)",
+                    "codon": "CGC",
+                    "amino": "Arg",
+                    "title": "Following",
+                    "center": "Ajna",
+                    "nerve": "S4",
+                    "instruction": "Stop trying to lead the wrong path; yield to the flow of the True Calling even if it feels inconvenient."
+                },
+                {
+                    "hex": 21,
+                    "ganzhi": "Yǐ-Hài (乙亥)",
+                    "codon": "CGG",
+                    "amino": "Arg",
+                    "title": "Biting Through",
+                    "center": "Heart/Ego",
+                    "nerve": "S5",
+                    "instruction": "Remove the mental obstacle preventing your departure; bite through the hesitation with sheer will."
+                },
+                {
+                    "hex": 51,
+                    "ganzhi": "Bǐng-Zǐ (丙子)",
+                    "codon": "CGU",
+                    "amino": "Arg",
+                    "title": "The Arousing",
+                    "center": "Heart/Ego",
+                    "nerve": "Coccyx",
+                    "instruction": "The 'Shock' of a missed opportunity; use the fear of stagnation as the lightning bolt to move."
+                },
+                {
+                    "hex": 42,
+                    "ganzhi": "Dīng-Chǒu (丁丑)",
+                    "codon": "CUA",
+                    "amino": "Leu",
+                    "title": "Increase",
+                    "center": "Sacral",
+                    "nerve": "Vagus",
+                    "instruction": "Recognize that the refusal only delays the inevitable expansion; say 'Yes' to the incoming growth."
+                },
+                {
+                    "hex": 3,
+                    "ganzhi": "Wù-Yín (戊寅)",
+                    "codon": "CUC",
+                    "amino": "Leu",
+                    "title": "Sprouting",
+                    "center": "Sacral",
+                    "nerve": "C1",
+                    "instruction": "Accept your 'beginner' status; allow the mentor to help you navigate the chaos of the new start."
+                }
+            ]
+        },
+        {
+            "phase": 4,
+            "phase_name": "Meeting the Mentor",
+            "time_window": "9:00 AM - 11:00 AM",
+            "meridian": "Spleen (Zu Tai Yin)",
+            "organ_function": "Transformation and Transportation; governs the intellect (Yi).",
+            "zodiac": "Cancer",
+            "cell_salt": "Calcium Fluoratum",
+            "addiction": "Sugar / Over-thinking & Workaholism",
+            "steps": [
+                {
+                    "hex": 27,
+                    "ganzhi": "Jǐ-Mǎo (己卯)",
+                    "codon": "CUG",
+                    "amino": "Leu",
+                    "title": "Nourishment",
+                    "center": "Sacral",
+                    "nerve": "C2",
+                    "instruction": "Listen to the mentor's words; consume only the knowledge that fuels your specific journey."
+                },
+                {
+                    "hex": 24,
+                    "ganzhi": "Gēng-Chén (庚辰)",
+                    "codon": "CUU",
+                    "amino": "Leu",
+                    "title": "Return",
+                    "center": "Ajna",
+                    "nerve": "C3",
+                    "instruction": "Go back to the basics; the mentor points you toward the 'Return' to your true nature."
+                },
+                {
+                    "hex": 2,
+                    "codon": "UUU",
+                    "amino": "Phe",
+                    "title": "The Receptive",
+                    "gate": "Alchemical Bridge",
+                    "center": "G-Center",
+                    "nerve": "C4",
+                    "instruction": "Be the hollow vessel; receive the transmission of wisdom without the interference of your ego."
+                },
+                {
+                    "hex": 23,
+                    "ganzhi": "Xīn-Sì (辛巳)",
+                    "codon": "UUG",
+                    "amino": "Leu",
+                    "title": "Stripping",
+                    "center": "Throat",
+                    "nerve": "C5",
+                    "instruction": "Allow the mentor to strip away your false assumptions; let the obsolete layers of self fall away."
+                },
+                {
+                    "hex": 8,
+                    "ganzhi": "Rén-Wǔ (壬午)",
+                    "codon": "UUC",
+                    "amino": "Phe",
+                    "title": "Union",
+                    "center": "Throat",
+                    "nerve": "C6",
+                    "instruction": "Commit to the collective journey; find your 'center' as you step into the unknown territory."
+                },
+                {
+                    "hex": 20,
+                    "ganzhi": "Guǐ-Wèi (癸未)",
+                    "codon": "UUA",
+                    "amino": "Leu",
+                    "title": "Viewing",
+                    "center": "Throat",
+                    "nerve": "C7",
+                    "instruction": "Take a final look back; observe the threshold you are about to cross with total objectivity."
+                }
+            ]
+        },
+        {
+            "phase": 5,
+            "phase_name": "Crossing the Threshold",
+            "time_window": "11:00 AM - 1:00 PM",
+            "meridian": "Heart (Shou Shao Yin)",
+            "organ_function": "Houses the Shen (Spirit); governs Blood and Vessels.",
+            "zodiac": "Leo",
+            "cell_salt": "Magnesium Phosphoricum",
+            "addiction": "Drama / Adrenaline & Attention-Seeking",
+            "steps": [
+                {
+                    "hex": 16,
+                    "ganzhi": "Jiǎ-Shēn (甲申)",
+                    "codon": "UGU",
+                    "amino": "Cys",
+                    "title": "Enthusiasm",
+                    "center": "Throat",
+                    "nerve": "T1",
+                    "instruction": "Summon the music of your intent; cross the line with the energy of a festival—no turning back."
+                },
+                {
+                    "hex": 35,
+                    "ganzhi": "Yǐ-Yǒu (乙酉)",
+                    "codon": "UGG",
+                    "amino": "Trp",
+                    "title": "Progress",
+                    "center": "Throat",
+                    "nerve": "T2",
+                    "instruction": "Expand into the new world; notice the rapid advancement that follows a true crossing."
+                },
+                {
+                    "hex": 45,
+                    "ganzhi": "Bǐng-Xū (丙戌)",
+                    "codon": "UGC",
+                    "amino": "Cys",
+                    "title": "Gathering",
+                    "center": "Throat",
+                    "nerve": "T3",
+                    "instruction": "Assemble your gear and resources; you have entered the arena where tools and focus are vital."
+                },
+                {
+                    "hex": 12,
+                    "ganzhi": "Dīng-Hài (丁亥)",
+                    "codon": "UGA",
+                    "amino": "STOP",
+                    "title": "Obstruction",
+                    "center": "Throat",
+                    "nerve": "T4",
+                    "instruction": "Test your patience; distinguish between a true obstacle (enemy) and a moment for internal work."
+                },
+                {
+                    "hex": 15,
+                    "ganzhi": "Wù-Zǐ (戊子)",
+                    "codon": "UCU",
+                    "amino": "Ser",
+                    "title": "Modesty",
+                    "center": "G-Center",
+                    "nerve": "T5",
+                    "instruction": "Align with allies through humility; don't let your early success create enemies through arrogance."
+                }
+            ]
+        },
+        {
+            "phase": 6,
+            "phase_name": "Tests, Allies, Enemies",
+            "time_window": "1:00 PM - 3:00 PM",
+            "meridian": "Small Intestine (Shou Tai Yang)",
+            "organ_function": "Separates the Pure from the Impure.",
+            "zodiac": "Virgo",
+            "cell_salt": "Kali Sulphuricum",
+            "addiction": "Self-Doubt / Comparison & Perfectionist Sorting",
+            "steps": [
+                {
+                    "hex": 52,
+                    "ganzhi": "Jǐ-Chǒu (己丑)",
+                    "codon": "UCG",
+                    "amino": "Ser",
+                    "title": "Keeping Still",
+                    "center": "Root",
+                    "nerve": "T6",
+                    "instruction": "Stay centered during the skirmish; move only when your core is stable and your mind is quiet."
+                },
+                {
+                    "hex": 39,
+                    "ganzhi": "Gēng-Yín (庚寅)",
+                    "codon": "UCC",
+                    "amino": "Ser",
+                    "title": "Obstruction",
+                    "center": "Root",
+                    "nerve": "T7",
+                    "instruction": "Navigate the 'limp' of the journey; work with partners to bypass the difficult terrain of the tests."
+                },
+                {
+                    "hex": 53,
+                    "ganzhi": "Xīn-Mǎo (辛卯)",
+                    "codon": "UCA",
+                    "amino": "Ser",
+                    "title": "Development",
+                    "center": "Root",
+                    "nerve": "T8",
+                    "instruction": "Bond slowly; build alliances like the growth of a tree—deep roots before high branches."
+                },
+                {
+                    "hex": 62,
+                    "ganzhi": "Rén-Chén (壬辰)",
+                    "codon": "UAU",
+                    "amino": "Tyr",
+                    "title": "Small Exceeding",
+                    "center": "Throat",
+                    "nerve": "T9",
+                    "instruction": "Focus on the minutiae of the plan; as you approach the cave, 'stay low' to remain undetected."
+                },
+                {
+                    "hex": 56,
+                    "ganzhi": "Guǐ-Sì (癸巳)",
+                    "codon": "UAG",
+                    "amino": "STOP",
+                    "title": "The Wanderer",
+                    "center": "Throat",
+                    "nerve": "T10",
+                    "instruction": "Travel light; the cave entrance requires you to be unburdened by external identity."
+                }
+            ]
+        },
+        {
+            "phase": 7,
+            "phase_name": "Approach to the Cave",
+            "time_window": "3:00 PM - 5:00 PM",
+            "meridian": "Bladder (Zu Tai Yang)",
+            "organ_function": "Storage and discharge of fluids; protects the surface (Wei Qi).",
+            "zodiac": "Libra",
+            "cell_salt": "Natrum Phosphoricum",
+            "addiction": "Haste / Caffeine & Panic",
+            "steps": [
+                {
+                    "hex": 31,
+                    "ganzhi": "Jiǎ-Wǔ (甲午)",
+                    "codon": "UAC",
+                    "amino": "Tyr",
+                    "title": "Influence",
+                    "center": "Throat",
+                    "nerve": "T11",
+                    "instruction": "Let your heart lead the approach; attract the final resource you need through pure magnetism."
+                },
+                {
+                    "hex": 33,
+                    "ganzhi": "Yǐ-Wèi (乙未)",
+                    "codon": "UAA",
+                    "amino": "STOP",
+                    "title": "Retreat",
+                    "center": "Throat",
+                    "nerve": "T12",
+                    "instruction": "Strategic withdrawal before the leap; pull back your energy to the core for the final plunge."
+                },
+                {
+                    "hex": 7,
+                    "ganzhi": "Bǐng-Shēn (丙申)",
+                    "codon": "GUU",
+                    "amino": "Val",
+                    "title": "The Army",
+                    "center": "G-Center",
+                    "nerve": "L1",
+                    "instruction": "Final inspection of your internal 'troops'; discipline your emotions before the abyss."
+                },
+                {
+                    "hex": 4,
+                    "ganzhi": "Dīng-Yǒu (丁酉)",
+                    "codon": "GUG",
+                    "amino": "Val",
+                    "title": "Youthful Folly",
+                    "center": "Ajna",
+                    "nerve": "L2",
+                    "instruction": "Admit your ignorance in the dark; the ordeal reveals where you were still 'foolish' or arrogant."
+                },
+                {
+                    "hex": 29,
+                    "ganzhi": "Wù-Xū (戊戌)",
+                    "codon": "GUC",
+                    "amino": "Val",
+                    "title": "The Abysmal",
+                    "center": "Sacral",
+                    "nerve": "L3",
+                    "instruction": "The Peak Crisis; flow through the 'Gorge' of fear without stopping. Trust the water of your spirit."
+                }
+            ]
+        },
+        {
+            "phase": 8,
+            "phase_name": "The Ordeal",
+            "time_window": "5:00 PM - 7:00 PM",
+            "meridian": "Kidney (Zu Shao Yin)",
+            "organ_function": "Stores Jing (Essence); governs bones and willpower (Zhi).",
+            "zodiac": "Scorpio",
+            "cell_salt": "Calcium Sulphuricum",
+            "addiction": "Procrastination / Salt & Numbing",
+            "steps": [
+                {
+                    "hex": 59,
+                    "ganzhi": "Jǐ-Hài (己亥)",
+                    "codon": "GUA",
+                    "amino": "Val",
+                    "title": "Dispersion",
+                    "center": "Sacral",
+                    "nerve": "L4",
+                    "instruction": "Dissolve the old ego; the ordeal 'shatters' the rigid shells, releasing the spirit into the whole."
+                },
+                {
+                    "hex": 40,
+                    "ganzhi": "Gēng-Zǐ (庚子)",
+                    "codon": "GGU",
+                    "amino": "Gly",
+                    "title": "Deliverance",
+                    "center": "Heart/Ego",
+                    "nerve": "L5",
+                    "instruction": "Release the tension; the struggle has peaked and the 'thunder' of the breakthrough has cleared the air."
+                },
+                {
+                    "hex": 64,
+                    "codon": "GGG",
+                    "amino": "Gly",
+                    "title": "Before Completion",
+                    "gate": "Alchemical Bridge",
+                    "center": "Head",
+                    "nerve": "S1",
+                    "instruction": "The final danger; don't celebrate too early—stay alert until you have fully crossed the stream."
+                },
+                {
+                    "hex": 47,
+                    "ganzhi": "Xīn-Chǒu (辛丑)",
+                    "codon": "GGC",
+                    "amino": "Gly",
+                    "title": "Oppression",
+                    "center": "Ajna",
+                    "nerve": "S2",
+                    "instruction": "Find the gold in the dark; the reward is the realization that 'Oppression' was the forge of your strength."
+                },
+                {
+                    "hex": 6,
+                    "ganzhi": "Rén-Yín (壬寅)",
+                    "codon": "GGA",
+                    "amino": "Gly",
+                    "title": "Conflict",
+                    "center": "Solar Plexus",
+                    "nerve": "S3",
+                    "instruction": "Settle the inner dispute; the reward is the peace that comes from ending the internal war."
+                },
+                {
+                    "hex": 46,
+                    "ganzhi": "Guǐ-Mǎo (癸卯)",
+                    "codon": "GCU",
+                    "amino": "Ala",
+                    "title": "Pushing Upward",
+                    "center": "G-Center",
+                    "nerve": "S4",
+                    "instruction": "Seize the elixir of growth; use your new power to ascend steadily out of the cave."
+                }
+            ]
+        },
+        {
+            "phase": 9,
+            "phase_name": "The Reward",
+            "time_window": "7:00 PM - 9:00 PM",
+            "meridian": "Pericardium (Shou Jue Yin)",
+            "organ_function": "Protects the Heart; governs circulation and emotional balance.",
+            "zodiac": "Sagittarius",
+            "cell_salt": "Silicea",
+            "addiction": "Isolation / Walls & Co-dependency",
+            "steps": [
+                {
+                    "hex": 18,
+                    "ganzhi": "Jiǎ-Chén (甲辰)",
+                    "codon": "GCG",
+                    "amino": "Ala",
+                    "title": "Work on the Decayed",
+                    "center": "Spleen",
+                    "nerve": "C1",
+                    "instruction": "Receive the gift of healing; use the elixir to repair the fundamental wounds of your past."
+                },
+                {
+                    "hex": 48,
+                    "ganzhi": "Yǐ-Sì (乙巳)",
+                    "codon": "GCC",
+                    "amino": "Ala",
+                    "title": "The Well",
+                    "center": "Spleen",
+                    "nerve": "C2",
+                    "instruction": "Identify the inexhaustible source; the true reward is the 'Well' of internal energy you've uncovered."
+                },
+                {
+                    "hex": 57,
+                    "ganzhi": "Bǐng-Wǔ (丙午)",
+                    "codon": "GCA",
+                    "amino": "Ala",
+                    "title": "Ground",
+                    "center": "Spleen",
+                    "nerve": "C3",
+                    "instruction": "Breeze back into the world; use subtle, persistent influence to reintegrate your new self."
+                },
+                {
+                    "hex": 32,
+                    "ganzhi": "Dīng-Wèi (丁未)",
+                    "codon": "GAU",
+                    "amino": "Asp",
+                    "title": "Duration",
+                    "center": "Spleen",
+                    "nerve": "C4",
+                    "instruction": "Commit to the new frequency; ensure your 'elixir' doesn't evaporate upon your return."
+                },
+                {
+                    "hex": 50,
+                    "ganzhi": "Wù-Shēn (戊申)",
+                    "codon": "GAG",
+                    "amino": "Glu",
+                    "title": "Holding",
+                    "center": "Spleen",
+                    "nerve": "C5",
+                    "instruction": "Carry the refined wisdom; the 'cooked' essence is ready to be shared with the community."
+                }
+            ]
+        },
+        {
+            "phase": 10,
+            "phase_name": "The Road Back",
+            "time_window": "9:00 PM - 11:00 PM",
+            "meridian": "Triple Burner (Shou Shao Yang)",
+            "organ_function": "Fluid movement and energy coordination between the three Dantians.",
+            "zodiac": "Capricorn",
+            "cell_salt": "Calcium Phosphoricum",
+            "addiction": "Social Media / Noise & Distraction",
+            "steps": [
+                {
+                    "hex": 28,
+                    "ganzhi": "Jǐ-Yǒu (己酉)",
+                    "codon": "GAC",
+                    "amino": "Asp",
+                    "title": "Great Preponderance",
+                    "center": "Spleen",
+                    "nerve": "C6",
+                    "instruction": "Carry the weight of your new knowledge; don't let the intensity of the return bend your ridgepole."
+                },
+                {
+                    "hex": 44,
+                    "ganzhi": "Gēng-Xū (庚戌)",
+                    "codon": "GAA",
+                    "amino": "Glu",
+                    "title": "Coming to Meet",
+                    "center": "Spleen",
+                    "nerve": "C7",
+                    "instruction": "Encounter the old world with caution; watch for old shadows that want to reclaim the new you."
+                },
+                {
+                    "hex": 1,
+                    "codon": "AAA",
+                    "amino": "Lys",
+                    "title": "The Creative",
+                    "gate": "Alchemical Bridge",
+                    "center": "G-Center",
+                    "nerve": "C8",
+                    "instruction": "Pure Rebirth; you are no longer the apprentice, but the creator. Embody the sovereign light."
+                },
+                {
+                    "hex": 43,
+                    "ganzhi": "Xīn-Hài (辛亥)",
+                    "codon": "AAC",
+                    "amino": "Asn",
+                    "title": "Breakthrough",
+                    "center": "Ajna",
+                    "nerve": "Vagus",
+                    "instruction": "The final purge; decisively remove any remaining residue of the 'Ordinary World' self."
+                },
+                {
+                    "hex": 14,
+                    "ganzhi": "Rén-Zǐ (壬子)",
+                    "codon": "AAG",
+                    "amino": "Lys",
+                    "title": "Great Possession",
+                    "center": "Sacral",
+                    "nerve": "T1",
+                    "instruction": "The wealth of the spirit is manifested; your inner elixir shines through your material presence."
+                },
+                {
+                    "hex": 34,
+                    "ganzhi": "Guǐ-Chǒu (癸丑)",
+                    "codon": "AAU",
+                    "amino": "Asn",
+                    "title": "Great Power",
+                    "center": "Sacral",
+                    "nerve": "T2",
+                    "instruction": "Harness the resurrected will; use your power with the restraint of a true master."
+                }
+            ]
+        },
+        {
+            "phase": 11,
+            "phase_name": "Resurrection",
+            "time_window": "11:00 PM - 1:00 AM",
+            "meridian": "Gallbladder (Zu Shao Yang)",
+            "organ_function": "Governs decision-making and courage.",
+            "zodiac": "Aquarius",
+            "cell_salt": "Natrum Muriaticum",
+            "addiction": "Bitterness / Risk-Seeking & Gambling",
+            "steps": [
+                {
+                    "hex": 9,
+                    "ganzhi": "Jiǎ-Yín (甲寅)",
+                    "codon": "ACA",
+                    "amino": "Thr",
+                    "title": "Small Taming",
+                    "center": "Sacral",
+                    "nerve": "T3",
+                    "instruction": "Refine the final details; the 'Great' has been achieved, now polish the 'Small' aspects of the new life."
+                },
+                {
+                    "hex": 5,
+                    "ganzhi": "Yǐ-Mǎo (乙卯)",
+                    "codon": "ACC",
+                    "amino": "Thr",
+                    "title": "Waiting",
+                    "center": "Sacral",
+                    "nerve": "T4",
+                    "instruction": "Patience in the village; wait for the right moment to serve the community with your elixir."
+                },
+                {
+                    "hex": 26,
+                    "ganzhi": "Bǐng-Chén (丙辰)",
+                    "codon": "ACG",
+                    "amino": "Thr",
+                    "title": "Great Taming",
+                    "center": "Heart/Ego",
+                    "nerve": "T5",
+                    "instruction": "Archive your journey; store the lessons of the 384 lines to stabilize your new world."
+                },
+                {
+                    "hex": 11,
+                    "ganzhi": "Dīng-Sì (丁巳)",
+                    "codon": "ACU",
+                    "amino": "Thr",
+                    "title": "Peace",
+                    "center": "Ajna",
+                    "nerve": "T6",
+                    "instruction": "The union of Heaven and Earth; your return brings 'Pervading' peace to your environment."
+                },
+                {
+                    "hex": 10,
+                    "ganzhi": "Wù-Wǔ (戊午)",
+                    "codon": "AGA",
+                    "amino": "Arg",
+                    "title": "Treading",
+                    "center": "G-Center",
+                    "nerve": "T7",
+                    "instruction": "Walk the path of impeccable character; the elixir is shared through your conduct, not just your words."
+                }
+            ]
+        },
+        {
+            "phase": 12,
+            "phase_name": "Return with Elixir",
+            "time_window": "1:00 AM - 3:00 AM",
+            "meridian": "Liver (Zu Jue Yin)",
+            "organ_function": "Stores Blood; ensures smooth flow of Qi; governs planning and vision.",
+            "zodiac": "Pisces",
+            "cell_salt": "Ferrum Phosphoricum",
+            "addiction": "Control / Alcohol & Rage",
+            "steps": [
+                {
+                    "hex": 58,
+                    "ganzhi": "Jǐ-Wèi (己未)",
+                    "codon": "AGC",
+                    "amino": "Ser",
+                    "title": "The Joyous",
+                    "center": "Root",
+                    "nerve": "T8",
+                    "instruction": "Share the joyous news; your communication now nourishes others through shared breakthrough."
+                },
+                {
+                    "hex": 38,
+                    "ganzhi": "Gēng-Shēn (庚申)",
+                    "codon": "AGG",
+                    "amino": "Arg",
+                    "title": "Opposition",
+                    "center": "Root",
+                    "nerve": "T9",
+                    "instruction": "Synthesize contradictions; your return helps the community find unity within its diverse tensions."
+                },
+                {
+                    "hex": 54,
+                    "ganzhi": "Xīn-Yǒu (辛酉)",
+                    "codon": "AGU",
+                    "amino": "Ser",
+                    "title": "Marrying Maiden",
+                    "center": "Root",
+                    "nerve": "T10",
+                    "instruction": "Find your place in the greater whole; the sovereign returns to serve the 'Master' (The Tao)."
+                },
+                {
+                    "hex": 61,
+                    "ganzhi": "Rén-Xū (壬戌)",
+                    "codon": "AUA",
+                    "amino": "Ile",
+                    "title": "Inner Truth",
+                    "center": "Head",
+                    "nerve": "T11",
+                    "instruction": "The ultimate resonance; your internal and external worlds are now a single, transparent note of truth."
+                },
+                {
+                    "hex": 60,
+                    "ganzhi": "Guǐ-Hài (癸亥)",
+                    "codon": "AUC",
+                    "amino": "Ile",
+                    "title": "Limitation",
+                    "center": "Root",
+                    "nerve": "T12",
+                    "instruction": "Establish the new boundaries; protect the sanctity of the return to ensure the next cycle begins in strength."
+                }
+            ]
+        }
+    ]
+}
