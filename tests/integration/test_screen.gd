@@ -495,6 +495,21 @@ func _face_hit(s: Control, id: String, extra: Dictionary = {}) -> bool:
 	return false
 
 
+## (b205b, mock v7) A cell of the ring around the disc, pressed through the scene.
+func _ring_hit(s: Control, id: String) -> bool:
+	var cube: Control = s.get("cube")
+	for rc in (cube.call("ring_plan") as Dictionary).get("cells", []):
+		if String(rc.get("id", "")) != id:
+			continue
+		var p: Vector2 = Vector2(rc.at)
+		if cube.call("ring_cell_at", p) < 0:
+			return false
+		cube.call("press", p)
+		cube.call("release", p)
+		return true
+	return false
+
+
 ## (gd5) A handle of the open sense card, pressed through the scene (the card owns its taps).
 func _card_hit(s: Control, id: String, extra: Dictionary = {}) -> bool:
 	var cube: Control = s.get("cube")
@@ -565,8 +580,10 @@ func _test_face_drops() -> void:
 		_at(m, 3)
 		var s: Control = _screen(m, sz)
 		await process_frame
-		# (gd6 teach grid) 03's face is the vision grid; practice starts through the model's skill tap
-		check(_face_hit(s, "teach_cell", {"kind": "look"}), "03 look cell reached through the host hit at %s" % sz)
+		# (b205b, mock v7) 03's teachables are ring cells; practice starts through the model's skill tap
+		m.ring_refresh()
+		s.call("refresh", 40)
+		check(_ring_hit(s, "look"), "03 look cell reached through the ring at %s" % sz)
 		m.face_tap({"do": "skill", "row": m.face_view(3).chosen}, 50)
 		_feed(m, fb, 100)
 		s.call("refresh", 100)
@@ -580,8 +597,14 @@ func _test_face_drops() -> void:
 		# (gd5) no record button and nothing caught by itself: the motion cell opens its card,
 		# Do it now (a card handle) starts the draft and arms one try
 		# (gd6, owner: six skill slots only) the slot is the face hit; the card road stays a model tap
-		check(_face_hit(s, "learn_slot", {"id": "motion"}) and not fb.calls.any(func(c): return c[0] == "learn_record_start"),
-			"04 the motion slot reached through its face hit; nothing starts by itself")
+		# (b205b, mock v7) the ring's "+" reached through the scene; then sense, motion (chat chips)
+		m.ring_refresh()
+		s.call("refresh", 210)
+		var plus: bool = _ring_hit(s, "+")
+		m.face_tap({"do": "practice_ask", "v": "sense"}, 215)
+		m.face_tap({"do": "learn_slot", "id": "motion"}, 215)
+		check(plus and String(m.get_meta("learn_slot_open", "")) == "motion" and not fb.calls.any(func(c): return c[0] == "learn_record_start"),
+			"04 + reached through the ring, the motion slot through its chip; nothing starts by itself")
 		m.set_meta("learn_slot_open", "")
 		m.face_tap({"do": "sense", "sense": "motion"}, 220)
 		s.call("refresh", 250)

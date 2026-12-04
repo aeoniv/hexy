@@ -61,16 +61,27 @@ func run() -> void:
 	var cube: Control = s.get("cube")
 	var fake := CastingStage.new()
 	cube.set("creature_stage", fake)
+	# (b205b, mock v7) Teach's disc holds one practice, no cells: the first face with a cell is used
 	var cell: Vector2 = Vector2(-1, -1)
-	for y in range(0, int(cube.size.y), 6):
-		for x in range(0, int(cube.size.x), 6):
-			var p := Vector2(x, y)
-			if cube.call("in_face", p) and not (cube.call("face_action_at", p) as Dictionary).is_empty():
-				cell = p
+	var on: int = -1
+	for st in [3, 5, 6, 7, 2]:
+		m.turn_until_ms = 0
+		m.go(st, 0)
+		m.turn_until_ms = 0
+		s.refresh(0)
+		await process_frame
+		for y in range(0, int(cube.size.y), 6):
+			for x in range(0, int(cube.size.x), 6):
+				var p := Vector2(x, y)
+				if cube.call("in_face", p) and not (cube.call("face_action_at", p) as Dictionary).is_empty():
+					cell = p
+					break
+			if cell.x >= 0:
 				break
 		if cell.x >= 0:
+			on = st
 			break
-	check(cell.x >= 0, "Teach has a cell to tap")
+	check(cell.x >= 0, "a face has a cell to tap (state %d)" % on)
 	var emitted: Array = []
 	if cube.has_signal("action"):
 		cube.connect("action", func(a = null, b = null): emitted.append([a, b]))

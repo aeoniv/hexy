@@ -44,6 +44,8 @@ static func handle_id(a: Dictionary) -> String:
 			return "card_" + token(String(a.get("act", "")))
 		"peer_close":
 			return "card_close"
+		"ring_cell":
+			return "ring_" + String(a.get("id", ""))
 		"rf_read":
 			var tail: String = str(a.get("marker", a.get("i", "")))
 			return "rf_" + token(String(a.get("kind", "")) + ("_" + tail if tail != "" else ""))
@@ -125,6 +127,9 @@ static func collect(screen: Control, face_name: String) -> Array:
 					out.append({"face": face_name, "handle": "sense_close", "at": cube.position + card.position + Vector2(pr.get_center().x, cy)})
 			else:
 				_face_hits(out, face_name, f.get("hits"), cube.position, Rect2(cube.get("content")).position, f)
+				# (b205b) the hex ring's cells around the disc
+				for rc: Dictionary in (cube.call("ring_plan") as Dictionary).get("cells", []):
+					out.append({"face": face_name, "handle": "ring_" + String(rc.get("id", "")), "at": cube.position + Vector2(rc.at)})
 				# (gd6) Connect's rows and the touched Hexy's acts, under the disc
 				var rows: Control = cube.get("connect_rows")
 				if rows != null and bool(rows.get_meta("live", false)):

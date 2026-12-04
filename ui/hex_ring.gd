@@ -77,7 +77,7 @@ static func plan(cv: Control) -> Dictionary:
 		var pts: PackedVector2Array = hexagon(Vector2(cv.get("centre")) + Vector2(cs[i]), side)
 		if i < fill.size():
 			var f: Dictionary = fill[i]
-			out.cells.append({"pts": pts, "at": Vector2(cv.get("centre")) + Vector2(cs[i]), "word": String(f.get("word", "")), "gold": bool(f.get("gold", false))})
+			out.cells.append({"pts": pts, "at": Vector2(cv.get("centre")) + Vector2(cs[i]), "word": String(f.get("word", "")), "gold": bool(f.get("gold", false)), "fill": bool(f.get("fill", true)), "id": String(f.get("id", ""))})
 		else:
 			out.outline.append(pts)
 	return out
@@ -93,7 +93,8 @@ static func draw(cv: Control, layer: CanvasItem) -> void:
 	var fs: int = Style.type_px(Style.TINY, float(cv.get("u"))) - 1
 	for c: Dictionary in p.cells:
 		var col: Color = Style.AMBER if bool(c.gold) else Style.LINE
-		layer.draw_colored_polygon(c.pts, Color(col, 0.18))
+		if bool(c.get("fill", true)):
+			layer.draw_colored_polygon(c.pts, Color(col, 0.18))
 		var loop2: PackedVector2Array = (c.pts as PackedVector2Array).duplicate()
 		loop2.append(loop2[0])
 		layer.draw_polyline(loop2, col, (Style.STRUT if bool(c.gold) else Style.LINE_W) * float(cv.get("u")), true)
@@ -108,7 +109,9 @@ static func hexy_len(cv: Control) -> float:
 	var m: Object = cv.get("model")
 	if m != null and int(m.get("state")) == 2:
 		return inner * 0.55
-	return clampf(float(cv.call("sky_r")) * 1.6, inner * 0.5, inner * 0.8)
+	# (b205b) each thing learned grows Hexy a step (learned_count, practice_ring.gd), up to 12
+	var grow: float = 1.0 + 0.04 * minf(float(m.get_meta("learned_count", 0)) if m != null else 0.0, 12.0)
+	return clampf(float(cv.call("sky_r")) * 1.6 * grow, inner * 0.5, inner * 0.8 * grow)
 
 
 ## On Live Hexy rides the chest (live_glass.gd hands cv.creature_offset: the chest, else the disc's

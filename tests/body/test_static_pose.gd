@@ -157,8 +157,12 @@ func _initialize() -> void:
 	Live.tick(m2, 100)
 	check(not m2.acts.any(func(a): return String(a[0]) == "body_sense"), "practising on the board keeps the camera on Learn %s" % str(m2.acts))
 	LearnBoard.tap(m2, {"do": "learn_board", "set": "back"}, 100)
+	# (b205b, mock v7) Learn keeps its mirror after a practice; the camera is let go off Learn
 	Live.tick(m2, 200)
-	check(m2.acts.any(func(a): return String(a[0]) == "body_sense" and not bool(a[1].get("on", true))), "practice over: the camera is let go off Live")
+	check(not m2.acts.any(func(a): return String(a[0]) == "body_sense" and not bool(a[1].get("on", true))), "practice over: Learn's mirror keeps the camera")
+	m2.state = 5
+	Live.tick(m2, 300)
+	check(m2.acts.any(func(a): return String(a[0]) == "body_sense" and not bool(a[1].get("on", true))), "practice over, Learn left: the camera is let go")
 	m2.free()
 	m.free()
 	quit(1 if failed else 0)

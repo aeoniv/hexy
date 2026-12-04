@@ -165,7 +165,10 @@ func _fit(ph: Array, skills: int) -> void:
 	cube.tap(outside)
 	check(m.sense_card_view().is_empty(), "%s: a tap outside the panel closes the card" % tag)
 	s.refresh(300)
-	check(not card.visible and (int(m.state) != 4 or cube.face.hits.any(func(h): return h.action.do == "learn_slot")) and (int(m.state) != 3 or not cube.face.hits.is_empty()),
+	# (b205b, mock v7) the handles of 03 / 04 are the ring's cells around the disc
+	m.ring_refresh()
+	var ring_ids: Array = (cube.ring_cells() as Array).map(func(c): return String(c.id))
+	check(not card.visible and (int(m.state) != 4 or ring_ids.has("+")) and (int(m.state) != 3 or not ring_ids.is_empty()),
 		"%s: back to the face, its handles again" % tag)
 	s.free()
 
@@ -313,8 +316,10 @@ func _cell(ph: Array) -> void:
 		tall = tall or (float(ys.max()) - float(ys.min())) > 6.0 * s.u
 	# (gd6, owner: "remove the rectangle inside dashboard; six skill slots only") Learn draws six
 	# slots, no traces or numbers; the readings stay in the model (sense.gd learn_cell)
-	check(comb.hits.filter(func(h): return h.action.do == "learn_slot").size() == 6 and not comb.items.any(func(it): return it.type == "rect"),
-		"Learn: six skill slots, geometry only")
+	# (b205b, mock v7) the slots left the disc: the capture, the ring's "+", geometry only
+	m.ring_refresh()
+	check(comb.hits.filter(func(h): return h.action.do == "learn_slot").is_empty() and not comb.items.any(func(it): return it.type == "rect")
+		and (s.cube.ring_cells() as Array).map(func(c): return String(c.id)) == ["+"], "Learn: the capture and the ring's +, geometry only")
 	m.turn_until_ms = 0
 	m.go(3, t)
 	m.turn_until_ms = 0

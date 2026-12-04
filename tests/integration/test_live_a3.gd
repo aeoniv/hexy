@@ -8,7 +8,7 @@ const Remote = preload("res://scripts/logic/body/body_remote.gd")
 const RemoteMap = preload("res://scripts/logic/body/remote_map.gd")
 const Commands = preload("res://scripts/logic/body/commands.gd")
 const Base = preload("res://tests/integration/test_body_remote.gd")
-const Overlay = preload("res://scripts/integration/disc_fit.gd")
+const Overlay = preload("res://ui/disc_fit.gd")
 const Scratch = preload("res://tests/support/scratch.gd")
 
 var failed: bool = false

@@ -3,6 +3,7 @@ extends RefCounted
 ## FITS THE DISC: the camera frame (portrait, FRAME_ASPECT w/h) scaled uniformly into the circle,
 ## every bone clipped to it. Loaded lazily (skeleton_overlay.gd, live_glass.gd): off the first frame.
 const FRAME_ASPECT: float = 0.75
+const Style = preload("res://ui/style.gd")
 
 
 ## A normalized point in the disc: the frame's rectangle inscribed in the circle, mirrored.
@@ -47,12 +48,12 @@ static func draw_body(ov: Control, is_fresh: bool) -> void:
 		var sure: bool = pose[a * st + 3] >= vf and pose[z * st + 3] >= vf
 		var seg: Array = clip_seg(ov._p(a), ov._p(z), c, r)
 		if seg.size() == 2:
-			ov.draw_line(seg[0], seg[1], bone_c if sure else ov.FAINT, ov.BONE_W if sure else 1.0)
+			ov.draw_line(seg[0], seg[1], bone_c if sure else ov.FAINT, ov.BONE_W if sure else Style.LINE_W)
 	for j in ov.JOINTS:
 		var p: Vector2 = ov._p(j)
 		if p.distance_to(c) > r - ov.JOINT_R:
 			continue
 		if pose[j * st + 3] < vf:
-			ov.draw_arc(p, ov.JOINT_R, 0.0, TAU, 12, ov.FAINT, 1.5)
+			ov.draw_arc(p, ov.JOINT_R, 0.0, TAU, 12, ov.FAINT, Style.W_LIGHT)
 		else:
 			ov.draw_circle(p, ov.JOINT_R, joint_c)

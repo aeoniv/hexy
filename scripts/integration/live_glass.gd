@@ -356,7 +356,7 @@ func _gestures() -> RefCounted:
 ## (b204) the board of the sign poses practising a stance (or a form running): the body sense on.
 func _board_wants() -> bool:
 	var m: Object = model_of.call() if model_of.is_valid() else null
-	return m != null and bool((load("res://scripts/integration/model/learn_board.gd") as GDScript).wants_body(m))
+	return m != null and (bool((load("res://scripts/integration/model/learn_board.gd") as GDScript).wants_body(m)) 		or bool(load("res://scripts/integration/model/practice_ring.gd").wants_body(m)))
 
 
 ## A new gesture's rounds run on Learn (the body sense is lit for them); leaving Learn stops them.

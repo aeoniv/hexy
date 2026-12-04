@@ -11,6 +11,7 @@ extends SceneTree
 ##             routed to the existing act; the name card is the line while open;
 ##             a save says "I learned <name>."
 
+const LearnPath = preload("res://tests/support/learn_path.gd")
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const ScreenScript = preload("res://ui/screen.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
@@ -67,8 +68,10 @@ func _test_absent() -> void:
 	var f: Control = s.get("cube").get("face")
 	# (gd6, owner: "remove the rectangle inside dashboard; six skill slots only") 04 = six slots + Hexy
 	var acts: Array = f.get("hits").map(func(h): return h.action.do)
-	check(acts.count("learn_slot") == 6 and acts.count("learn_stop") == 1 and m.face_view(4).line == ScreenModel.NO_RECORD_SENSE,
-		"absent 04 (gd6): six skill slots and the centre; absent sentence stays in model (%s)" % str(acts))
+	# (b205b, mock v7) 04 opens on the capture: no menu inside the disc, the "+" cell on the ring
+	m.ring_refresh()
+	check(acts.count("learn_slot") == 0 and LearnPath.ring_ids(m) == ["+"] and m.face_view(4).line == ScreenModel.NO_RECORD_SENSE,
+		"absent 04 (b205b): the capture, no slots inside, + on the ring; absent sentence stays in model (%s %s)" % [str(acts), str(LearnPath.ring_ids(m))])
 	var card: Dictionary = m.card_view()
 	# (2ee5860) Hexy asks the birth in the chat on opening (state 1 or 5): that one line is not a card.
 	var rest: Array = (s.get("model").call("stream_view") as Array).filter(func(d): return not str(d).contains("When were you born?"))
@@ -197,14 +200,15 @@ func _test_guide() -> void:
 	_at(m, 4)
 	_feed(m, fb, 2000)
 	var g: Dictionary = m.guide_view()
-	check(g.phase == "idle" and g.text == "Tap a sense: show Hexy a change, pick what it does" and _labels(g) == ["more"],
+	# (b205b, mock v7) idle: one line, no chip; "+" on the ring starts a capture
+	check(g.phase == "capture" and g.text == "Tap + and show me something new." and _labels(g).is_empty(),
 		"guide idle: '%s' %s" % [g.text, str(_labels(g))])
 	var c: Dictionary = _chat(m, 2000)
-	check(not c.guide.is_empty() and c.guide.guide == "learn line idle" and (c.guide.chips as Array).size() == 1,
-		"guide idle: Hexy's last bubble is the line, its one chip: more (build 152 navigation) %s" % str((c.bubbles as Array).map(func(b): return [b.get("id",""), String(b.get("text","")).left(30)])))
+	check(not c.guide.is_empty() and c.guide.guide == "learn line capture" and (c.guide.chips as Array).is_empty(),
+		"guide idle: Hexy's last bubble is the line, no chip %s" % str((c.bubbles as Array).map(func(b): return [b.get("id",""), String(b.get("text","")).left(30)])))
 	check(not c.labels.has("learn"), "guide on 04: the chat's own 'learn' offer is not a second record chip %s" % str(c.labels))
-	m.face_tap({"do": "sense", "sense": "motion"}, 2010)
-	check(not fb.calls.any(func(x): return x[0] == "learn_record_start"), "a tap on motion opens its card; nothing starts by itself")
+	LearnPath.open_card(m, "motion", 2010)
+	check(not fb.calls.any(func(x): return x[0] == "learn_record_start"), "+, sense, motion, rules opens its card; nothing starts by itself")
 	g = m.guide_view()
 	check(g.phase == "ready" and g.text == "Press Do it now, then the movement" and _labels(g).is_empty(), "guide ready: '%s' %s" % [g.text, str(_labels(g))])
 	m.face_tap({"do": "rule_try"}, 2050)
@@ -248,18 +252,18 @@ func _test_guide() -> void:
 	check(fb.calls.filter(func(x): return x[0] in ["learn_record_save", "skill_bind"]).slice(-2) == [["learn_record_save", {"name": "shake"}], ["skill_bind", {"name": "shake", "then": "rhythm"}]]
 		and String(m.chat_line(5310)["text"]) == "Hexy · I learned shake.", "renamed: saved and bound; Hexy says 'I learned shake.' (%s)" % String(m.chat_line(5310)["text"]))
 	m.face_tap({"do": "sense_close"}, 5600)
-	check(m.sense_card_view().is_empty() and m.guide_view().phase == "idle", "tap outside: the card closes, the line is idle again")
+	m.face_tap({"do": "learn_stop"}, 5605)
+	check(m.sense_card_view().is_empty() and m.guide_view().phase != "ready", "tap outside: the card closes, the card's line is gone (%s)" % String(m.guide_view().phase))
 	# A sense that cannot learn yet says so, plainly.
 	# (gd4) the camera cell is read as the pose (the body cell): it says why
 	calls = fb.calls.size()
-	m.face_tap({"do": "sense", "sense": "camera"}, 5700)
-	g = m.guide_view()
-	var sh: Dictionary = m.sense_card_view().show
-	check(g.phase == "cannot" and g.text == "Camera: the camera is read as your pose: the body cell" and fb.calls.size() == calls,
-		"camera: '%s' / '%s', nothing started" % [g.text, sh.text])
-	m.face_tap({"do": "sense_close"}, 5750)
+	# (b205b) the camera is Learn's mirror now: "Which sense?" does not offer it
+	m.face_tap({"do": "ring_cell", "id": "+"}, 5700)
+	m.face_tap({"do": "practice_ask", "v": "sense"}, 5700)
+	var sh: Dictionary = {}
+	check(not _labels(m.guide_view()).has("camera") and fb.calls.size() == calls, "camera: not a sense to teach (the mirror), nothing started")
 	# (gd4) the light cell learns once its reader reads; with no reader in the tick it says so
-	m.face_tap({"do": "sense", "sense": "light"}, 5760)
+	LearnPath.open_card(m, "light", 5760)
 	g = m.guide_view()
 	sh = m.sense_card_view().show
 	m.face_tap({"do": "rule_try"}, 5770)
@@ -285,7 +289,7 @@ func _test_typed_then() -> void:
 	m.ring = fb
 	_feed(m, fb, 0)
 	_at(m, 4)
-	m.face_tap({"do": "sense", "sense": "motion"}, 10)
+	LearnPath.open_card(m, "motion", 10)
 	# (build 761) THEN is always picked (hi by default): "rhythm" typed before the last try
 	for k in range(3):
 		if k == 2:
@@ -307,7 +311,7 @@ func _test_guide_allow() -> void:
 	tk.grants.body = false
 	m.update(tk, 0)
 	_at(m, 4)
-	m.face_tap({"do": "sense", "sense": "motion"}, 5)
+	LearnPath.open_card(m, "motion", 5)
 	var g: Dictionary = m.guide_view()
 	var v: Dictionary = m.sense_card_view()
 	check(g.phase == "allow" and g.text == "Hexy cannot feel motion yet · tap allow on the card" and _labels(g).is_empty() and v.status == "allow" and String(v.show.phase) == "allow",
@@ -327,14 +331,15 @@ func _test_guide_screen() -> void:
 	m.ring = fb
 	_feed(m, fb, 0)
 	_at(m, 4)
+	_feed(m, fb, 900)
 	var s: Control = _screen(m, SIZE)
 	s.call("refresh", 1000)
 	var handles: Array = HitTable.collect(s, "learn").map(func(e): return "%s %s" % [e.face, e.handle])
-	# (gd6, owner: six skill slots only) the six slots are the handles; the card road stays (sense tap)
+	# (b205b, mock v7) the ring's "+" is the handle; no slot or record handle inside the disc
 	var cells: Array = handles.filter(func(h): return h.begins_with("learn learn_slot"))
-	check(cells.size() == 6 and not handles.has("learn rec") and not handles.has("learn chip_body"),
-		"screen idle: the six skill slots are handles, no record %s" % str(cells))
-	m.face_tap({"do": "sense", "sense": "motion"}, 1100)
+	check(cells.is_empty() and handles.has("learn ring_+") and not handles.has("learn rec") and not handles.has("learn chip_body"),
+		"screen idle: the ring's + is the handle, no slot, no record %s" % str(handles))
+	LearnPath.open_card(m, "motion", 1100)
 	_feed(m, fb, 1200)
 	s.call("refresh", 1200)
 	handles = HitTable.collect(s, "learn").map(func(e): return "%s %s" % [e.face, e.handle])

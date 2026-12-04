@@ -106,7 +106,7 @@ func _run() -> void:
 	var want: Vector2 = glass.chest_point()
 	var sq: Rect2 = cube.face_square(2)
 	# (b205a3) the body fits the disc: the chest where the fitted skeleton draws it
-	var expect: Vector2 = load("res://scripts/integration/disc_fit.gd").fit_norm(0.35, 0.35 + 0.3 * LiveGlass.CHEST_DOWN, cube.centre, cube.inner, true)
+	var expect: Vector2 = load("res://ui/disc_fit.gd").fit_norm(0.35, 0.35 + 0.3 * LiveGlass.CHEST_DOWN, cube.centre, cube.inner, true)
 	check(want.distance_to(expect) < 0.5, "the chest on the glass: mirrored, fitted to Live's disc (%s vs %s)" % [str(want), str(expect)])
 	glass.step(1.0 / 60.0)
 	var one: Vector2 = glass.hexy_at()

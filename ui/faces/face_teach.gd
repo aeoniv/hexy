@@ -74,6 +74,18 @@ func build(v: Dictionary) -> void:
 	if open != "":
 		_open_take(open)
 		return
+	# (b205b, mock v7) no menu inside the cube: one practice; the choices are the ring's cells
+	var p7: Dictionary = v.get("v7", {}) if v.get("v7") is Dictionary else {}
+	if not p7.is_empty():
+		var vc: Array = _cells()
+		if p7.has("skill"):
+			if not vc.is_empty():
+				_camera(vc[0])
+				_overlay(vc, String(v.get("active", "")))
+			return
+		var told7: Dictionary = load("res://ui/faces/practice_draw.gd").draw(self, p7, false)
+		_tell7("teach_practice sign=%d target=%d ghost=%d" % [int(p7.get("sign", -1)), int(told7.target), int(told7.ghost)])
+		return
 	var cells: Array = _cells()
 	var s: float = _side() * zoom
 	var c0: Vector2 = size / 2.0 + offset
@@ -110,6 +122,15 @@ func build(v: Dictionary) -> void:
 
 func _hex(at: Vector2, s: float) -> PackedVector2Array:
 	return Frame6.hexagon_points(at, s, true)
+
+
+var _told7: String = ""
+
+
+func _tell7(t: String) -> void:
+	if t != _told7:
+		_told7 = t
+		print("hexy drawn: " + t)
 
 
 func _uv(pts: PackedVector2Array, at: Vector2, s: float) -> PackedVector2Array:

@@ -290,7 +290,8 @@ func _run() -> void:
 		var learn_handles: Array = _handles()
 		# (gd6, build 151) a recording of the old way: the centre pauses / resumes, the guide's chips pause / resume / finish
 		var lc: Array = (m.guide_view().chips as Array).map(func(c): return String(c.label))
-		check(lc.has("pause") and lc.has("finish") and learn_handles.has("learn_record_pause"),
+		# (b205b, mock v7) the disc is the mirror: pause is the chat's chip handle
+		check(lc.has("pause") and lc.has("finish") and learn_handles.has("chip_pause"),
 			"Learn %s publishes pause and stop handles" % str(phone))
 		_centres("Learn %s" % str(phone))
 	learn_tick.learn.state = "paused"
@@ -299,7 +300,7 @@ func _run() -> void:
 		s.size = phone
 		s.refresh(Clock.now_ms())
 		var rc: Array = (m.guide_view().chips as Array).map(func(c): return String(c.label))
-		check(rc.has("resume") and rc.has("finish") and _handles().has("learn_record_resume"),
+		check(rc.has("resume") and rc.has("finish") and _handles().has("chip_resume"),
 			"Learn %s publishes resume and stop handles" % str(phone))
 	learn_tick.learn.state = "finished"
 	m.card_field = "Recorded skill"
@@ -327,8 +328,9 @@ func _run() -> void:
 		s.size = phone
 		s.refresh(Clock.now_ms())
 		var teach_handles: Array = _handles()
-		check(teach_handles.any(func(h: String) -> bool: return h.begins_with("teach_cell")),
-			"Teach %s publishes the vision grid's cells %s" % [str(phone), str(teach_handles)])
+		# (b205b, mock v7) the teachables are ring cells around the disc
+		check(teach_handles.any(func(h: String) -> bool: return h.begins_with("ring_step:")) and teach_handles.has("ring_look"),
+			"Teach %s publishes the ring's cells %s" % [str(phone), str(teach_handles)])
 		_centres("Teach %s" % str(phone))
 	teach_tick["teach"] = {"skill": "wave", "step": 1, "steps": 1, "match": 0.4, "held_s": 0.0, "why": null}
 	teach_tick["teach_view"] = {"skill": "wave", "step": 1, "demo": [[0.5, 0.6, 0.7, 0.6]], "live": [[0.5, 0.5]]}
@@ -337,8 +339,8 @@ func _run() -> void:
 		s.size = phone
 		s.refresh(Clock.now_ms())
 		var practice_handles: Array = _handles()
-		check(practice_handles.any(func(h: String) -> bool: return h.begins_with("teach_cell")),
-			"Teach %s keeps the grid while a step is practised %s" % [str(phone), str(practice_handles)])
+		check(practice_handles.has("ring_look"),
+			"Teach %s keeps the ring while a step is practised %s" % [str(phone), str(practice_handles)])
 		_centres("Teach practising %s" % str(phone))
 	s.size = Vector2(412, 840)
 	s.refresh(Clock.now_ms())

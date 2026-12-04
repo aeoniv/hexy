@@ -31,7 +31,7 @@ func _init() -> void:
 
 
 ## (b205a3) disc_r > 0: the body fitted and clipped to the disc (disc_fit.gd, loaded lazily).
-const DISC_FIT: String = "res://scripts/integration/disc_fit.gd"
+const DISC_FIT: String = "res://ui/disc_fit.gd"
 var disc_c: Vector2 = Vector2.ZERO
 var disc_r: float = 0.0
 
