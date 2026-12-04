@@ -42,8 +42,7 @@ const FILL_A: float = 0.12
 const OUTLINE: float = 0.5
 ## The floating lines: how many, and how long a line stays once the next arrives.
 const LINES_SHOWN: int = 3
-## (b205a3, owner: "show one line only, the newest") floating, Hexy's own words are one line: the
-## newest said line; a card waiting for its answer and a row of chips are not lines and stay.
+## (b205a3, owner) floating: one Hexy line, the newest
 const SAID_SHOWN: int = 1
 const FADE_MS: int = 20000
 const FADE_TAIL_MS: int = 1000
@@ -152,8 +151,6 @@ func shown() -> Array[Dictionary]:
 	return out
 
 
-## The newest SAID_SHOWN plain Hexy lines kept (newest = the latest to arrive, then the latest in
-## order; not a card, not a chip row, not a person's line), the others dropped.
 func _one_said(items: Array[Dictionary]) -> Array[Dictionary]:
 	var plain_at: Array = []  # [arrived ms, index]
 	for i in range(items.size()):
