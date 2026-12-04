@@ -360,7 +360,7 @@ func _chat_whole() -> void:
 	check(room.chips().all(func(c): return (c.rect as Rect2).position.y >= -0.5), "floating: no chip cut at the top")
 	room.size = Vector2(360, 2000)
 	room.show_view({"open": false, "bubbles": bubbles}, 1.0)
-	check(room.bubbles().size() == 3, "with room enough every line stays")
+	check(room.bubbles().size() == 1 and String(room.bubbles()[0].id) == "guide:3", "(b205a3) with room enough still one Hexy line, the newest")
 	# A card waiting for its answer outlasts chips of the moment; the card that asks a word outlasts one that does not.
 	room.size = Vector2(360, 130)
 	room.show_view({"open": false, "bubbles": [

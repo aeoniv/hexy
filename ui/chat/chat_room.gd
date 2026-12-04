@@ -42,6 +42,9 @@ const FILL_A: float = 0.12
 const OUTLINE: float = 0.5
 ## The floating lines: how many, and how long a line stays once the next arrives.
 const LINES_SHOWN: int = 3
+## (b205a3, owner: "show one line only, the newest") floating, Hexy's own words are one line: the
+## newest said line; a card waiting for its answer and a row of chips are not lines and stay.
+const SAID_SHOWN: int = 1
 const FADE_MS: int = 20000
 const FADE_TAIL_MS: int = 1000
 ## A flick's speed decays by this factor each second.
@@ -142,8 +145,31 @@ func shown() -> Array[Dictionary]:
 		var a: float = line_alpha(i, all, now)
 		if a > 0.0:
 			out.append({"bubble": all[i], "alpha": a})
+	if collapsed:
+		out = _one_said(out)
 	if collapsed and out.size() > LINES_SHOWN:
 		out = out.slice(out.size() - LINES_SHOWN)
+	return out
+
+
+## The newest SAID_SHOWN plain Hexy lines kept (newest = the latest to arrive, then the latest in
+## order; not a card, not a chip row, not a person's line), the others dropped.
+func _one_said(items: Array[Dictionary]) -> Array[Dictionary]:
+	var plain_at: Array = []  # [arrived ms, index]
+	for i in range(items.size()):
+		var b: Dictionary = items[i].bubble
+		if String(b.get("side", "")) == "hexy" and not bool(b.get("them", false)) and String(b.get("text", "")) != "" 				and not bool(b.get("fold", false)) and not String(b.get("id", "")).begins_with("card:"):
+			plain_at.append([int(_seen.get(String(b.get("id", "")), 0)), i])
+	if plain_at.size() <= SAID_SHOWN:
+		return items
+	plain_at.sort_custom(func(x, y): return x[0] > y[0] or (x[0] == y[0] and x[1] > y[1]))
+	var drop: Dictionary = {}
+	for k in range(SAID_SHOWN, plain_at.size()):
+		drop[int(plain_at[k][1])] = true
+	var out: Array[Dictionary] = []
+	for i in range(items.size()):
+		if not drop.has(i):
+			out.append(items[i])
 	return out
 
 

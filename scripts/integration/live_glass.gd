@@ -204,16 +204,28 @@ func _mount() -> void:
 
 
 ## Live in front -> the body sense on; Live gone -> off again if this screen lit it.
+## (b205a3, Fold: "launch straight into Live, the mirror stayed off until I swiped away and back")
+## Live in front with the camera off asks again every SENSE_RETRY_MS (the ring or the
+## permission may not be ready on the first frame after boot).
+const SENSE_RETRY_MS: int = 1500
+var _sense_ms: int = -1000000
+
+
 func _sense(live: bool) -> void:
-	if live == _was_live:
+	var now: int = Clock.now_ms()
+	var body_up: bool = body_live != null and bool(body_live.get("on"))
+	if live and _was_live and (body_up or now - _sense_ms < SENSE_RETRY_MS):
 		return
-	_was_live = live
+	if not live and not _was_live:
+		return
 	var ring: Object = ring_of.call() if ring_of.is_valid() else null
 	if ring == null or not ring.has_method("act"):
 		return
+	_was_live = live
 	if live:
-		if body_live != null and bool(body_live.get("on")):
+		if body_up:
 			return
+		_sense_ms = now
 		var r: Dictionary = ring.call("act", "body_sense", {"on": true})
 		_lit = bool(r.get("ok", false)) and bool(r.get("on", false))
 		ProofScript.raw("remote_sense on=true ok=%s why=%s" % [str(_lit).to_lower(), String(r.get("reason", "")) if String(r.get("reason", "")) != "" else "-"])
@@ -235,12 +247,14 @@ func _process(delta: float) -> void:
 		_mount()
 		overlay.position = r.position
 		overlay.size = r.size
+		_fit_disc(r)
 		overlay.visible = true
 		overlay.queue_redraw()
 	else:
 		overlay.visible = false
 	_listen_remote()
-	_chip(up, r)
+	# (b205a3, owner) no "remote: me" tag beside the ring: the chip stays hidden, the target "me"
+	_chip(false, r)
 	if up:
 		var mm: Object = model_of.call() if model_of.is_valid() else null
 		# (b205 A3) a shape held is found by doing: its first time lands it on the ring (and
@@ -595,7 +609,22 @@ func chest_point() -> Vector2:
 	if r.size.x <= 0.0:
 		return Vector2.INF
 	var c: Vector2 = _chest
+	_fit_disc(r)
+	if float(overlay.get("disc_r")) > 0.0:
+		return r.position + OverlayScript.fit_norm(c.x, c.y, overlay.get("disc_c"), float(overlay.get("disc_r")), true)
 	return r.position + OverlayScript.at_norm(c.x, c.y, r.size, true)
+
+
+## (b205a3) The overlay's disc: the cube's Live disc (centre, inner) in the overlay's own px.
+func _fit_disc(r: Rect2) -> void:
+	var cube: Control = _cube()
+	if cube == null or overlay == null:
+		return
+	var inner: Variant = cube.get("inner")
+	var c: Variant = cube.get("centre")
+	if (inner is float or inner is int) and float(inner) > 0.0 and c is Vector2:
+		overlay.set("disc_c", (c as Vector2) - r.position)
+		overlay.set("disc_r", float(inner))
 
 
 ## The body left: the chest is forgotten (Hexy goes home).

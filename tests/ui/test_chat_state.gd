@@ -209,7 +209,7 @@ func _ui1_collapsed() -> void:
 	check(not m.chat_open and room.collapsed and s.cube.visible, "collapsed by default, under the rings")
 	check(s.chat.get_children().map(func(c): return String(c.name)) == ["Room", "Prompt", "Send"], "the band holds the room and the entry only: %s" % str(s.chat.get_children().map(func(c): return String(c.name))))
 	var inside: Array = room.bubbles().filter(func(b): return b.rect.position.y >= -0.5 and b.rect.end.y <= room.size.y + 0.5)
-	check(inside.size() >= 2, "collapsed: at least the last two bubbles show (%d)" % inside.size())
+	check(inside.size() >= 1, "collapsed: the newest line shows (b205a3: one Hexy line) (%d)" % inside.size())
 	check(s.chat.prompt.placeholder_text == "" and s.chat.prompt_touch().size.y >= 48.0, "the text field: no placeholder words, 48 dp touch")
 	check(not s.chat.send_lit(), "the send handle dim with no text")
 	s.chat.prompt.text = "hello there"
@@ -621,7 +621,7 @@ func _hm1_floating() -> void:
 	bs[3]["sub"] = ["a Hexy near"]
 	room.show_view({"open": false, "typing": false, "bubbles": bs}, 1.0)
 	var shown: Array = room.bubbles()
-	check(shown.size() == 3 and shown.map(func(b): return b.id) == ["said:2", "said:3", "said:4"], "(hm1) floating: the last three lines (%s)" % str(shown.map(func(b): return b.id)))
+	check(shown.size() == 3 and shown.map(func(b): return b.id) == ["said:1", "said:3", "said:4"], "(hm1, b205a3) floating: one Hexy line, the newest, with the people's lines (%s)" % str(shown.map(func(b): return b.id)))
 	check(shown[1].them and shown[1].rect.get_center().x < 206.0 and String(room._rows[1].subs[0]) == "a Hexy near" and room._rows[1].colour == Room.THEM,
 		"(hm1) the other person's line: left, its own colour, the sender under it")
 	check(room.font_px() == 14 and Room.RADIUS == 10.0 and Room.FILL_A <= 0.12 and Room.OUTLINE == 0.5, "(hm1) plain rounded lines: radius 10, 12% fill, 0.5 outline, 14 sp")
@@ -631,7 +631,9 @@ func _hm1_floating() -> void:
 	room.now_override = 20_500
 	room.show_view({"open": false, "typing": false, "bubbles": bs}, 1.0)
 	var ids: Array = room.bubbles().map(func(b): return b.id)
-	check(ids == ["said:0", "said:4"], "(hm1) 20 s after the next arrived a line is gone; the line with an un-acted chip stays (%s)" % str(ids))
+	check(ids == ["said:4"], "(hm1, b205a3) 20 s after the next arrived a line is gone; one Hexy line, the newest (%s)" % str(ids))
+	bs[4]["chips"] = [{"id": "drop|y|go", "label": "go", "live": true}]
+	room.show_view({"open": false, "typing": false, "bubbles": bs}, 1.0)
 	check(room.chips().size() == 1 and is_equal_approx(room.chips()[0].rect.size.y, 28.0), "(hm1) its chip a 28 dp pill under it")
 	room.show_view({"open": true, "typing": false, "bubbles": bs}, 1.0)
 	room.collapsed = false
@@ -889,7 +891,7 @@ func _idle_model_draws() -> void:
 						check(drawn.count(proof) == 1, label + ": idle frame never repeats " + words)
 					var current: PackedStringArray = HitTable.lines_of(HitTable.collect(s, s._face_name()), s.size)
 					# (gd1) on 03 / 04 the newer lines cover the guide line and its chips: the table is republished
-					check((raised or keyboard or face == 3 or face == 4 or s._hit_hash == hit_hash) and s._hit_hash == hash("\n".join(current)),
+					check((raised or keyboard or face == 3 or face == 4 or face == 6 or s._hit_hash == hit_hash) and s._hit_hash == hash("\n".join(current)),
 						label + ": chat draws with an unchanged table or republishes handles it now covers")
 					clock.advance_ms(200)
 					m.receive_chat([{"n": 6, "side": "them", "text": "first together", "who": "River"}], Clock.now_ms())

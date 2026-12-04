@@ -21,16 +21,19 @@ extends RefCounted
 ## Pure: no node, no clock of its own; a test feeds frames and times.
 
 const RemoteMap = preload("res://scripts/logic/body/remote_map.gd")
-const WAVE_MS: int = 1200
+## (b205a3) 1.5 s: the phone's pose runs at 5-9 fps, so a wave is a few frames a swing.
+const WAVE_MS: int = 1500
 const WAVE_SWINGS: int = 2
 ## A swing counts once the wrist is this far (shoulder widths) past its elbow.
-const WAVE_AMP: float = 0.15
+const WAVE_AMP: float = 0.1
 
 const HOLD_MS: int = 600
 const COOLDOWN_MS: int = 1500
 ## A hand older than this is not held any more.
 const HAND_FRESH_MS: int = 500
 const VIS_FLOOR: float = 0.5
+## (b205a3) A frame or two with no shape inside a hold (5-9 fps, one missed reading) keeps the hold.
+const GAP_MS: int = 250
 
 const NEAR: String = "near"
 const FAR: String = "far"
@@ -65,6 +68,12 @@ var _wave_ms: int = -1
 var map: Variant = null
 var _hand_shape: Dictionary = {}
 var _hand_ms: int = -1
+var _last_name: String = ""
+var _last_ms: int = -1
+## The time between readings (ms, smoothed; 0 unknown): the gap bridged is 1.6 of it, so a 30 fps
+## feed lets go at once and a 6 fps one keeps a hold through one missed reading.
+var _feed_dt: float = 0.0
+var _feed_ms: int = -1
 var _cand: String = ""
 var _cand_ms: int = -1
 var _fired_name: String = ""
@@ -90,13 +99,30 @@ static func _v(n: PackedFloat32Array, i: int) -> float:
 static func classify_pose(n: PackedFloat32Array) -> Dictionary:
 	if n.size() != 33 * 4:
 		return {}
-	var conf: float = minf(minf(_v(n, L_SH), _v(n, R_SH)), minf(_v(n, L_WR), _v(n, R_WR)))
-	if conf < VIS_FLOOR or _v(n, NOSE) < VIS_FLOOR:
+	var sh_conf: float = minf(_v(n, L_SH), _v(n, R_SH))
+	if sh_conf < VIS_FLOOR:
 		return {}
 	var ls: Vector2 = _p(n, L_SH)
 	var rs: Vector2 = _p(n, R_SH)
 	var sw: float = ls.distance_to(rs)
 	if sw < 0.04:
+		return {}
+	# (b205a3) arms raised close to the phone leave the frame at the wrists: an elbow well above
+	# its shoulder is an arm up too.
+	var lup_el: bool = _v(n, L_EL) >= VIS_FLOOR and _p(n, L_EL).y < ls.y - 0.35 * sw
+	var rup_el: bool = _v(n, R_EL) >= VIS_FLOOR and _p(n, R_EL).y < rs.y - 0.35 * sw
+	var lw_seen: bool = _v(n, L_WR) >= VIS_FLOOR
+	var rw_seen: bool = _v(n, R_WR) >= VIS_FLOOR
+	if (not lw_seen or not rw_seen or _v(n, NOSE) < VIS_FLOOR) and (lup_el or rup_el):
+		var low_l: bool = lw_seen and _p(n, L_WR).y > (ls.y + rs.y) / 2.0 + 0.3 * sw
+		var low_r: bool = rw_seen and _p(n, R_WR).y > (ls.y + rs.y) / 2.0 + 0.3 * sw
+		if lup_el and rup_el:
+			return {"name": "both_up", "conf": sh_conf}
+		if (lup_el and low_r) or (rup_el and low_l):
+			return {"name": "one_up", "conf": sh_conf}
+		return {}
+	var conf: float = minf(sh_conf, minf(_v(n, L_WR), _v(n, R_WR)))
+	if conf < VIS_FLOOR or _v(n, NOSE) < VIS_FLOOR:
 		return {}
 	var nose_y: float = _p(n, NOSE).y
 	var sh_y: float = (ls.y + rs.y) / 2.0
@@ -142,12 +168,18 @@ static func _h(h: PackedFloat32Array, i: int) -> Vector2:
 	return Vector2(h[i * 3], h[i * 3 + 1])
 
 
+## (b205a3) The landmark with its depth: a fist seen knuckles-on folds in z, not in the picture.
+static func _h3(h: PackedFloat32Array, i: int) -> Vector3:
+	return Vector3(h[i * 3], h[i * 3 + 1], h[i * 3 + 2])
+
+
 ## {name, conf} of one hand, or {} for no shape.
 static func classify_hand(h: PackedFloat32Array) -> Dictionary:
 	if h.size() != 21 * 3:
 		return {}
 	var w: Vector2 = _h(h, WRIST)
-	var palm: float = w.distance_to(_h(h, 9))
+	var w3: Vector3 = _h3(h, WRIST)
+	var palm: float = w3.distance_to(_h3(h, 9))
 	if palm < 0.01:
 		return {}
 	var ext: int = 0
@@ -155,13 +187,13 @@ static func classify_hand(h: PackedFloat32Array) -> Dictionary:
 	var margin: float = 0.0
 	var st: Array = []  # per finger: 1 out, -1 folded, 0 between
 	for f: Array in FINGERS:
-		var tip: float = w.distance_to(_h(h, int(f[2])))
-		var pip: float = w.distance_to(_h(h, int(f[1])))
+		var tip: float = w3.distance_to(_h3(h, int(f[2])))
+		var pip: float = w3.distance_to(_h3(h, int(f[1])))
 		var r: float = (tip - pip) / palm
 		if r > 0.25:
 			ext += 1
 			st.append(1)
-		elif r < 0.0:
+		elif r < 0.05:
 			fold += 1
 			st.append(-1)
 		else:
@@ -170,7 +202,7 @@ static func classify_hand(h: PackedFloat32Array) -> Dictionary:
 	var conf: float = clampf(margin / 4.0, 0.0, 1.0)
 	var t_tip: Vector2 = _h(h, THUMB[3])
 	var t_mcp: Vector2 = _h(h, THUMB[1])
-	var thumb_out: bool = t_tip.distance_to(_h(h, 5)) > 0.6 * palm
+	var thumb_out: bool = _h3(h, THUMB[3]).distance_to(_h3(h, 5)) > 0.6 * palm
 	var thumb_up: bool = thumb_out and t_tip.y < t_mcp.y - 0.5 * palm and t_tip.y < _h(h, 5).y - 0.3 * palm
 	var thumb_down: bool = thumb_out and t_tip.y > t_mcp.y + 0.5 * palm and t_tip.y > _h(h, 5).y + 0.3 * palm
 	# ok / pinch: the thumb tip on the index tip, the other three out
@@ -178,26 +210,36 @@ static func classify_hand(h: PackedFloat32Array) -> Dictionary:
 		return {"name": "ok", "conf": conf}
 	if ext == 4:
 		return {"name": "open_palm", "conf": conf}
-	if fold == 4:
+	# (b205a3) a folded hand is three folds and none out: one finger half-read is still a fist
+	if ext == 0 and fold >= 3:
 		if thumb_up:
 			return {"name": "thumbs_up", "conf": conf}
 		if thumb_down:
 			return {"name": "thumbs_down", "conf": conf}
-		if not thumb_out:
-			return {"name": "fist", "conf": conf}
-		return {}
-	if st == [1, 1, -1, -1] and not thumb_out:
+		return {"name": "fist", "conf": conf}
+	if st[0] == 1 and st[1] == 1 and st[2] != 1 and st[3] != 1 and not thumb_out:
 		return {"name": "peace", "conf": conf}
-	if st == [1, -1, -1, -1] and not thumb_out and _h(h, 8).y < w.y - palm:
+	if st[0] == 1 and st[1] != 1 and st[2] != 1 and st[3] != 1 and fold >= 2 and _h(h, 8).y < w.y - 0.5 * palm:
 		return {"name": "point_up", "conf": conf}
-	if st == [-1, -1, -1, 1] and thumb_out:
+	if st[0] != 1 and st[1] != 1 and st[2] != 1 and st[3] == 1 and thumb_out:
 		return {"name": "call_me", "conf": conf}
 	return {}
 
 
 # ── the hold ───────────────────────────────────────────────────────────────────
 
+func _reading(now_ms: int) -> void:
+	if now_ms < 0:
+		return
+	if _feed_ms >= 0 and now_ms > _feed_ms:
+		var dt: float = float(now_ms - _feed_ms)
+		_feed_dt = dt if _feed_dt <= 0.0 else lerpf(_feed_dt, dt, 0.3)
+	if now_ms != _feed_ms:
+		_feed_ms = now_ms
+
+
 func feed_pose(norm: PackedFloat32Array, now_ms: int = -1) -> void:
+	_reading(now_ms)
 	_pose_shape = classify_pose(norm)
 	if now_ms >= 0:
 		var side: int = wave_side(norm)
@@ -236,12 +278,25 @@ func waving(now_ms: int) -> bool:
 
 
 func feed_hand(lms: PackedFloat32Array, now_ms: int) -> void:
+	_reading(now_ms)
 	_hand_shape = classify_hand(lms)
 	_hand_ms = now_ms
 
 
-## The shape held now ({} none): the arms win over a hand (a far body is the deliberate one).
+## The shape held now ({} none), bridging a GAP_MS blink of no shape (5-9 fps on the phone).
 func current(now_ms: int) -> Dictionary:
+	var s: Dictionary = _current(now_ms)
+	if not s.is_empty():
+		_last_name = String(s.get("name", ""))
+		_last_ms = now_ms
+		return s
+	if _last_name != "" and now_ms - _last_ms <= mini(GAP_MS, int(1.6 * _feed_dt)):
+		return {"name": _last_name, "conf": 0.5}
+	return {}
+
+
+## The arms win over a hand (a far body is the deliberate one).
+func _current(now_ms: int) -> Dictionary:
 	if waving(now_ms):
 		return {"name": "wave", "conf": 1.0}
 	if not _pose_shape.is_empty():
