@@ -152,22 +152,7 @@ func shown() -> Array[Dictionary]:
 
 
 func _one_said(items: Array[Dictionary]) -> Array[Dictionary]:
-	var plain_at: Array = []  # [arrived ms, index]
-	for i in range(items.size()):
-		var b: Dictionary = items[i].bubble
-		if String(b.get("side", "")) == "hexy" and not bool(b.get("them", false)) and String(b.get("text", "")) != "" 				and not bool(b.get("fold", false)) and not String(b.get("id", "")).begins_with("card:"):
-			plain_at.append([int(_seen.get(String(b.get("id", "")), 0)), i])
-	if plain_at.size() <= SAID_SHOWN:
-		return items
-	plain_at.sort_custom(func(x, y): return x[0] > y[0] or (x[0] == y[0] and x[1] > y[1]))
-	var drop: Dictionary = {}
-	for k in range(SAID_SHOWN, plain_at.size()):
-		drop[int(plain_at[k][1])] = true
-	var out: Array[Dictionary] = []
-	for i in range(items.size()):
-		if not drop.has(i):
-			out.append(items[i])
-	return out
+	return load("res://ui/chat/one_line.gd").pick(items, _seen, SAID_SHOWN)
 
 
 ## The lines' rects from the top of the content, at the room's width.
