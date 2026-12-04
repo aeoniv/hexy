@@ -5,6 +5,8 @@ extends RefCounted
 ## clockwise from the top (mock7.html LAT). A cell is drawn only when something fills it; the
 ## empty ones stay as faint outlines. Pure geometry: no node, no model.
 const HexGrid = preload("res://ui/hex_grid.gd")
+const Style = preload("res://ui/style.gd")
+const Kit = preload("res://ui/kit.gd")
 
 const RING: int = 7
 const COUNT: int = 6 * RING
@@ -58,3 +60,42 @@ static func cell_at(p: Vector2, side: float) -> int:
 		if p.distance_to(cs[i]) <= side * 0.9:
 			return i
 	return -1
+
+
+## The ring drawn on the cube view `cv` (b205a2: here, loaded on first layout, off the first frame).
+## {outline: [PackedVector2Array], cells: [{pts, at, word, gold}]} in cv's px.
+static func plan(cv: Control) -> Dictionary:
+	var out: Dictionary = {"outline": [], "cells": []}
+	if not cv.call("ring_on"):
+		return out
+	var side: float = float(cv.call("ring_side"))
+	if side <= 0.0:
+		return out
+	var cs: Array = cv.call("_ring_centres", side)
+	var fill: Array = cv.call("ring_cells")
+	for i in range(cs.size()):
+		var pts: PackedVector2Array = hexagon(Vector2(cv.get("centre")) + Vector2(cs[i]), side)
+		if i < fill.size():
+			var f: Dictionary = fill[i]
+			out.cells.append({"pts": pts, "at": Vector2(cv.get("centre")) + Vector2(cs[i]), "word": String(f.get("word", "")), "gold": bool(f.get("gold", false))})
+		else:
+			out.outline.append(pts)
+	return out
+
+
+static func draw(cv: Control, layer: CanvasItem) -> void:
+	var p: Dictionary = plan(cv)
+	var w: float = Style.HAIR * float(cv.get("u"))
+	for pts: PackedVector2Array in p.outline:
+		var loop: PackedVector2Array = pts.duplicate()
+		loop.append(pts[0])
+		layer.draw_polyline(loop, Color(Style.DIM, 0.5), w, true)
+	var fs: int = Style.type_px(Style.TINY, float(cv.get("u"))) - 1
+	for c: Dictionary in p.cells:
+		var col: Color = Style.AMBER if bool(c.gold) else Style.LINE
+		layer.draw_colored_polygon(c.pts, Color(col, 0.18))
+		var loop2: PackedVector2Array = (c.pts as PackedVector2Array).duplicate()
+		loop2.append(loop2[0])
+		layer.draw_polyline(loop2, col, (Style.STRUT if bool(c.gold) else Style.LINE_W) * float(cv.get("u")), true)
+		if String(c.word) != "":
+			Kit.text_centre(layer, Vector2(c.at), String(c.word), maxi(1, fs), Style.AMBER if bool(c.gold) else Style.BRIGHT, Kit.sans())

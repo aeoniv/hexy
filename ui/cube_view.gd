@@ -1921,43 +1921,18 @@ func ring_cell_at(p: Vector2) -> int:
 	return _hex_ring().cell_at(p - centre, ring_side())
 
 
-## {outline: [PackedVector2Array], cells: [{pts, at, word, gold}]} in this control's px.
+## {outline, cells: [{pts, at, word, gold}]} in this control's px (ui/hex_ring.gd plan).
+func ring_on() -> bool:
+	return model != null and not bool(model.get("config_mode")) and is_face_state(int(model.get("state")))
+
+
 func ring_plan() -> Dictionary:
-	var out: Dictionary = {"outline": [], "cells": []}
-	if model == null or bool(model.get("config_mode")) or not is_face_state(int(model.get("state"))):
-		return out
-	var side: float = ring_side()
-	if side <= 0.0:
-		return out
-	var cs: Array[Vector2] = _ring_centres(side)
-	var fill: Array = ring_cells()
-	for i in range(cs.size()):
-		var pts: PackedVector2Array = _hex_ring().hexagon(centre + cs[i], side)
-		if i < fill.size():
-			var f: Dictionary = fill[i]
-			out.cells.append({"pts": pts, "at": centre + cs[i], "word": String(f.get("word", "")), "gold": bool(f.get("gold", false))})
-		else:
-			out.outline.append(pts)
-	return out
+	return _hex_ring().plan(self)
 
 
 func _draw_hex_ring() -> void:
 	ring_draws += 1
-	var plan: Dictionary = ring_plan()
-	var w: float = Style.HAIR * u
-	for pts: PackedVector2Array in plan.outline:
-		var loop: PackedVector2Array = pts.duplicate()
-		loop.append(pts[0])
-		ring_layer.draw_polyline(loop, Color(Style.DIM, 0.5), w, true)
-	var fs: int = Style.type_px(Style.TINY, u) - 1
-	for c: Dictionary in plan.cells:
-		var col: Color = Style.AMBER if bool(c.gold) else Style.LINE
-		ring_layer.draw_colored_polygon(c.pts, Color(col, 0.18))
-		var loop2: PackedVector2Array = (c.pts as PackedVector2Array).duplicate()
-		loop2.append(loop2[0])
-		ring_layer.draw_polyline(loop2, col, (Style.STRUT if bool(c.gold) else Style.LINE_W) * u, true)
-		if String(c.word) != "":
-			Kit.text_centre(ring_layer, Vector2(c.at), String(c.word), maxi(1, fs), Style.AMBER if bool(c.gold) else Style.BRIGHT, Kit.sans())
+	_hex_ring().draw(self, ring_layer)
 
 
 # --- (b205a2) the ring redrawn on change only; Hexy's size and place by mock v7 ---------------
