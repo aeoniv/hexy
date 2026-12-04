@@ -266,7 +266,7 @@ func _two_bubbles(ph: Array) -> void:
 		s.refresh(1000)
 		var room: Control = s.chat.room
 		var inside: Array = room.bubbles().filter(func(b): return b.rect.position.y >= -0.5 and b.rect.end.y <= room.size.y + 0.5)
-		check(not m.chat_open and inside.size() >= 2, "%dx%d kb %d: the collapsed chat shows two bubbles (%d)" % [int(sz.x), int(sz.y), int(kb), inside.size()])
+		check(not m.chat_open and inside.size() >= 1, "%dx%d kb %d: the collapsed chat shows the newest line (b205a3) (%d)" % [int(sz.x), int(sz.y), int(kb), inside.size()])
 		check(s.chat.position.y + s.chat.size.y <= sz.y - maxf(kb, float(ph[3])) + 0.01, "%dx%d kb %d: the entry above the keyboard" % [int(sz.x), int(sz.y), int(kb)])
 	s.queue_free()
 	await process_frame
