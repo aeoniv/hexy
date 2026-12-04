@@ -10,6 +10,7 @@ extends SceneTree
 ##             holding) and its chips, each routed to the existing tap; the step
 ##             card is the line while open
 
+const LearnPath = preload("res://tests/support/learn_path.gd")
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const ScreenScript = preload("res://ui/screen.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
@@ -62,9 +63,12 @@ func _test_absent() -> void:
 	s.call("refresh", 2000)
 	var f: Control = s.get("cube").get("face")
 	var cells: Array = f.get("items").filter(func(it): return it.type == "poly")
-	# (gd6 teach grid) 03 is the vision grid: the centre is the look cell
-	check(cells.size() >= 1 and m.face_view(3).line == ScreenModel.NO_RECORDS
-		and String(f.hit_at(f.size / 2.0).get("kind", "")) == "look", "absent 03 (gd6): the vision grid, the centre is the look cell; words remain in model")
+	# (b205b, mock v7) 03 opens on one practice (the journey's step): no grid inside the disc; the
+	# teachables, the look cell among them, are cells on the ring
+	m.ring_refresh()
+	var ids: Array = LearnPath.ring_ids(m)
+	check(cells.is_empty() and m.face_view(3).line == ScreenModel.NO_RECORDS and String(ids[0]).begins_with("step:") and ids.has("look")
+		and f.hit_at(f.size / 2.0).is_empty(), "absent 03 (b205b): the practice, no grid inside; the ring holds the step and look; words remain in model (%s)" % str(ids))
 	var card: Dictionary = m.card_view()
 	# (gd6) the birth is asked on opening and stays pending: the one line the stream may hold
 	var said: Array = (s.get("model").call("stream_view") as Array).filter(func(d): return not String(d.get("text", "")).begins_with("When were you born?"))
@@ -187,17 +191,17 @@ func _test_guide() -> void:
 	_at(m, 3)
 	_feed(m, fb, 1000)
 	var g: Dictionary = m.guide_view()
-	# (gd6, build 736) the ready hint was said again on every redraw: no line, the handle stays
-	check(g.phase == "ready" and g.text == "" and _labels(g) == ["practise"],
-		"guide ready: no hint line, its practise handle kept '%s' %s" % [g.text, str(_labels(g))])
+	# (b205b, mock v7) the journey's step is the line; the held skill is a ring cell, its tap the practise
+	check(g.phase == "practice" and String(g.text).ends_with("Match me, hold.") and _labels(g).is_empty() and LearnPath.ring_ids(m).has("skill:|wave"),
+		"guide: the step's line, no chip; wave on the ring '%s' %s" % [g.text, str(LearnPath.ring_ids(m))])
 	var bubbles: Array = m.chat_view(1000).bubbles
 	check(not bubbles.any(func(b): return String(b.id).begins_with("guide:3:ready")), "guide ready: no bubble repeated in the chat")
 	var labels: Array = []
 	for b in bubbles:
 		labels.append_array((b.chips as Array).map(func(x): return String(x.label)))
 	check(not labels.any(func(l): return String(l).begins_with("teach ") or l == "learn"), "guide on 03: no second teach / learn offer %s" % str(labels))
-	m.chip_pressed("guide|practise", 1100)
-	check(fb.calls[-1] == ["teach_practice_start", {"skill": "wave"}], "chip practise -> teach_practice_start wave")
+	LearnPath.teach_cell(m, "skill:|wave", 1100)
+	check(fb.calls[-1] == ["teach_practice_start", {"skill": "wave"}], "ring cell wave -> teach_practice_start wave")
 	_feed(m, fb, 1200)
 	g = m.guide_view()
 	check(g.phase == "practising" and g.text == "Copy the movement Hexy shows · wave step 1 of 2" and _labels(g) == ["done", "skip"],
@@ -233,16 +237,16 @@ func _test_guide_empty_offer() -> void:
 	tk.skills = []
 	m.update(tk, 0)
 	_at(m, 3)
+	# (b205b, mock v7) nothing recorded: Teach still opens on the journey's step (no empty screen)
 	var g: Dictionary = m.guide_view()
-	check(g.phase == "empty" and g.text == "Nothing to practise yet. Learn a movement first, or take one from a Hexy near." and _labels(g) == ["learn"],
-		"guide empty: '%s' %s" % [g.text, str(_labels(g))])
-	m.chip_pressed("guide|learn", 10)
-	check(m.state == 4, "chip learn -> 04 Learn")
+	check(g.phase == "practice" and not LearnPath.ring_ids(m).any(func(i): return String(i).begins_with("skill:")),
+		"no skill held: the step's practice, no skill cell '%s'" % g.text)
 	tk.peers = [{"id": "fab-b2", "name": "hexy-b2", "linked": true, "skills": ["sway"]}]
 	m.update(tk, 20)
 	_at(m, 3)
+	m.ring_refresh()
+	check(LearnPath.ring_ids(m).has("skill:fab-b2|sway"), "a Hexy near offers sway: its cell on the ring %s" % str(LearnPath.ring_ids(m)))
+	LearnPath.teach_cell(m, "skill:fab-b2|sway", 30)
+	check(fb.calls[-1] == ["skill_request", {"peer": "fab-b2", "name": "sway"}], "the offer's cell -> skill_request from the Hexy near")
 	g = m.guide_view()
-	check(g.phase == "offer" and g.text == "hexy-b2 offers sway · tap take to learn it from them" and _labels(g) == ["take"],
-		"guide offer: '%s' %s" % [g.text, str(_labels(g))])
-	m.chip_pressed("guide|take", 30)
-	check(fb.calls[-1] == ["skill_request", {"peer": "fab-b2", "name": "sway"}], "chip take -> skill_request from the Hexy near")
+	check(g.phase == "offer" and _labels(g) == ["take"], "asked: Teach's own offer line, take '%s' %s" % [g.text, str(_labels(g))])

@@ -13,6 +13,7 @@ extends SceneTree
 ##   leave     teaching, then another face: stopped (learn_switch .. to=none)
 ##   rounds    three covers of light: the skill saved, the slot "learned" with a level arc
 
+const LearnPath = preload("res://tests/support/learn_path.gd")
 const Ring = preload("res://scripts/integration/ring.gd")
 const ActionsScript = preload("res://scripts/integration/actions.gd")
 const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
@@ -114,14 +115,12 @@ func _proof(prefix: String) -> Array:
 
 ## The face drawn from the model now; a click at slot `id` (or the centre, "") through hit_at.
 func _click(m: Object, id: String) -> Dictionary:
-	_face.show_view(m.face_view(4), 1.0)
-	var p: Vector2 = _face.size / 2.0
-	if id != "":
-		var ids: Array = (m.face_view(4).slots as Array).map(func(s): return String(s.id))
-		p = _face.slot_at(ids.find(id))
-	var a: Dictionary = _face.hit_at(p)
-	m.face_tap(a, _t)
-	return a
+	# (b205b, mock v7) a sense opens from the ring's "+" -> sense -> its chip; "" is the stop
+	if id == "":
+		m.face_tap({"do": "learn_stop"}, _t)
+		return {}
+	LearnPath.open_slot(m, id, _t)
+	return {"id": id}
 
 
 func _slot(m: Object, id: String) -> Dictionary:
@@ -137,21 +136,10 @@ func _test(ring: Object, m: Object) -> void:
 	var LS = load("res://scripts/integration/model/learn_slots.gd")
 	check(not str(LS.SAYS).to_lower().contains("tilt") and not str(LS.DO_NOW).to_lower().contains("tilt"), "Learn motion's words never say tilt (%s)" % String(LS.SAYS["motion"]))
 	# ring
-	_face.show_view(m.face_view(4), 1.0)
-	var slots: Array = m.face_view(4).slots
-	var c0: Vector2 = _face.size / 2.0
-	var angles_ok: bool = slots.size() == 6
-	var r0: float = _face.slot_at(0).distance_to(c0)
-	for k in range(6):
-		var d: Vector2 = _face.slot_at(k) - c0
-		var d0: Vector2 = _face.slot_at(0) - c0
-		angles_ok = angles_ok and absf(d.length() - r0) < 0.01 and absf(fposmod(rad_to_deg(d.angle() - d0.angle()) + 0.5, 60.0) - 0.5) < 0.01
-	var acts: Array = _face.hits.map(func(h): return h.action)
-	check(angles_ok and acts.filter(func(a): return a.do == "learn_slot").size() == 6 and acts.filter(func(a): return a.do == "learn_stop").size() == 1
-		and acts.size() == 7,
-		"Teach's structure: six cells 60 deg apart around the centre, one click each, nothing else (%d hits)" % acts.size())
-	check(slots.map(func(s): return String(s.id)) == ["motion", "light", "mic", "body", "baro", "loc"] and slots.all(func(s): return s.id == "body" or s.state == "empty"),
-		"the six senses, all empty at first")
+	# (b205b, mock v7) no slot menu inside the disc: the capture and the ring's "+"
+	m.ring_refresh()
+	check(not (m.face_view(4).get("v7", {}) as Dictionary).is_empty() and LearnPath.ring_ids(m) == ["+"], "Learn opens on the capture, + on the ring")
+	check(["motion", "light", "mic", "baro", "loc"].all(func(i): return _slot(m, i).state == "empty"), "the senses, all empty at first")
 	check(not _face.items.any(func(it): return it.type == "rect"), "no rectangles on the face")
 	# idle
 	_run(ring, 1.2, "open", m)
@@ -163,9 +151,8 @@ func _test(ring: Object, m: Object) -> void:
 	var g: Dictionary = m.guide_view()
 	check(a.get("id") == "light" and String(g.text) == "Cover the top of the phone and I answer it. Tap teach." and (g.chips as Array).map(func(c): return c.label) == ["teach", "rules", "more"],
 		"one click on light: one sentence, teach / rules / more (%s)" % str(g))
-	_face.show_view(m.face_view(4), 1.0)
-	check(String(m.face_view(4).focus.id) == "light" and String(m.face_view(4).focus.target) != "" and _face.hit_at(_face.size / 2.0).get("how", "") == "teach",
-		"selected: the light reading and its target in the centre area; the centre is teach (%s)" % str(m.face_view(4).focus))
+	check(String(m.face_view(4).focus.id) == "light" and String(m.face_view(4).focus.target) != "",
+		"selected: the light reading and its target (%s)" % str(m.face_view(4).focus))
 	check(_proof("learn_slot id=light state=empty").size() == 1, "learn_slot id=light state=empty")
 	# teach
 	m.guide_pressed("teach", _t)
@@ -175,8 +162,6 @@ func _test(ring: Object, m: Object) -> void:
 	check(m.sense_card_view().is_empty() and String(m.face_view(4).focus.phase) == "armed" and String(m.guide_view().text).begins_with("Cover the top of the phone now"),
 		"the card stays folded; the focus counts down; Hexy: '%s'" % String(m.guide_view().text))
 	check(String(_slot(m, "light").state) == "teaching" and int(_slot(m, "light").round) == 1, "the slot shows teaching round 1")
-	_face.show_view(m.face_view(4), 1.0)
-	check(_face.hits.any(func(h): return h.action.do == "learn_stop"), "a red stop while it runs")
 	_run(ring, 1.2, "open", m)
 	check(String(_proof("learn_pipes")[-1]) == "hexy proof: learn_pipes active=light sensors=light,near", "learn_pipes active=light sensors=light,near")
 	# switch
@@ -225,11 +210,3 @@ func _test(ring: Object, m: Object) -> void:
 	m.guide_pressed("forget", _t)
 	_run(ring, 1.2, "open", m)
 	check(String(_slot(m, "light").state) == "empty", "forget runs: the slot empty again")
-	# more: the next six senses on the same six cells, back again
-	m.face_tap({"do": "sense_close"}, _t)
-	check(String(m.guide_view().text).begins_with("Tap a sense") and (m.guide_view().chips as Array).map(func(c): return c.label) == ["more"], "nothing selected: 'Tap a sense', the more chip")
-	m.guide_pressed("more", _t)
-	check((m.face_view(4).slots as Array).map(func(x): return String(x.id)) == ["near", "peer", "clock", "camera", "words"]
-		and (m.guide_view().chips as Array).map(func(c): return c.label) == ["back"], "more: the next senses, a back chip")
-	m.guide_pressed("back", _t)
-	check(String(m.face_view(4).slots[0].id) == "motion", "back: the first six")

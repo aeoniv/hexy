@@ -37,6 +37,15 @@ func slot_at(k: int) -> Vector2:
 
 
 func build(v: Dictionary) -> void:
+	# (b205b, mock v7) the capture: the ring with its ticks and your mirror; no honeycomb inside
+	var p7: Dictionary = v.get("v7", {}) if v.get("v7") is Dictionary else {}
+	if not p7.is_empty():
+		var t7: Dictionary = load("res://ui/faces/practice_draw.gd").draw(self, p7, true)
+		var w7: String = "learn_capture caught=%d/%d ghost=%d" % [int(p7.get("caught", 0)), int(t7.get("ticks", 0)), int(t7.ghost)]
+		if w7 != _focus_told:
+			_focus_told = w7
+			print("hexy drawn: " + w7)
+		return
 	var s: float = _side()
 	var c0: Vector2 = size / 2.0
 	var slots: Array = v.get("slots", []) if v.get("slots") is Array else []

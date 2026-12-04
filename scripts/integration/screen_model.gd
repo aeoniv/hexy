@@ -99,6 +99,8 @@ const FIRST_LINE: String = "I see you. Wave at me!"
 const LIVE_STATE: int = 2
 func _ring() -> GDScript:
 	return load(LIVE_RING_PATH)
+func _pr() -> GDScript:
+	return load("res://scripts/integration/model/practice_ring.gd")
 const Share = preload("res://scripts/integration/model/share.gd")
 const Reflect = preload("res://scripts/integration/model/reflect.gd")
 const Out = preload("res://scripts/integration/model/out.gd")
@@ -760,6 +762,8 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 	LearnBoard.step(self, now_ms)  # (b204) the sign pose held on the board
 	if state == LIVE_STATE:
 		_ring().step(self, now_ms)  # (b205) a stance held on Live sets the Sun
+	elif state == 3 or state == 4:
+		_pr().step(self, now_ms)  # (b205b) Teach's stance, Learn's capture
 	ring_refresh()  # (b205a2) the ring's cells and the gold dot, once per tick (never per frame)
 	Trigger.step(self, now_ms)  # (gd3) a bound skill Hexy saw: ask, or fire its trigger
 	# A sensed act committed on this tick: the chat line says so (its reason).
@@ -1684,6 +1688,10 @@ func guide_view(n: int = -1) -> Dictionary:
 	if k == 2:
 		var gl: Dictionary = GestureLive.guide(self)
 		return gl if not gl.is_empty() else _ring().guide(self)
+	if k == 3 or k == 4:
+		var pg: Dictionary = _pr().guide(self)
+		if not pg.is_empty():
+			return pg
 	if k == 3:
 		return Teach.guide(self)
 	if k == 4:
@@ -2702,6 +2710,8 @@ func face_view(n: int = 0) -> Dictionary:
 		# (gd6 connect, owner 2026-11-17) no sweep: a hair turning on the model's clock read nothing
 		# (every mark a reading); with no Hexy near the radar is still.
 		v["sweep"] = null
+	elif k == 3 or k == 4:
+		v["v7"] = _pr().view(self)
 	return v
 
 
@@ -2836,8 +2846,8 @@ func face_tap(a: Dictionary, now_ms: int) -> Dictionary:
 			say(String(a["text"]), now_ms)
 		"gesture_answer":
 			return GestureLive.answer(self, a.get("v") == true, now_ms)
-		"ring_cell", "ring_set", "live_settings":
-			var rr: Dictionary = _ring().tap(self, a, now_ms)
+		"ring_cell", "ring_set", "live_settings", "practice_ask":
+			var rr: Dictionary = _pr().tap(self, a, now_ms) if state == 3 or state == 4 else _ring().tap(self, a, now_ms)
 			ring_refresh()
 			return rr
 		_:
@@ -2897,12 +2907,14 @@ var _waiting_now: bool = false
 
 
 func ring_refresh() -> void:
-	_ring_cells_now = _ring().cells(self) if state == LIVE_STATE else []
+	_ring_cells_now = _ring().cells(self) if state == LIVE_STATE else (_pr().cells(self) if state == 3 or state == 4 else [])
+	if not has_meta("learned_count"):
+		_pr().learn_count(self)
 	_waiting_now = has_meta("ring_found_ms") and state != LIVE_STATE and _ring().waiting(self)
 
 
 func ring_cells() -> Array:
-	return _ring_cells_now if state == LIVE_STATE else []
+	return _ring_cells_now if state >= LIVE_STATE and state <= 4 else []
 
 
 ## The menu cube's gold dot: another face has something waiting.

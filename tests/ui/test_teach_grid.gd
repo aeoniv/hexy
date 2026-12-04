@@ -231,28 +231,20 @@ func _test_camera_frames() -> void:
 	mk.free()
 
 
-## (build 149) the tap path used on the phone: the face's hit_at -> model.face_tap.
+## (build 149; b205b, mock v7) the tap path used on the phone: the vision skills are ring cells
+## around the disc -> model.face_tap ring_cell.
 func _test_face_taps() -> void:
 	var m = Model.new()
 	m.update({}, 0)
 	m.go(3, 5)
-	var f = Face.new()
-	f.size = Vector2(232, 232)
 	for step: String in ["find", "loom"]:
-		f.show_view(m.face_view(3), 1.0)
-		var at: Vector2 = Vector2.ZERO
-		for h: Dictionary in f.hits:
-			if String(h.action.get("id", "")) == step:
-				at = (h.rect as Rect2).get_center()
-		m.face_tap(f.hit_at(at), 10)
-	f.show_view(m.face_view(3), 1.0)
-	check(String(m.face_view(3).active) == "loom", "tapping Find then Loom on the face: only Loom")
-	var hot: Array = f.items.filter(func(it: Dictionary) -> bool: return String(it.get("type", "")) == "poly" and it.get("stroke") == Kit.GOLD and float(it.get("width", 0.0)) == f.px(1.6))
-	check(hot.size() == 1, "one highlighted cell (%d)" % hot.size())
-	var stop: Dictionary = f.hit_at(f.size / 2.0)
-	m.face_tap(stop, 20)
-	check(String(m.face_view(3).active) == "", "the centre stop, tapped on the face, ends it")
-	f.free()
+		m.face_tap({"do": "ring_cell", "id": step}, 10)
+	m.ring_refresh()
+	check(String(m.face_view(3).active) == "loom", "tapping Find then Loom on the ring: only Loom")
+	var hot: Array = (m.ring_cells() as Array).filter(func(c): return bool(c.get("gold", false)) and String(c.id) in ["look", "find", "person", "motion", "loom", "room"])
+	check(hot.size() == 1 and String(hot[0].id) == "loom", "one highlighted vision cell %s" % str(hot))
+	m.face_tap({"do": "ring_cell", "id": "loom"}, 20)
+	check(String(m.face_view(3).active) == "", "Loom tapped again ends it")
 
 
 ## (build 148) STRICTLY ONE PIPE: the controller (teach_find._pipes) over a mock camera seam.

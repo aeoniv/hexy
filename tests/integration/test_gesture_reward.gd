@@ -16,6 +16,7 @@ const Features = preload("res://scripts/logic/body/gesture_features.gd")
 const GestureSkill = preload("res://scripts/integration/gesture_skill.gd")
 const RemoteMap = preload("res://scripts/logic/body/remote_map.gd")
 const Ring = preload("res://scripts/integration/ring.gd")
+const LearnPath = preload("res://tests/support/learn_path.gd")
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const Isolate = preload("res://tests/integration/support/isolate.gd")
 const Face = preload("res://ui/faces/face_learn.gd")
@@ -209,18 +210,16 @@ func _test_flow() -> void:
 	var face: Control = Face.new()
 	root.add_child(face)
 	face.size = Vector2(400, 400)
-	m.face_tap({"do": "learn_slot", "id": "body"}, t)
-	m.face_tap({"do": "learn_board", "set": "gestures"}, t)  # (b204) Body opens the sign board; the gestures are a chip away
-	face.show_view(m.face_view(4), 1.0)
-	var rv: Dictionary = m.face_view(4).get("remote", {})
-	var gl: Array = rv.get("gestures", [])
-	check(gl.size() == 18 and String(gl[-2].id) == "new" and String(gl[-1].id) == "new_pose", "Body: 16 gestures, the + new cell and (b176) the + pose cell")
-	var a: Dictionary = face.hit_at(face.gesture_at(16))
-	check(String(a.get("id", "")) == "new", "the + new cell is hit at its place")
-	m.face_tap(a, t)
+	# (b205b, mock v7) the ring's "+" asks what to teach; "move" begins a new gesture's rounds
+	m.ring_refresh()
+	check(LearnPath.ring_ids(m) == ["+"], "Learn's ring: the + cell %s" % str(LearnPath.ring_ids(m)))
+	m.face_tap({"do": "ring_cell", "id": "+"}, t)
+	var asked: Array = (m.guide_view().chips as Array).map(func(c): return String(c.label))
+	check(asked.has("move") and asked.has("pose"), "the + cell asks: move and pose among the answers %s" % str(asked))
+	m.guide_pressed("move", t)
 	var gs: RefCounted = GestureSkill.of(m)
 	gs.adaptive = false
-	check(String(gs.phase) == "armed" and String(m.guide_view().text).begins_with("Show your gesture now"), "tap + new: Hexy says show your gesture now")
+	check(String(gs.phase) == "armed" and String(m.guide_view().text).begins_with("Show your gesture now"), "+, move: Hexy says show your gesture now")
 	var none: Array = []
 	var guard: int = 0
 	while String(gs.phase) != "name" and guard < 20:
@@ -236,17 +235,22 @@ func _test_flow() -> void:
 	m.guide_pressed("vibrate", t)
 	var cs: Dictionary = RemoteMap.customs()
 	check(cs.size() == 1 and String(cs.values()[0].name) == "hello" and String(cs.values()[0].action) == "vibrate", "saved: hello -> vibrate")
-	rv = m.face_view(4).get("remote", {})
-	gl = rv.get("gestures", [])
-	check(gl.size() == 19 and String(gl[16].word) == "hello" and bool(gl[16].on) and String(gl[16].target) == "me", "the list shows hello, on, this phone")
-	m.face_tap({"do": "learn_remote", "id": String(gl[16].id)}, t)
+	# (b205b) the gesture learned fills a cell on Learn's ring (before the +); its tap opens its settings
+	m.face_tap({"do": "learn_remote", "set": "back"}, t)
+	m.set_meta("learn_slot_open", "")
+	m.ring_refresh()
+	var own_id: String = String(cs.keys()[0])
+	var rc: Array = m.ring_cells()
+	check(rc.size() == 2 and String(rc[0].id) == own_id and String(rc[0].word) == "hello" and bool(rc[0].fill) and String(rc[1].id) == "+"
+		and bool(cs[own_id].on) and String(cs[own_id].target) == "me", "the ring shows hello (on, this phone), then + %s" % str(rc))
+	m.face_tap({"do": "ring_cell", "id": own_id}, t)
 	labels = (m.guide_view().chips as Array).map(func(c): return String(c.label))
 	check(labels.has("turn off") and labels.has("friend's phone") and labels.has("forget"), "own gesture chips like a built-in: %s" % str(labels))
 	m.guide_pressed("turn off", t)
-	check(not bool(RemoteMap.load_map()[RemoteMap.CUSTOM][String(gl[16].id)].on), "turn off saved")
+	check(not bool(RemoteMap.load_map()[RemoteMap.CUSTOM][own_id].on), "turn off saved")
 	# Live: an answer chip after a fire feeds the reward
 	m.set_meta("gesture_ask", {"name": "hello", "ms": t})
-	gs.last_fire = {"id": String(gl[16].id), "name": "hello", "action": "vibrate", "window": GestureSkill.window_of(gs.rows)}
+	gs.last_fire = {"id": own_id, "name": "hello", "action": "vibrate", "window": GestureSkill.window_of(gs.rows)}
 	m.turn_until_ms = 0
 	m.go(2, t)
 	m.turn_until_ms = 0

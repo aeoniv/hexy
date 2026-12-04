@@ -219,6 +219,8 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 	return {}
 
 static func _learn_needs_body(m: Object) -> bool:
+	if (int(m.state) == 3 or int(m.state) == 4) and bool(load("res://scripts/integration/model/practice_ring.gd").wants_body(m)):
+		return true  # (b205b) Teach's stance, Learn's mirror
 	if int(m.state) != 4:
 		return false
 	if bool((load("res://scripts/integration/model/learn_board.gd") as GDScript).wants_body(m)):
