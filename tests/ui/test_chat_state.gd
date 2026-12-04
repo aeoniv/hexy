@@ -390,34 +390,21 @@ func _chips() -> void:
 	m.open_chat(1000)
 	s.refresh(1000)
 	var labels: Array = _labels(m, 1000)
-	check(labels.has("rhythm"), "an ally linked and the room's clock: the act rhythm is a chip (%s)" % str(labels))
-	check(labels.has("learn"), "a granted sense: learn is a chip")
-	check(labels.has("teach wave"), "an available skill: teach is a chip")
-	check(labels.has("open settings"), "a refused permission: open settings is a chip")
+	# (b205a2, owner via the coordinator: "one guiding line, chips only when they answer it") the
+	# generic chips (an act, learn, teach, settings) are no longer offered on the line; Allow all
+	# answers its own card
+	for gone: String in ["rhythm", "learn", "teach wave", "open settings"]:
+		check(not labels.has(gone), "no generic chip %s (%s)" % [gone, str(labels)])
 	check(labels.has("Allow all"), "a permission missing: Allow all")
 	check(not labels.has("song") and not labels.has("shot"), "an act whose seam is not ready is no chip")
 	var all_labels: String = " ".join(labels)
 	check(not all_labels.contains("_") and not all_labels.contains(":"), "a chip's words are the act's name, no key")
-	var hit: Array = s.chat.room.chips().filter(func(c): return c.label == "rhythm")
-	check(not hit.is_empty(), "the rhythm chip is drawn")
-	if not hit.is_empty():
-		_tap(s.chat.room, hit[0].rect.get_center())
-	check(backend.calls.any(func(c): return c[0] == "act_start" and c[1].get("kind") == "rhythm"), "the chip calls act_start through act(): %s" % str(backend.calls))
-	# (gd6, build 724) the room's clock goes: the clock never dims a door, the chip stays
-	# live and still calls act_start (the act starts best effort)
+	# the act's own road still works when a line proposes it (chip_pressed is the one road)
+	m.chip_pressed("act|act_start:rhythm", 1100)
+	check(backend.calls.any(func(c): return c[0] == "act_start" and c[1].get("kind") == "rhythm"), "the act's chip id still calls act_start through act(): %s" % str(backend.calls))
 	tk["room_time"] = null
 	m.update(tk, 2000)
 	s.refresh(2000)
-	var chip: Array = []
-	for b in m.chat_view(2000).bubbles:
-		for c in b.chips:
-			if String(c.label) == "rhythm":
-				chip.append(c)
-	check(chip.size() == 1 and bool(chip[0].live), "no clock: the rhythm chip stays live (%s)" % str(chip))
-	var n: int = backend.calls.size()
-	if not chip.is_empty():
-		m.chip_pressed(String(chip[0].id), 2100)
-	check(backend.calls.size() == n + 1 and backend.calls[-1][0] == "act_start", "no clock: the chip still calls act_start")
 	# An act running, mine: stop; a pack absent with a download held: no chip for a pack the phone does not hold.
 	tk["together"] = {"phase": "running", "kind": "rhythm", "by": "me1", "roster": ["me1", "p1"]}
 	m.update(tk, 4000)

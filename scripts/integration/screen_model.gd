@@ -1277,8 +1277,9 @@ func _propose(text: String, drop_id: String) -> void:
 		for o: Dictionary in _offers:
 			if String(o.key) == key and o.get("gone") != true:
 				o["anchor"] = drop_id
+				o["proposed"] = true
 				return
-		_offers.append({"key": key, "anchor": drop_id, "label": String(c.label)})
+		_offers.append({"key": key, "anchor": drop_id, "label": String(c.label), "proposed": true})
 		return
 
 
@@ -1621,8 +1622,8 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 		# (b205a2, owner via the coordinator: "one guiding line, chips only when they answer it")
 		# on every face only the chips that answer a line with a Hexy near are offered; the rest
 		# (downloads, learn, teach, leave, settings) wait for their faces' own lines
-		if not CONNECT_CHIPS.has(String(o.key)):
-			continue
+		if not CONNECT_CHIPS.has(String(o.key)) and not bool(o.get("proposed", false)) and not String(o.key).begins_with("addon_install_accept:"):
+			continue  # a chip Hexy's own line proposes answers that line: it stays
 		for b: Dictionary in bubbles:
 			if String(b.id) == String(o.anchor) and o.get("gone") != true:  # (cl2) a gone offer is hidden, not dimmed
 				(b.chips as Array).append({"id": "act|" + String(o.key), "label": String(o.label), "live": true})
