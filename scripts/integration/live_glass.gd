@@ -611,7 +611,7 @@ func chest_point() -> Vector2:
 	var c: Vector2 = _chest
 	_fit_disc(r)
 	if float(overlay.get("disc_r")) > 0.0:
-		return r.position + OverlayScript.fit_norm(c.x, c.y, overlay.get("disc_c"), float(overlay.get("disc_r")), true)
+		return r.position + load(OverlayScript.DISC_FIT).fit_norm(c.x, c.y, overlay.get("disc_c"), float(overlay.get("disc_r")), true)
 	return r.position + OverlayScript.at_norm(c.x, c.y, r.size, true)
 
 
