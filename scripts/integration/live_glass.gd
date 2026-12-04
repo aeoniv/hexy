@@ -204,9 +204,7 @@ func _mount() -> void:
 
 
 ## Live in front -> the body sense on; Live gone -> off again if this screen lit it.
-## (b205a3, Fold: "launch straight into Live, the mirror stayed off until I swiped away and back")
-## Live in front with the camera off asks again every SENSE_RETRY_MS (the ring or the
-## permission may not be ready on the first frame after boot).
+## (b205a3) Live in front, camera off: ask again every SENSE_RETRY_MS (boot)
 const SENSE_RETRY_MS: int = 1500
 var _sense_ms: int = -1000000
 
@@ -253,7 +251,7 @@ func _process(delta: float) -> void:
 	else:
 		overlay.visible = false
 	_listen_remote()
-	# (b205a3, owner) no "remote: me" tag beside the ring: the chip stays hidden, the target "me"
+	# (b205a3) no "remote: me" tag
 	_chip(false, r)
 	if up:
 		var mm: Object = model_of.call() if model_of.is_valid() else null
@@ -615,7 +613,6 @@ func chest_point() -> Vector2:
 	return r.position + OverlayScript.at_norm(c.x, c.y, r.size, true)
 
 
-## (b205a3) The overlay's disc: the cube's Live disc (centre, inner) in the overlay's own px.
 func _fit_disc(r: Rect2) -> void:
 	var cube: Control = _cube()
 	if cube == null or overlay == null:
