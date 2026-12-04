@@ -99,3 +99,32 @@ static func draw(cv: Control, layer: CanvasItem) -> void:
 		layer.draw_polyline(loop2, col, (Style.STRUT if bool(c.gold) else Style.LINE_W) * float(cv.get("u")), true)
 		if String(c.word) != "":
 			Kit.text_centre(layer, Vector2(c.at), String(c.word), maxi(1, fs), Style.AMBER if bool(c.gold) else Style.BRIGHT, Kit.sans())
+
+
+## (b205a2, mock v7) Hexy's length on `cv` (head to tail, px): riding the chest on Live, a short
+## swimmer on the S elsewhere.
+static func hexy_len(cv: Control) -> float:
+	var inner: float = float(cv.get("inner"))
+	var m: Object = cv.get("model")
+	if m != null and int(m.get("state")) == 2:
+		return inner * 0.55
+	return clampf(float(cv.call("sky_r")) * 1.6, inner * 0.5, inner * 0.8)
+
+
+## On Live Hexy rides the chest (live_glass.gd hands cv.creature_offset: the chest, else the disc's
+## centre) inside the disc, no keep-out; true when it did.
+static func live_target(cv: Control) -> bool:
+	var m: Object = cv.get("model")
+	var stage: Object = cv.get("creature_stage")
+	if m == null or int(m.get("state")) != 2 or stage == null:
+		return false
+	var c: Vector2 = cv.get("centre")
+	if stage.has_method("set_cube_keepout"):
+		stage.call("set_cube_keepout", c, 0.0)
+	if stage.has_method("set_target"):
+		var at: Vector2 = c + Vector2(cv.get("creature_offset"))
+		var lim: float = maxf(0.0, float(cv.get("inner")) - hexy_len(cv) * 0.5)
+		if at.distance_to(c) > lim:
+			at = c + (at - c).normalized() * lim
+		stage.call("set_target", at)
+	return true

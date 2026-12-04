@@ -1952,45 +1952,26 @@ func _ring_centres(side: float) -> Array[Vector2]:
 	return _ring_geo
 
 
-## What the ring shows, as one string: the layout and the cells (the model caches them per tick).
 func ring_signature() -> String:
-	if model == null or bool(model.get("config_mode")) or not is_face_state(int(model.get("state"))):
+	if not ring_on():
 		return "off"
 	return "%d|%.1f|%.1f,%.1f|%s" % [int(model.get("state")), shell_r, centre.x, centre.y, str(ring_cells())]
 
 
 func _ring_redraw_if_changed() -> void:
-	if ring_layer == null:
-		return
 	var sig: String = ring_signature()
-	if sig != _ring_sig:
+	if ring_layer != null and sig != _ring_sig:
 		_ring_sig = sig
 		ring_layer.queue_redraw()
 
 
-## Hexy's length (head to tail, px): riding the chest on Live, a short swimmer on the S elsewhere.
 func hexy_len() -> float:
-	if model != null and int(model.get("state")) == 2:
-		return inner * 0.55
-	return clampf(sky_r() * 1.6, inner * 0.5, inner * 0.8)
+	return _hex_ring().hexy_len(self)
 
 
-## The keep-out Hexy swims around off Live: the ring's outer edge, so no cell is covered.
 func hexy_keep_r() -> float:
 	return maxf(inner, shell_r) + 2.0 * u
 
 
-## On Live Hexy rides the chest (live_glass.gd hands creature_offset: the chest, else the disc's
-## centre) inside the disc; true when it did.
 func _send_live_target() -> bool:
-	if model == null or int(model.get("state")) != 2 or creature_stage == null:
-		return false
-	if creature_stage.has_method("set_cube_keepout"):
-		creature_stage.call("set_cube_keepout", centre, 0.0)
-	if creature_stage.has_method("set_target"):
-		var at: Vector2 = centre + creature_offset
-		var lim: float = maxf(0.0, inner - hexy_len() * 0.5)
-		if at.distance_to(centre) > lim:
-			at = centre + (at - centre).normalized() * lim
-		creature_stage.call("set_target", at)
-	return true
+	return _hex_ring().live_target(self)
