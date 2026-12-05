@@ -62,6 +62,8 @@ const OWN: PackedStringArray = [
 	"res://tests/body/test_static_pose.gd",  # (b204) static pose, the board, practise, forms
 	"res://tests/journey/test_journey.gd",  # (b205) the game path, Rave-wheel order
 	"res://tests/ui/test_shell_ring.gd",  # (b205) the shell ring, commands found, first contact
+	"res://tests/ui/test_ring_labels.gd",  # (b206) ring cell labels fit their hexagons
+	"res://tests/body/test_pose_rate.gd",  # (b206) ixbody/9 pose rate: GPU/CPU, lite, gating, proof line
 	"res://tests/ui/test_shell_a2.gd",  # (b205a2) ring redraw on change, camera line, no generic chips, gold dot, Hexy size
 	"res://tests/integration/test_live_a3.gd",  # (b205a3) gestures at 5-9 fps, gold cells, skeleton in the disc, one chat line
 	"res://tests/integration/test_practice_ring.gd",  # (b205b) Teach practice + Learn capture on the ring

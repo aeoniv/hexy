@@ -118,7 +118,7 @@ signal find_unknown(word: String, line: String)
 ## THE AAR THIS SCRIPT WAS WRITTEN AGAINST. Compared with the plugin's own
 ## `plugin_version()` at attach; see `scripts/seam.gd` for why a mismatch is
 ## worth a loud line and a degrade rather than a shrug.
-const NEEDS := "ixbody/8"
+const NEEDS := "ixbody/9"
 const DETECTOR := "IxBody"
 ## THE ONE DOOR TO IxBody, the same one body_sense.gd and pose_sense.gd open.
 ## Refactor R5.

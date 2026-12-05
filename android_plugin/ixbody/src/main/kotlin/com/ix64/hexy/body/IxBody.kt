@@ -4,9 +4,13 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.SystemClock
 import android.util.Log
+import android.util.Size
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
@@ -39,7 +43,7 @@ import kotlin.math.max
  * `./gradlew exportAllAars` copies this string into addons/ixbody/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixbody/8"
+const val PLUGIN_VERSION = "ixbody/9"
 
 /**
  * BODY SENSE, first slice — the front camera, seen as four words and four
@@ -115,6 +119,14 @@ class IxBody(godot: Godot) : GodotPlugin(godot) {
 		 * closed unread.
 		 */
 		const val ANALYZE_EVERY_MS = 150L
+
+		/**
+		 * (b206, pose rate) THE FRAME SIZE ASKED OF THE CAMERA: 640 x 480, the size the body
+		 * (256 px input), palm (192 px) and hand (224 px crop) models are fed from. Bigger
+		 * costs YUV->RGBA, rotation and the copy into each graph for no landmark gained;
+		 * smaller leaves a hand at arm's length too few pixels for its crop.
+		 */
+		val ANALYSIS_SIZE = Size(640, 480)
 
 		/**
 		 * A reading is sent at most this often, AND at least this often while
@@ -668,6 +680,15 @@ class IxBody(godot: Godot) : GodotPlugin(godot) {
 	fun pose_on(): Boolean = pose?.isEnabled() ?: false
 
 	/**
+	 * (ixbody/9, b206) THE POSE RATE over the last whole second:
+	 * `in=<frames> out=<bodies> ms_infer=<ms> delegate=<gpu|cpu|-> model=<full|lite|-> res=<w>x<h>`.
+	 * pose_sense.gd prints it once a second as `hexy proof: pose_rate ...`.
+	 */
+	@UsedByGodot
+	fun pose_rate(): String = pose?.rateLine()
+		?: "in=0 out=0 ms_infer=0 delegate=- model=- res=0x0"
+
+	/**
 	 * NO-OP since 2026-09-23: the gesture recogniser is gone (a frozen verdict
 	 * is never a vote). Kept so old GDScript callers do not fail the call.
 	 */
@@ -813,6 +834,12 @@ class IxBody(godot: Godot) : GodotPlugin(godot) {
 					// Latest frame only. The graph is the bottleneck and a
 					// queued frame is a stale answer to "is somebody there".
 					.setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+					// (b206) 640 x 480 asked for by name, never a sensor-sized frame; see ANALYSIS_SIZE
+					.setResolutionSelector(ResolutionSelector.Builder()
+						.setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+						.setResolutionStrategy(ResolutionStrategy(ANALYSIS_SIZE,
+							ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
+						.build())
 					.setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
 					// CameraX rotates in its own JNI helper; doing it here
 					// allocated and threw away a full-frame bitmap per frame
@@ -960,8 +987,17 @@ class IxBody(godot: Godot) : GodotPlugin(godot) {
 		try {
 			if (!running) return
 			val now = SystemClock.uptimeMillis()
-			if (now - lastAnalyzeMs < ANALYZE_EVERY_MS) return
-			lastAnalyzeMs = now
+			// (b206, pose rate) THE FACE KEEPS ITS 150 MS; THE BODY DOES NOT WAIT FOR IT. With the
+			// pose lane on, every camera frame is looked at and handed to whichever pose graph is
+			// free (IxPose.wantsFrame), so the body rate is the graphs' own, not 1000/150 = 6.7.
+			// A frame neither the face nor a free graph wants is closed unread, before any copy.
+			val p = pose
+			val poseOn = p != null && p.isEnabled()
+			if (poseOn) p!!.noteFrame(proxy.width, proxy.height)
+			val faceDue = now - lastAnalyzeMs >= ANALYZE_EVERY_MS
+			val poseDue = poseOn && p!!.wantsFrame(now)
+			if (!faceDue && !poseDue) return
+			if (faceDue) lastAnalyzeMs = now
 			val bitmap = proxy.toBitmap()
 			// THE PICTURE RIDES THE FRAME THE GRAPH IS ALREADY HOLDING, and it
 			// is taken BEFORE the graph is asked so a slow inference cannot
@@ -969,7 +1005,7 @@ class IxBody(godot: Godot) : GodotPlugin(godot) {
 			// rates stay independent. Both gates, every frame — see
 			// [facePreview] and [faceHeld]: the ambient duty cycle sends
 			// nothing, ever.
-			if (facePreview && faceHeld && now - lastFaceFrameMs >= Preview.EVERY_MS) {
+			if (faceDue && facePreview && faceHeld && now - lastFaceFrameMs >= Preview.EVERY_MS) {
 				lastFaceFrameMs = now
 				val jpeg = Preview.jpeg(bitmap)
 				if (jpeg != null) {
@@ -1011,7 +1047,7 @@ class IxBody(godot: Godot) : GodotPlugin(godot) {
 				try {
 					// A frame whose generation has moved on is dropped without a
 					// word: it is a picture of a window nobody has open.
-					if (gen == generation) lm.detectAsync(image, ts)
+					if (faceDue && gen == generation) lm.detectAsync(image, ts)
 				} catch (t: Throwable) {
 					// A send into a task somebody closed underneath us is not worth
 					// a sentence — the generation already said so.
@@ -1032,7 +1068,7 @@ class IxBody(godot: Godot) : GodotPlugin(godot) {
 				// A pose lane that is off is a lane that was never built, so on
 				// every build nobody has asked for a body this is a null check and
 				// nothing else.
-				pose?.offer(image, ts, atNs)
+				if (poseDue) p?.offer(image, ts, atNs)
 			} finally {
 				image.close()
 			}

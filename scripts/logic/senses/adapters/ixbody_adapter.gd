@@ -30,7 +30,7 @@ extends PluginAdapter
 ##            is_running, look_start, find_start, find_stop, find_running,
 ##            preview_set, preview_on, face_preview_set, face_preview_on,
 ##            face_hold, face_held, pose_set, pose_on, gesture_every,
-##            pose_stats, process_video, video_running, frame_tap, torch_set, torch_on
+##            pose_stats, pose_rate, process_video, video_running, frame_tap, torch_set, torch_on
 ##   signals  face_seen(conf, smile, surprise, blink), face_gone,
 ##            face_frame(jpeg, w, h), preview_frame(jpeg),
 ##            pose_seen(at_ns, world, norm), hand_seen(side, lms),
@@ -113,7 +113,7 @@ const SINGLETON := "IxBody"
 ## The version string `scripts/core/senses.gd` was written against. Same
 ## constant, one source: a seam that disagreed with the organ would be two
 ## contracts for one aar.
-const REQUIRES := "ixbody/8"
+const REQUIRES := "ixbody/9"
 const TAG := "hexy_senses.body"
 const REAL := "mediapipe"
 const MOCK := "none"
@@ -208,6 +208,8 @@ const METHODS := {
 	"pose_on": 0,
 	"gesture_every": 1,
 	"pose_stats": 0,
+	# (ixbody/9, b206) the pose rate over the last second (pose_sense.gd prints it as a proof line)
+	"pose_rate": 0,
 	"process_video": 1,
 	"video_running": 0,
 	# (pv1) the finder's frame feed, in ixbody/4's Kotlin and missing here.

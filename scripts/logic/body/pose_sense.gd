@@ -98,7 +98,7 @@ const BodyAdapterScript = preload("res://scripts/logic/senses/adapters/body_adap
 ## THE AAR THIS SCRIPT WAS WRITTEN AGAINST. Compared with the plugin's own
 ## `plugin_version()` at attach; see `scripts/seam.gd` for why a mismatch is
 ## worth a loud line and a degrade rather than a shrug.
-const NEEDS := "ixbody/8"
+const NEEDS := "ixbody/9"
 
 ## How many numbers a body is: 33 landmarks of (x, y, z, visibility).
 const POSE_POINTS := 33
@@ -130,6 +130,15 @@ const GESTURES := [GESTURE_NONE, "open_palm", "fist", "point", "thumbs_up",
 ## would be a claim about a room nothing has seen. Sized to outlive a window and
 ## die well inside the gap.
 const STALE_MS := 3000
+
+## (b206, pose rate) THE RATE PROOF LINE, once a second while the lane is on:
+##   hexy proof: pose_rate in=<frames/s> out=<bodies/s> ms_infer=<ms> delegate=<gpu|cpu> model=<full|lite> res=<w>x<h>
+## read from the plugin's `pose_rate()` (ixbody/9); with no plugin the mock says what it can
+## (its own bodies a second, delegate=none model=mock).
+const ProofScript = preload("res://scripts/logic/floor/proof.gd")
+const RATE_EVERY_MS := 1000
+const CALL_POSE_RATE := "pose_rate"
+const RATE_KEYS: PackedStringArray = ["in", "out", "ms_infer", "delegate", "model", "res"]
 
 
 ## Whether an array is the shape a body is. Static so the check is available to
@@ -187,6 +196,9 @@ var _settles := 0
 ## What the plugin last complained about, verbatim. "" is not "fine" — it is
 ## "nothing has gone wrong yet".
 var _fault := ""
+## (b206) when the last rate line was said (-1: the window has not started), and the bodies then.
+var _rate_ms := -1
+var _rate_poses := 0
 
 ## The recorded lane, which shares nothing with the live one but this file.
 var _video_running := false
@@ -202,7 +214,56 @@ var _video_norm := PackedFloat32Array()
 
 
 func _ready() -> void:
+	set_process(_on)
 	attach()
+
+
+func _process(_delta: float) -> void:
+	rate_proof()
+
+
+## (b206) The plugin's `key=value ...` rate reading as a Dictionary; a key it did not say is "-".
+static func parse_rate(text: String) -> Dictionary:
+	var out: Dictionary = {}
+	for k: String in RATE_KEYS:
+		out[k] = "-"
+	for part: String in text.strip_edges().split(" ", false):
+		var eq: int = part.find("=")
+		if eq > 0 and RATE_KEYS.has(part.left(eq)):
+			out[part.left(eq)] = part.substr(eq + 1)
+	return out
+
+
+## (b206) The proof line's words (without the "hexy proof: " prefix), keys in RATE_KEYS order.
+static func rate_line(r: Dictionary) -> String:
+	var words: PackedStringArray = ["pose_rate"]
+	for k: String in RATE_KEYS:
+		words.append("%s=%s" % [k, str(r.get(k, "-"))])
+	return " ".join(words)
+
+
+## (b206) Says the rate line when a second has passed since the last one (the first call only
+## starts the window). Returns the line said, "" when none was. `now_ms` lets a test drive it.
+func rate_proof(now_ms: int = -1) -> String:
+	if not _on:
+		_rate_ms = -1
+		return ""
+	var now: int = now_ms if now_ms >= 0 else Clock.now_ms()
+	if _rate_ms < 0:
+		_rate_ms = now
+		_rate_poses = _poses
+		return ""
+	var span: int = now - _rate_ms
+	if span < RATE_EVERY_MS:
+		return ""
+	var r: Dictionary
+	if _android != null:
+		r = parse_rate(String(_android.call(CALL_POSE_RATE)))
+	else:
+		r = parse_rate("in=- out=%d ms_infer=- delegate=none model=mock res=0x0" % int(round(float(_poses - _rate_poses) * 1000.0 / float(span))))
+	_rate_ms = now
+	_rate_poses = _poses
+	return ProofScript.raw(rate_line(r))
 
 
 ## Finds the plugin, if there is one, and connects its signals. Idempotent, and
@@ -260,6 +321,9 @@ func set_on(want: bool) -> bool:
 	if _android != null:
 		became = bool(_android.call("pose_set", want))
 	_on = became
+	_rate_ms = -1
+	if is_inside_tree():
+		set_process(_on)
 	if not _on:
 		_forget()
 	print("pose: lane=", "on" if _on else "off")

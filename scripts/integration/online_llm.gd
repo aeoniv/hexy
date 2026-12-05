@@ -24,7 +24,7 @@ var _http: HTTPRequest = null
 
 
 const ALIAS: String = "gemini"
-const VAULT_NEEDS: String = "ixbody/8"
+const VAULT_NEEDS: String = "ixbody/9"
 ## The keystore: an object with secret_put(alias, value) / secret_get(alias) / secret_clear(alias),
 ## or null (the file). A test hands a stand-in.
 var vault: Object = null

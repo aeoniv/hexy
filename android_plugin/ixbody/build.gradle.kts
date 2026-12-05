@@ -70,6 +70,9 @@ val models = mapOf(
 		"https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
 	"pose_landmarker_full.task" to
 		"https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task",
+	// (b206, pose rate) the CPU fallback's body model (IxPose.POSE_MODEL_LITE): 5.8 MB
+	"pose_landmarker_lite.task" to
+		"https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task",
 	"hand_landmarker.task" to
 		"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task",
 	"efficientdet_lite0.tflite" to

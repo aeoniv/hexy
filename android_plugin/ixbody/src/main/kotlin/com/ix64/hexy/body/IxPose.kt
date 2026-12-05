@@ -1,10 +1,12 @@
 package com.ix64.hexy.body
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import com.google.mediapipe.framework.image.MPImage
 import com.google.mediapipe.tasks.components.containers.Landmark
 import com.google.mediapipe.tasks.core.BaseOptions
+import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.components.containers.NormalizedLandmark
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
@@ -84,12 +86,41 @@ internal class IxPose(
 		 * (tools/android/check_protobuf.py scans the APK for it).
 		 */
 		const val POSE_MODEL = "pose_landmarker_full.task"
+		/**
+		 * (b206, pose rate) THE CPU FALLBACK'S BODY MODEL. The full model is kept where the GPU
+		 * runs it; on the CPU the lite one (same 33 landmarks, same API, about a third of the
+		 * multiply-adds) keeps a mid-range phone near 12 poses a second. Absent from a build,
+		 * the full one stands in.
+		 */
+		const val POSE_MODEL_LITE = "pose_landmarker_lite.task"
 		const val HAND_MODEL = "hand_landmarker.task"
 		/** Pose landmark indices of the two wrists, the anchors a hand is sided by. */
 		const val L_WRIST = 15
 		const val R_WRIST = 16
 		/** Sampling rate for the dropped-frame warning. */
 		const val DROP_LOG_EVERY = 300L
+
+		/**
+		 * (b206, pose rate) ONE FRAME IN EACH GRAPH AT A TIME. A frame is sent to a graph only
+		 * when its last one has come back, so the graph always works on the LATEST camera frame
+		 * instead of a queue of stale ones. A result that never comes (a dropped packet) frees
+		 * the graph after this long.
+		 */
+		const val BUSY_STALE_MS = 400L
+		/** GPU faults with no result yet before the lane rebuilds itself on the CPU. */
+		const val GPU_FAULTS_TO_FALLBACK = 3L
+		/** The window the `pose_rate` reading counts over. */
+		const val RATE_WINDOW_MS = 1000L
+		/**
+		 * The crash guard: set before a GPU build, cleared by its first result or a clean
+		 * shutdown. Found still set at the next build = the GPU build took the process down
+		 * (a native fault no catch sees), and the lane stays on the CPU on this phone.
+		 */
+		const val PREFS = "ixbody_pose"
+		const val KEY_GPU_PENDING = "gpu_pending"
+		const val KEY_GPU_BAD = "gpu_bad"
+		const val DELEGATE_GPU = "gpu"
+		const val DELEGATE_CPU = "cpu"
 	}
 
 	// ------------------------------------------------------------- Live lane
@@ -130,11 +161,85 @@ internal class IxPose(
 	 * result's prune removes.
 	 */
 	private val stamps = ConcurrentHashMap<Long, Long>()
+	/** (b206) uptimeMillis each body frame went into the graph, by graph timestamp: ms_infer. */
+	private val sentAt = ConcurrentHashMap<Long, Long>()
 
 	private var poseFrames = 0L
 	private var handFrames = 0L
 	private var handMisses = 0L
 	private var dropped = 0L
+
+	// ------------------------------------------------- (b206) rate and delegate
+
+	/** Which delegate and which body model the graphs were built with ("" before a build). */
+	@Volatile private var delegate = ""
+	@Volatile private var model = ""
+	/** uptimeMillis a frame went into each graph, 0 = the graph is free. */
+	@Volatile private var poseBusySince = 0L
+	@Volatile private var handBusySince = 0L
+	/** Results so far on this build, and GPU faults before the first one. */
+	@Volatile private var results = 0L
+	@Volatile private var gpuFaults = 0L
+	@Volatile private var lastWhy = ""
+	private val prefs by lazy { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+	private val rate = Rate()
+
+	/**
+	 * THE ONE-SECOND COUNT behind `hexy proof: pose_rate`: camera frames that reached the
+	 * analyser while the lane was on (in), bodies that came out (out), the mean time a body
+	 * frame spent in the graph (ms_infer), and the frame size. Written from the analysis
+	 * thread and MediaPipe's result thread, read from Godot's: every touch is synchronised.
+	 */
+	private class Rate {
+		private var start = 0L
+		private var inN = 0
+		private var outN = 0
+		private var msSum = 0L
+		private var msN = 0
+		private var w = 0
+		private var h = 0
+		private var last = intArrayOf(0, 0, 0, 0, 0)
+
+		@Synchronized fun frame(now: Long, fw: Int, fh: Int) { roll(now); inN++; w = fw; h = fh }
+		@Synchronized fun out(now: Long) { roll(now); outN++ }
+		@Synchronized fun infer(now: Long, ms: Long) { roll(now); msSum += ms; msN++ }
+		@Synchronized fun snapshot(now: Long): IntArray { roll(now); return last.copyOf() }
+		@Synchronized fun reset() {
+			start = 0L; inN = 0; outN = 0; msSum = 0L; msN = 0; last = intArrayOf(0, 0, 0, w, h)
+		}
+
+		private fun roll(now: Long) {
+			if (start == 0L) { start = now; return }
+			val span = now - start
+			if (span < RATE_WINDOW_MS) return
+			// per second over the window that closed; a gap longer than two windows reads as zero
+			val f = if (span > 2 * RATE_WINDOW_MS) 0.0 else 1000.0 / span.toDouble()
+			last = intArrayOf((inN * f).toInt(), (outN * f).toInt(),
+				if (msN > 0 && f > 0.0) (msSum / msN).toInt() else 0, w, h)
+			start = now; inN = 0; outN = 0; msSum = 0L; msN = 0
+		}
+	}
+
+	/**
+	 * `in=<n> out=<n> ms_infer=<n> delegate=<gpu|cpu|-> model=<full|lite|-> res=<w>x<h>` over
+	 * the last whole second. GDScript (pose_sense.gd) prints it as the proof line.
+	 */
+	fun rateLine(): String {
+		val r = rate.snapshot(SystemClock.uptimeMillis())
+		return "in=${r[0]} out=${r[1]} ms_infer=${r[2]} delegate=${delegate.ifEmpty { "-" }} " +
+			"model=${model.ifEmpty { "-" }} res=${r[3]}x${r[4]}"
+	}
+
+	/** A camera frame reached the analyser while the lane is on (counted whether or not it is sent). */
+	fun noteFrame(w: Int, h: Int) {
+		if (enabled) rate.frame(SystemClock.uptimeMillis(), w, h)
+	}
+
+	/** Whether either graph would take a frame now: free, or its last frame is lost. */
+	fun wantsFrame(now: Long): Boolean =
+		enabled && (free(poseBusySince, now) || free(handBusySince, now))
+
+	private fun free(since: Long, now: Long): Boolean = since == 0L || now - since >= BUSY_STALE_MS
 
 	fun isEnabled(): Boolean = enabled
 
@@ -156,20 +261,61 @@ internal class IxPose(
 		}
 		if (!build()) return false
 		enabled = true
-		Log.i(TAG, "pose lane on — pose + hands")
+		Log.i(TAG, "pose lane on — pose + hands, delegate=$delegate model=$model")
 		return true
 	}
 
 	/** Frames a pose was found in, hands emitted, hands missed, frames dropped. */
 	fun stats(): String = "$poseFrames/$handFrames/$handMisses/$dropped"
 
+	/**
+	 * (b206) THE GRAPHS, ON THE GPU WHERE THIS PHONE HAS ONE THAT WORKS, ELSE ON THE CPU.
+	 *
+	 * The GPU first: the body and hand graphs are most of a frame's cost, and on a mid-range
+	 * Mali the GPU runs them about twice as fast as the CPU cores Godot and the camera share.
+	 * A GPU build that throws falls through to the CPU on the spot; one that took the process
+	 * down last time (the crash guard, [KEY_GPU_PENDING]) is never tried again on this phone.
+	 */
 	private fun build(): Boolean {
+		val gpuOk = try {
+			if (prefs.getBoolean(KEY_GPU_PENDING, false)) {
+				Log.w(TAG, "the last GPU build never answered — this phone stays on the CPU")
+				prefs.edit().putBoolean(KEY_GPU_BAD, true).putBoolean(KEY_GPU_PENDING, false).commit()
+			}
+			!prefs.getBoolean(KEY_GPU_BAD, false)
+		} catch (t: Throwable) { false }
+		if (gpuOk) {
+			try { prefs.edit().putBoolean(KEY_GPU_PENDING, true).commit() } catch (_: Throwable) {}
+			if (buildOn(DELEGATE_GPU)) return true
+			try {
+				prefs.edit().putBoolean(KEY_GPU_BAD, true).putBoolean(KEY_GPU_PENDING, false).commit()
+			} catch (_: Throwable) {}
+		}
+		if (buildOn(DELEGATE_CPU)) return true
+		onFault("pose model missing or unloadable: $lastWhy")
+		return false
+	}
+
+	private fun hasAsset(name: String): Boolean = try {
+		ctx.assets.open(name).use { true }
+	} catch (_: Throwable) { false }
+
+	/** Builds both graphs on one delegate; false (and both closed) when either will not build. */
+	private fun buildOn(which: String): Boolean {
+		val gpu = which == DELEGATE_GPU
+		val bodyModel = if (!gpu && hasAsset(POSE_MODEL_LITE)) POSE_MODEL_LITE else POSE_MODEL
+		val del = if (gpu) Delegate.GPU else Delegate.CPU
 		return try {
+			results = 0L
+			gpuFaults = 0L
+			poseBusySince = 0L
+			handBusySince = 0L
 			pose = PoseLandmarker.createFromOptions(ctx,
 				PoseLandmarker.PoseLandmarkerOptions.builder()
 					.setBaseOptions(BaseOptions.builder()
 						// (gd6, build 754) from the APK itself, never the purgeable asset cache
-						.setModelAssetBuffer(ModelAsset.buffer(ctx, POSE_MODEL)).build())
+						.setModelAssetBuffer(ModelAsset.buffer(ctx, bodyModel))
+						.setDelegate(del).build())
 					.setRunningMode(RunningMode.LIVE_STREAM)
 					.setNumPoses(1)
 					// THE PERSON MASK IS OFF. Under Holistic an empty mask packet
@@ -182,18 +328,52 @@ internal class IxPose(
 			hands = HandLandmarker.createFromOptions(ctx,
 				HandLandmarker.HandLandmarkerOptions.builder()
 					.setBaseOptions(BaseOptions.builder()
-						.setModelAssetBuffer(ModelAsset.buffer(ctx, HAND_MODEL)).build())
+						.setModelAssetBuffer(ModelAsset.buffer(ctx, HAND_MODEL))
+						.setDelegate(del).build())
 					.setRunningMode(RunningMode.LIVE_STREAM)
 					.setNumHands(2)
 					.setResultListener { r, _ -> onHandResult(r) }
 					.setErrorListener { e -> onGraphError("hand", e) }
 					.build())
+			delegate = which
+			model = if (bodyModel == POSE_MODEL_LITE) "lite" else "full"
+			rate.reset()
 			true
 		} catch (t: Throwable) {
-			Log.e(TAG, "pose graphs failed to build", t)
-			shutdown()
-			onFault("pose model missing or unloadable: ${ModelAsset.why(t)}")
+			Log.e(TAG, "pose graphs failed to build on $which", t)
+			lastWhy = ModelAsset.why(t)
+			closeNow()
 			false
+		}
+	}
+
+	/** Closes what a failed build left, on this thread (no frame has been sent to it). */
+	private fun closeNow() {
+		val p = pose; pose = null
+		val h = hands; hands = null
+		try { p?.close() } catch (_: Throwable) {}
+		try { h?.close() } catch (_: Throwable) {}
+	}
+
+	/**
+	 * (b206) THE GPU FAULTED BEFORE IT EVER ANSWERED: rebuild on the CPU, on the analysis
+	 * thread (the one that sends frames, so no frame is in a graph being closed), and remember
+	 * it on this phone.
+	 */
+	private fun fallBackToCpu() {
+		analysisExecutor.execute {
+			if (!enabled || delegate != DELEGATE_GPU) return@execute
+			Log.w(TAG, "GPU graphs fault with no result — rebuilding on the CPU")
+			try {
+				prefs.edit().putBoolean(KEY_GPU_BAD, true).putBoolean(KEY_GPU_PENDING, false).commit()
+			} catch (_: Throwable) {}
+			closeNow()
+			stamps.clear()
+			sentAt.clear()
+			if (!buildOn(DELEGATE_CPU)) {
+				enabled = false
+				onFault("pose model missing or unloadable: $lastWhy")
+			}
 		}
 	}
 
@@ -215,9 +395,20 @@ internal class IxPose(
 	fun offer(image: MPImage, ts: Long, atNs: Long) {
 		if (!enabled) return
 		try {
-			stamps[ts] = atNs
-			pose?.detectAsync(image, ts)
-			hands?.detectAsync(image, ts)
+			// (b206) each graph takes the frame only when its last one is back; see BUSY_STALE_MS
+			val now = SystemClock.uptimeMillis()
+			val p = pose
+			if (p != null && free(poseBusySince, now)) {
+				stamps[ts] = atNs
+				sentAt[ts] = now
+				poseBusySince = now
+				p.detectAsync(image, ts)
+			}
+			val h = hands
+			if (h != null && free(handBusySince, now)) {
+				handBusySince = now
+				h.detectAsync(image, ts)
+			}
 		} catch (t: Throwable) {
 			// A send into a task somebody closed underneath us is not worth a
 			// sentence; the null-then-close-on-this-thread order already said so.
@@ -230,6 +421,13 @@ internal class IxPose(
 		val p = pose; pose = null
 		val h = hands; hands = null
 		wrists = null
+		poseBusySince = 0L
+		handBusySince = 0L
+		sentAt.clear()
+		// A clean stop is not a GPU crash: the guard is cleared here as well as by a result.
+		if (delegate == DELEGATE_GPU && results == 0L) {
+			try { prefs.edit().putBoolean(KEY_GPU_PENDING, false).apply() } catch (_: Throwable) {}
+		}
 		// A lane that stopped has no frames in flight to stamp. Anything left
 		// here belongs to a graph nobody is going to hear from again.
 		stamps.clear()
@@ -243,8 +441,18 @@ internal class IxPose(
 	// ----------------------------------------------------------------- Results
 
 	private fun onPoseResult(result: PoseLandmarkerResult) {
+		poseBusySince = 0L
 		if (!enabled) return
-		emitPose(result)
+		val now = SystemClock.uptimeMillis()
+		val ms = result.timestampMs()
+		val sent = sentAt.remove(ms)
+		sentAt.keys.removeAll { it < ms }
+		if (sent != null) rate.infer(now, now - sent)
+		if (results++ == 0L && delegate == DELEGATE_GPU) {
+			// the GPU answered: the crash guard comes down on this phone
+			try { prefs.edit().putBoolean(KEY_GPU_PENDING, false).apply() } catch (_: Throwable) {}
+		}
+		if (emitPose(result)) rate.out(now)
 	}
 
 	/**
@@ -253,6 +461,7 @@ internal class IxPose(
 	 * model's own handedness label. A side with no hand is a miss.
 	 */
 	private fun onHandResult(result: HandLandmarkerResult) {
+		handBusySince = 0L
 		if (!enabled) return
 		val img = result.landmarks()
 		val world = result.worldLandmarks()
@@ -343,13 +552,13 @@ internal class IxPose(
 	 * numbers cross exactly as the model reported them, and whatever decides what
 	 * a low visibility is worth will decide it where it can be read.
 	 */
-	private fun emitPose(result: PoseLandmarkerResult) {
+	private fun emitPose(result: PoseLandmarkerResult): Boolean {
 		// TAKEN BEFORE THE EARLY RETURN, so an empty room's frame takes its own
 		// entry out of [stamps] with it rather than leaving one behind for the
 		// prune to sweep. A room with nobody in it is most of them.
 		val atNs = stampOf(result)
 		val world = result.worldLandmarks().firstOrNull() ?: emptyList()
-		if (world.isEmpty()) return
+		if (world.isEmpty()) return false
 		val image: List<NormalizedLandmark> = result.landmarks().firstOrNull() ?: emptyList()
 		wrists = if (image.size > R_WRIST) floatArrayOf(
 			image[L_WRIST].x(), image[L_WRIST].y(), image[R_WRIST].x(), image[R_WRIST].y()) else null
@@ -374,6 +583,7 @@ internal class IxPose(
 			}
 		} else FloatArray(0)
 		onPose(atNs, out, norm)
+		return true
 	}
 
 	/**
@@ -402,7 +612,11 @@ internal class IxPose(
 	}
 
 	private fun onGraphError(lane: String, e: RuntimeException) {
+		if (lane == "pose") poseBusySince = 0L else handBusySince = 0L
 		val n = ++dropped
+		if (delegate == DELEGATE_GPU && results == 0L && ++gpuFaults == GPU_FAULTS_TO_FALLBACK) {
+			fallBackToCpu()
+		}
 		// COUNTED AND SAID, not merely logged. A graph faulting on every frame
 		// and an empty room produce the same silence on the other side of this
 		// boundary, and silence is only allowed to mean one thing — the rule

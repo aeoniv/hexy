@@ -91,6 +91,8 @@ static func draw(cv: Control, layer: CanvasItem) -> void:
 		loop.append(pts[0])
 		layer.draw_polyline(loop, Color(Style.DIM, 0.5), w, true)
 	var fs: int = Style.type_px(Style.TINY, float(cv.get("u"))) - 1
+	var floor_px: int = Style.type_px(LABEL_FLOOR_DP, float(cv.get("u")))
+	var side: float = float(cv.call("ring_side"))
 	for c: Dictionary in p.cells:
 		var col: Color = Style.AMBER if bool(c.gold) else Style.LINE
 		if bool(c.get("fill", true)):
@@ -99,7 +101,83 @@ static func draw(cv: Control, layer: CanvasItem) -> void:
 		loop2.append(loop2[0])
 		layer.draw_polyline(loop2, col, (Style.STRUT if bool(c.gold) else Style.LINE_W) * float(cv.get("u")), true)
 		if String(c.word) != "":
-			Kit.text_centre(layer, Vector2(c.at), String(c.word), maxi(1, fs), Style.AMBER if bool(c.gold) else Style.BRIGHT, Kit.sans())
+			var lab: Dictionary = fit_label(String(c.word), side, maxi(1, fs), floor_px, Kit.sans())
+			if String(lab.text) != "":
+				Kit.text_centre(layer, Vector2(c.at), String(lab.text), int(lab.px), Style.AMBER if bool(c.gold) else Style.BRIGHT, Kit.sans())
+
+
+# ── (b206) a label inside its cell ───────────────────────────────────────────
+
+## The smallest type a cell label shrinks to (dp) before it takes a short form.
+const LABEL_FLOOR_DP: int = 6
+## Of the band's width, the share a label may use (the outline's stroke and a hair of air).
+const LABEL_USE: float = 0.92
+static var _fit_cache: Dictionary = {}
+
+
+## The width a line `px` tall keeps inside a cell of side `side`: the flat-top hexagon drawn at
+## 0.9 side is 2a wide at its waist and loses 2/sqrt3 of width per unit of height off it, so a
+## line of height h centred on the waist keeps 2a - h/sqrt3.
+static func label_room(side: float, px: int, f: Font) -> float:
+	var a: float = side * 0.9
+	var h: float = f.get_ascent(px) + f.get_descent(px)
+	return maxf(0.0, (2.0 * a - h / SQRT3) * LABEL_USE)
+
+
+## A word without its inner vowels (the first letter of each word stays): thumb -> thmb.
+static func _consonants(word: String) -> String:
+	var out: String = ""
+	var start: bool = true
+	for ch: String in word:
+		if ch == " ":
+			start = true
+			out += ch
+			continue
+		if start or not "aeiouAEIOU".contains(ch):
+			out += ch
+		start = false
+	return out
+
+
+## The forms a label may take, longest first: the word, then without inner vowels, then the
+## leading letters of that (never an ellipsis: no mark is added to a cell).
+static func short_forms(word: String) -> PackedStringArray:
+	var w: String = word.strip_edges()
+	var out := PackedStringArray([w])
+	var c: String = _consonants(w)
+	if c != w:
+		out.append(c)
+	for n in range(c.length() - 1, 0, -1):
+		var t: String = c.left(n).strip_edges()
+		if t != "" and not out.has(t):
+			out.append(t)
+	return out
+
+
+## `word` fitted inside a cell of side `side`: {text, px}. The type shrinks from `px` down to
+## `floor_px`; when the word still does not fit there, the first short form that does, at
+## `floor_px`. Cached (the ring redraws on every frame).
+static func fit_label(word: String, side: float, px: int, floor_px: int, f: Font) -> Dictionary:
+	var key: String = "%s|%.2f|%d|%d|%d" % [word, side, px, floor_px, f.get_instance_id()]
+	if _fit_cache.has(key):
+		return _fit_cache[key]
+	var lo: int = mini(maxi(1, floor_px), maxi(1, px))
+	var out: Dictionary = {}
+	var w: String = word.strip_edges()
+	for size in range(maxi(1, px), lo - 1, -1):
+		if f.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x <= label_room(side, size, f):
+			out = {"text": w, "px": size}
+			break
+	if out.is_empty():
+		out = {"text": "", "px": lo}
+		for t: String in short_forms(w):
+			if f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, lo).x <= label_room(side, lo, f):
+				out = {"text": t, "px": lo}
+				break
+	if _fit_cache.size() > 512:
+		_fit_cache.clear()
+	_fit_cache[key] = out
+	return out
 
 
 ## (b205a2, mock v7) Hexy's length on `cv` (head to tail, px): riding the chest on Live, a short

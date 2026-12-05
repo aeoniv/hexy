@@ -88,7 +88,7 @@ func _test_the_declared_surface_is_the_aars() -> void:
 	real.sort()
 	_check(String(info["version"]) == IxBodyAdapterScript.REQUIRES and real.size() >= 20,
 		"(pv1) the Kotlin in the tree is %s with %d @UsedByGodot methods" % [String(info["version"]), real.size()])
-	_check(declared == real, "METHODS is exactly ixbody/8's @UsedByGodot surface, read from the Kotlin (%s)" % str(declared))
+	_check(declared == real, "METHODS is exactly ixbody/9's @UsedByGodot surface, read from the Kotlin (%s)" % str(declared))
 	for ghost in ["face_on", "last_posture", "last_landmarks", "last_thumbnail",
 			"camera_start", "camera_stop"]:
 		_check(not IxBodyAdapterScript.METHODS.has(ghost),

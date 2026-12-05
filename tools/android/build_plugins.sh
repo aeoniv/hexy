@@ -79,6 +79,14 @@ for model in face_landmarker.task pose_landmarker_full.task hand_landmarker.task
 		echo "build_plugins: copied ixbody's $model from $BODY_SRC"
 	fi
 done
+# (b206, pose rate) the CPU fallback's lite body model, from ix64-avatar's tools/ (read only);
+# else fetchModel fetches it.
+LITE_SRC="${HEXY_POSE_LITE_SRC:-D:/GitHub/ix64-avatar/tools/pose_landmarker_lite.task}"
+if [ ! -s "$PLUG/ixbody/src/main/assets/pose_landmarker_lite.task" ] && [ -s "$LITE_SRC" ]; then
+	mkdir -p "$PLUG/ixbody/src/main/assets"
+	cp "$LITE_SRC" "$PLUG/ixbody/src/main/assets/pose_landmarker_lite.task"
+	echo "build_plugins: copied ixbody's pose_landmarker_lite.task from $LITE_SRC"
+fi
 # (port batch 4) the detector rides in ixbody's AAR again, as in the first prototype
 # (D:/GitHub/ix64-hexy android_plugin/ixbody/src/main/assets, read only); else fetchModel fetches it.
 FINDER_SRC="${HEXY_FINDER_MODEL_SRC:-D:/GitHub/ix64-hexy/android_plugin/ixbody/src/main/assets}"
