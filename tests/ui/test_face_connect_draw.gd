@@ -421,10 +421,15 @@ func _relayed_and_bands(side: float, u: float, tag: String, uu: float, c: Vector
 	check(absf(marks[0]["color"].a - 1.0) < 1e-6 and absf(marks[2]["color"].a - 0.55) < 1e-6,
 		"[%s] fresh advert is full light, six seconds old is .55, expired is absent" % tag)
 	# The relayed one is soft: halos about its mark, an arc over its wedge, a line to the Hexy it is heard through.
-	var halos: Array = _items(f, "circle").filter(func(it): return (it["c"] as Vector2).distance_to(marks[1]["c"]) < 0.01)
+	# (b205c, mock v7) each mark also carries its bond ring (the match's share; a dashed track
+	# without one), radius MARK_UNITS + 4 units: a reading of its own, not a halo
+	var bond_r: float = 7.0 * uu
+	var halos: Array = _items(f, "circle").filter(func(it): return (it["c"] as Vector2).distance_to(marks[1]["c"]) < 0.01 and absf(float(it["r"]) - bond_r) > 0.01)
 	check(halos.size() == 3, "[%s] the relayed mark is soft (two halos and its mark) and the direct one sharp" % tag)
-	var own: Array = _items(f, "circle").filter(func(it): return (it["c"] as Vector2).distance_to(marks[0]["c"]) < 0.01)
+	var own: Array = _items(f, "circle").filter(func(it): return (it["c"] as Vector2).distance_to(marks[0]["c"]) < 0.01 and absf(float(it["r"]) - bond_r) > 0.01)
 	check(own.size() == 1, "[%s] a Hexy heard directly has no halo" % tag)
+	var bonds: Array = _items(f, "circle").filter(func(it): return absf(float(it["r"]) - bond_r) < 0.01)
+	check(bonds.size() == marks.size(), "[%s] every mark carries its bond ring (%d of %d)" % [tag, bonds.size(), marks.size()])
 	var arcs: Array = _items(f, "polyline").filter(func(it): return absf(float(it["width"]) - Style.LINE_W * uu) < 0.01 and absf(it["color"].a - 0.35) < 1e-6)
 	var arc_ok: bool = arcs.size() == 1
 	if arc_ok:

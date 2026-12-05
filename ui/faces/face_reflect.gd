@@ -84,6 +84,11 @@ func build(v: Dictionary) -> void:
 	if focus != "":
 		_focus(rw, focus)
 		return
+	# (b205c, mock v7) the journey wheel: phases, steps, you, the Sun and the Moon, layers, the cast
+	var v7: Dictionary = v.get("v7", {}) if v.get("v7") is Dictionary else {}
+	if not v7.is_empty():
+		load("res://ui/faces/social_draw.gd").reflect7(self, v7)
+		return
 	# (b176, owner) the 64-gate wheel is gone: the Moon and Sun circles above and below the
 	# cube already carry the gates (ui/sky_rings.gd); their glyphs label them (cube_view.gd)
 	_hours(rw)

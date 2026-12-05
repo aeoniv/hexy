@@ -523,7 +523,7 @@ func _test_files() -> void:
 	# The frame's model (frame.gd) lives beside the eight face files: it is not a face and has no TAPS.
 	var extra: PackedStringArray = PackedStringArray()
 	for f in gd:
-		if not FACES.has(f.get_basename()) and f != "frame.gd" and f != "comb.gd" and f != "sense.gd" and f != "trigger.gd" and f != "learn_slots.gd" and f != "gesture_live.gd" and f != "learn_board.gd" and f != "live_ring.gd" and f != "practice_ring.gd":
+		if not FACES.has(f.get_basename()) and f != "frame.gd" and f != "comb.gd" and f != "sense.gd" and f != "trigger.gd" and f != "learn_slots.gd" and f != "gesture_live.gd" and f != "learn_board.gd" and f != "live_ring.gd" and f != "practice_ring.gd" and f != "social_ring.gd":
 			extra.append(f)
 	# (sh1) and comb.gd, the pattern honeycomb's readings shared by 03 and 04 (not a face, no TAPS);
 	# (gd2) and sense.gd, the sense card's readings shared by 03 and 04 (no TAPS: learn.gd answers its taps);
@@ -531,8 +531,9 @@ func _test_files() -> void:
 	# (gd6) and learn_slots.gd, the Learn slots (sense cards, gesture remote map) that learn.gd answers (no TAPS)
 	# (gd6 gesture_learn) and gesture_live.gd, Live's line after an own gesture fired (no TAPS: live.gd answers)
 	# (b205b) and practice_ring.gd, Teach's practice and Learn's capture on the ring (no TAPS: screen_model routes ring_cell)
+	# (b205c) and social_ring.gd, Connect's remote, Share's seats and ask, Reflect's wheel on the ring (no TAPS: screen_model routes them)
 	# (b204) and learn_board.gd, Learn > Body's board of the 64 sign poses (no TAPS: learn.gd answers)
-	check(gd.size() == FACES.size() + 9 and gd.has("practice_ring.gd") and gd.has("live_ring.gd") and gd.has("learn_board.gd") and gd.has("gesture_live.gd") and gd.has("frame.gd") and gd.has("comb.gd") and gd.has("sense.gd") and gd.has("trigger.gd") and gd.has("learn_slots.gd") and extra.is_empty(), "scripts/integration/model/ holds the eight face files, the frame's, comb.gd, sense.gd, trigger.gd, learn_slots.gd and gesture_live.gd (%s)" % str(gd))
+	check(gd.size() == FACES.size() + 10 and gd.has("social_ring.gd") and gd.has("practice_ring.gd") and gd.has("live_ring.gd") and gd.has("learn_board.gd") and gd.has("gesture_live.gd") and gd.has("frame.gd") and gd.has("comb.gd") and gd.has("sense.gd") and gd.has("trigger.gd") and gd.has("learn_slots.gd") and extra.is_empty(), "scripts/integration/model/ holds the eight face files, the frame's, comb.gd, sense.gd, trigger.gd, learn_slots.gd and gesture_live.gd (%s)" % str(gd))
 	var loads: Array = []
 	var shapes: Array = []
 	var model_re: RegEx = RegEx.new()

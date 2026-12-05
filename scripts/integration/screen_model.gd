@@ -101,6 +101,8 @@ func _ring() -> GDScript:
 	return load(LIVE_RING_PATH)
 func _pr() -> GDScript:
 	return load("res://scripts/integration/model/practice_ring.gd")
+func _sr() -> GDScript:
+	return load("res://scripts/integration/model/social_ring.gd")
 const Share = preload("res://scripts/integration/model/share.gd")
 const Reflect = preload("res://scripts/integration/model/reflect.gd")
 const Out = preload("res://scripts/integration/model/out.gd")
@@ -467,6 +469,7 @@ func _set_state_from(old: int, now_ms: int) -> void:
 		if state != 8:
 			dial_who = ""
 		mode_ms = now_ms
+		ring_refresh()  # (b205c) the ring shows the new face's cells at once, not a tick later
 
 
 ## (cl2, owner 2026-10-08 "cube has 6 faces!!! up, down and sides!!!!") The 3D cube in the
@@ -764,6 +767,8 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 		_ring().step(self, now_ms)  # (b205) a stance held on Live sets the Sun
 	elif state == 3 or state == 4:
 		_pr().step(self, now_ms)  # (b205b) Teach's stance, Learn's capture
+	elif state >= 5 and state <= 7:
+		_sr().step(self, now_ms)  # (b205c) Connect's hot / cold and meetings, the faces' proof
 	ring_refresh()  # (b205a2) the ring's cells and the gold dot, once per tick (never per frame)
 	Trigger.step(self, now_ms)  # (gd3) a bound skill Hexy saw: ask, or fire its trigger
 	# A sensed act committed on this tick: the chat line says so (its reason).
@@ -1685,6 +1690,19 @@ const GUIDE_CHIP: String = "guide"
 
 func guide_view(n: int = -1) -> Dictionary:
 	var k: int = state if n < 0 else n
+	var g: Dictionary = _face_guide(k)
+	# (b205c) another phone asks: yes / no in the chat on every face; a flow running with its own
+	# chips on Live, Teach or Learn (a recording, a practice) keeps its line (the gold dot still asks)
+	var ask: Dictionary = _sr().ask(self) if n < 0 or n == state else {}
+	if not ask.is_empty() and not (k >= 2 and k <= 4 and not (g.get("chips", []) as Array).is_empty()):
+		return ask
+	return g
+
+
+func _face_guide(k: int) -> Dictionary:
+	if k == 5 or k == 7:
+		# (b205c) the birth asked in the chat keeps the last line until it is answered or let go
+		return _sr().guide(self) if k == state and not birth_ask.active() else {}
 	if k == 2:
 		var gl: Dictionary = GestureLive.guide(self)
 		return gl if not gl.is_empty() else _ring().guide(self)
@@ -2712,6 +2730,8 @@ func face_view(n: int = 0) -> Dictionary:
 		v["sweep"] = null
 	elif k == 3 or k == 4:
 		v["v7"] = _pr().view(self)
+	if k >= 5 and k <= 7:
+		v["v7"] = _sr().view(self, k)  # (b205c) the disc's live thing
 	return v
 
 
@@ -2846,8 +2866,8 @@ func face_tap(a: Dictionary, now_ms: int) -> Dictionary:
 			say(String(a["text"]), now_ms)
 		"gesture_answer":
 			return GestureLive.answer(self, a.get("v") == true, now_ms)
-		"ring_cell", "ring_set", "live_settings", "practice_ask":
-			var rr: Dictionary = _pr().tap(self, a, now_ms) if state == 3 or state == 4 else _ring().tap(self, a, now_ms)
+		"ring_cell", "ring_set", "live_settings", "practice_ask", "share_ask", "rf7_phase", "rf7_layer", "rf7_why":
+			var rr: Dictionary = _pr().tap(self, a, now_ms) if state == 3 or state == 4 else (_sr().tap(self, a, now_ms) if (state >= 5 and state <= 7) or id == "share_ask" else _ring().tap(self, a, now_ms))
 			ring_refresh()
 			return rr
 		_:
@@ -2907,19 +2927,19 @@ var _waiting_now: bool = false
 
 
 func ring_refresh() -> void:
-	_ring_cells_now = _ring().cells(self) if state == LIVE_STATE else (_pr().cells(self) if state == 3 or state == 4 else [])
+	_ring_cells_now = _ring().cells(self) if state == LIVE_STATE else (_pr().cells(self) if state == 3 or state == 4 else (_sr().cells(self) if state >= 5 and state <= 7 else []))
 	if not has_meta("learned_count"):
 		_pr().learn_count(self)
-	_waiting_now = has_meta("ring_found_ms") and state != LIVE_STATE and _ring().waiting(self)
+	_waiting_now = (has_meta("ring_found_ms") and state != LIVE_STATE and _ring().waiting(self)) or _sr().waiting(self)
 
 
 func ring_cells() -> Array:
-	return _ring_cells_now if state >= LIVE_STATE and state <= 4 else []
+	return _ring_cells_now if state >= LIVE_STATE and state <= 7 else []
 
 
 ## The menu cube's gold dot: another face has something waiting.
 func waiting_elsewhere() -> bool:
-	return _waiting_now and state != LIVE_STATE
+	return _waiting_now
 
 
 ## A shape held on Live (live_glass.gd): found by doing.

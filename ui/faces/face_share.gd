@@ -145,8 +145,10 @@ func build(v: Dictionary) -> void:
 	# (share refactor, owner 2026-11-09: "other phones as named dots") no rings and no unnamed dot
 	# on Share: the board (_board) is not drawn here; Connect keeps its radar
 	# The recipients, and a line to each that has a transfer.
-	var nodes: Array = v.get("nodes", []) if v.get("nodes") is Array else []
-	var npos: Dictionary = {}
+	# (b205c, mock v7) the live stage and the seats in the disc; the acts are the ring's cells
+	var v7: Dictionary = v.get("v7", {}) if v.get("v7") is Dictionary else {}
+	var nodes: Array = v.get("nodes", []) if v.get("nodes") is Array and v7.is_empty() else []
+	var npos: Dictionary = load("res://ui/faces/social_draw.gd").share7(self, v7, modal) if not v7.is_empty() else {}
 	for i in range(nodes.size()):
 		npos[String(nodes[i]["id"])] = _node_pos(v, String(nodes[i]["id"]), i, nodes.size())
 	var transfers: Array = v.get("transfers", []) if v.get("transfers") is Array else []
@@ -170,8 +172,9 @@ func build(v: Dictionary) -> void:
 				{"do": "to", "id": String(nodes[i]["id"]), "name": String(nodes[i]["name"]), "linked": bool(nodes[i]["linked"])})
 	_dots_drawn = _dots_now.duplicate()
 	_dots_now.clear()
-	# The balance: one hexagon per coin, or the empty cell.
-	_doors(v, modal)
+	# The balance: one hexagon per coin, or the empty cell. (b205c) v7: the acts are ring cells.
+	if v7.is_empty():
+		_doors(v, modal)
 	var count: Variant = v.get("rhythm_count")
 	var mark: String = "buzz" if bool(v.get("rhythm_buzz", false)) else ("countdown %d" % int(count) if count is int else "")
 	if mark != "":

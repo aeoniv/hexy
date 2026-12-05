@@ -119,6 +119,8 @@ static func hexy_len(cv: Control) -> float:
 static func live_target(cv: Control) -> bool:
 	var m: Object = cv.get("model")
 	var stage: Object = cv.get("creature_stage")
+	if fly_to_dot(cv, m, stage):
+		return true
 	if m == null or int(m.get("state")) != 2 or stage == null:
 		return false
 	var c: Vector2 = cv.get("centre")
@@ -129,5 +131,27 @@ static func live_target(cv: Control) -> bool:
 		var lim: float = maxf(0.0, float(cv.get("inner")) - hexy_len(cv) * 0.5)
 		if at.distance_to(c) > lim:
 			at = c + (at - c).normalized() * lim
+		stage.call("set_target", at)
+	return true
+
+
+## (b205c, mock v7) Another face waits (the menu cube's gold dot: a command found, an ask from
+## another phone): Hexy flies toward the dot, around the cube's disc. The dot is the dials band's
+## (ui/dials_band.gd waiting_dot), carried into the cube view's px. True when it flies.
+static func fly_to_dot(cv: Control, m: Object, stage: Object) -> bool:
+	var on: bool = m != null and stage != null and m.has_method("waiting_elsewhere") and bool(m.call("waiting_elsewhere"))
+	if m != null and on != bool(m.get_meta("hexy_fly", false)):
+		m.set_meta("hexy_fly", on)
+		print("hexy proof: hexy_fly to=%s" % ("gold_dot" if on else "path"))
+	if not on:
+		return false
+	var dials: Object = cv.get_parent().get("dials") if cv.get_parent() != null else null
+	var wd: Dictionary = dials.call("waiting_dot") if dials is Control and (dials as Control).has_method("waiting_dot") else {}
+	if wd.is_empty():
+		return false
+	var at: Vector2 = cv.get_global_transform().affine_inverse() * ((dials as Control).get_global_transform() * Vector2(wd.c))
+	if stage.has_method("set_cube_keepout"):
+		stage.call("set_cube_keepout", Vector2(cv.get("centre")), float(cv.call("hexy_keep_r")))
+	if stage.has_method("set_target"):
 		stage.call("set_target", at)
 	return true

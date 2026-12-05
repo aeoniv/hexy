@@ -4,13 +4,12 @@ const Style = preload("res://ui/style.gd")
 ## 232 px (412 x 840, u 1) and 180 px (360 x 740, u .874), plus the old host's larger square.
 ## The face is built from the model's own view (the tick shapes of reports/wire-a.md), and a state is
 ## reached the way a person reaches it: through the face's hits and the tap ids (hit_at -> face_tap).
-##   doors     pay, rhythm, song and shot around the wallet cell;
-##             the 64 board around as plain ticks, every 8th gold; the kinds are pieces (circles) on the
-##             board, one changing line from my figure; a move = the arc from my figure to its becoming
-##   kinds     solid, outlined, dim; the chosen kind glows
-##   nodes     one per Hexy linked directly at .62 of the radius from 30 degrees; kind, node, node sends
+##   stage     (b205c, mock v7) three stage rings in the disc; the six acts are the shell's ring cells
+##             (pay, rhythm, song, shot, look, live), not doors in the disc; no board, no wallet cell
+##   kinds     solid, outlined, dim (model data; no handle)
+##   seats     me first, then one seat per Hexy linked directly on the rim; kind, seat, seat sends
 ##   transfers a line and a hexagon by the event's state (console 10)
-##   exchange  its hexagon walks node -> centre by step; confirm / refuse and retry are handles
+##   exchange  its hexagon walks seat -> centre by step; confirm / refuse and retry are handles
 ##   frame     nothing beyond the circle of radius size / 2; every hit has a tap id the model lists
 
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
@@ -123,6 +122,11 @@ func _at(side: float, units: float, deg: float) -> Vector2:
 	return Vector2(side / 2.0, side / 2.0) + Vector2(sin(a), -cos(a)) * units * side / 200.0
 
 
+## (b205c, mock v7) seat i of the stage (social_draw.gd: me at the top, then clockwise every 60 degrees).
+func _seat(f, i: int) -> Vector2:
+	return f.size / 2.0 + Vector2.from_angle(deg_to_rad(-90.0 + 60.0 * float(i))) * float(f.side()) / 2.0 * 0.89
+
+
 var _f_now = null
 func _kind_at(_side: float, _u: float, i: int) -> Vector2:
 	return _f_now.kind_at(i)
@@ -215,7 +219,6 @@ func _audit(f, tag: String) -> void:
 func _run(side: float, u: float) -> void:
 	var tag: String = "%d px" % int(side)
 	_fresh(side, u, tag)
-	_coins(side, u, tag)
 	_web(side, u, tag)
 	_kinds(side, u, tag)
 	_nodes_and_sending(side, u, tag)
@@ -227,41 +230,33 @@ func _fresh(side: float, u: float, tag: String) -> void:
 	var c: Vector2 = Vector2(side, side) / 2.0
 	var m = _model({"wallet": _wallet(0), "records": [], "peers": [], "events": []})
 	var f = _face(m, side, u, tag)
-	var cells: Array = _items(f, "poly").filter(func(it): return it["pts"].size() == 6)
-	check(cells.size() == 7, "[%s] the Share doors and wallet use one 7-cell honeycomb (%d)" % [tag, cells.size()])
-	var centre_cell: Array = cells.filter(func(it): return _near(_bbox(it).get_center(), c, 0.05))
-	check(centre_cell.size() == 1, "[%s] the wallet cell at the centre" % tag)
-	var words: Array = _words(f)
-	check(words.slice(0, 1) == ["0"] and words.slice(1) == ["pay", "start", "rhythm", "start", "song", "start", "shot", "start", "look", "start", "live", "start"], "[%s] (port batch 2: six cells) the words are the coin count and Share doors, each with its start (%s)" % [tag, str(words)])
+	# (b205c, mock v7) the acts left the disc for the shell's ring; the disc holds the stage and the seats
+	m.ring_refresh()
+	var ring: Array = (m.ring_cells() as Array).map(func(x): return String(x["id"]))
+	check(ring.size() == 6 and ring.has("rhythm") and ring.has("pay") and ring.has("song") and ring.has("shot") and ring.has("look") and ring.has("live"),
+		"[%s] the six Share acts are the ring's cells (%s)" % [tag, str(ring)])
+	check(_items(f, "poly").filter(func(it): return it["pts"].size() == 6).is_empty(), "[%s] no door honeycomb in the disc" % tag)
+	var stage: Array = _items(f, "circle").filter(func(it): return (it["c"] as Vector2).distance_to(c) < 0.01 and not bool(it["filled"]))
+	check(stage.size() == 3, "[%s] the live stage: three rings about the centre (%d)" % [tag, stage.size()])
+	var seat_ok: bool = true
+	for i in range(6):
+		seat_ok = seat_ok and _items(f, "circle").any(func(it): return _near(it["c"], _seat(f, i), 0.05))
+	check(seat_ok, "[%s] six seats on the rim, me at the top" % tag)
+	check(_words(f).is_empty(), "[%s] alone: no word in the disc (%s)" % [tag, str(_words(f))])
 	var ticks: Array = _items(f, "line").filter(func(it): return (it["b"] as Vector2).distance_to(c) > side / 2.0 * 0.91)
 	# (share refactor, owner 2026-11-09) no rings on Share: the board is not drawn here
 	check(ticks.is_empty(), "[%s] no board ring and no ticks on Share (%d)" % [tag, ticks.size()])
 	var placed: bool = true
 	for i in range(6):
 		placed = placed and f.hit_at(f.kind_at(i)).get("do", "") != "pick"
-	# (gd6, build 787, owner: the kind circles go) only the six Share cells are handles
-	check(placed and f.hits.size() == 6, "[%s] no kind handle; the six Share cells are the handles" % tag)
+	# (gd6, build 787, owner: the kind circles go) no kind handle; alone, the disc has no handle at all
+	check(placed and f.hits.is_empty(), "[%s] no kind handle; alone the disc has no handle (%d)" % [tag, f.hits.size()])
 	var m0 = _model({"X": null, "wallet": _wallet(0)})
 	var f0 = _face(m0, side, u, tag)
 	check(f0.hits.filter(func(h): return h.action.do == "pick").is_empty(), "[%s] no figure: the pieces have no square and are not drawn" % tag)
 	_f_now = f
-	var door_hit: Array = f.hits.filter(func(h): return h.action == {"do": "share_cell", "act": "rhythm"})  # (gd6 Share redesign) tap = select
-	check(door_hit.size() == 1, "[%s] rhythm has one Share door handle" % tag)
-	_f_now = f
+	check(f.hits.filter(func(h): return h.action.do == "share_cell").is_empty(), "[%s] no act door inside the disc: rhythm is a ring cell" % tag)
 	check(_items(f, "rect").is_empty(), "[%s] no rectangles" % tag)
-	var m2 = _model({"wallet": null})
-	var f2 = _face(m2, side, u, tag)
-	var dashed: Array = _items(f2, "poly").filter(func(it): return float(it["dash"]) > 0.0 and _near(_bbox(it).get_center(), c, 0.05))
-	check(dashed.size() == 1 and dashed[0]["fill"].a == 0.0, "[%s] no readable wallet: the wallet cell is dashed, nothing inside" % tag)
-
-
-func _coins(side: float, u: float, tag: String) -> void:
-	var c: Vector2 = Vector2(side, side) / 2.0
-	for n in [1, 19, 1000000]:
-		var m = _model({"wallet": _wallet(n)})
-		var f = _face(m, side, u, tag)
-		var printed: Array = _items(f, "text").filter(func(it): return it["text"] == str(n) and (it["rect"] as Rect2).get_center().distance_to(c) < side * 0.1)
-		check(printed.size() == 1, "[%s] %d coins: the exact count read in the wallet cell" % [tag, n])
 
 
 ## Share's acts keep add-ons on Live; the board's move remains a reading.
@@ -281,9 +276,12 @@ func _web(side: float, u: float, tag: String) -> void:
 	m.tick["together"] = {"phase": "offered", "kind": "rhythm", "offer": {"by": "p1", "kind": "rhythm", "act": "a1", "at": 105000}}
 	f.show_view(m.face_view(6), u)
 	_f_now = f
-	check(f.hits.any(func(h): return h.action.do == "join_offer"), "[%s] the offered rhythm has a join handle" % tag)
-	m.face_tap({"do": "join_offer"}, 6)
-	check(rec.calls.has(["act_join", {"by": "p1"}]), "[%s] the Share join handle reaches the act" % tag)
+	# (b205c, mock v7) the join is the chat's yes / no
+	var g: Dictionary = m.guide_view()
+	var chips: Array = (g.get("chips", []) as Array).map(func(x): return String(x["label"]))
+	check(chips.has("yes") and chips.has("no"), "[%s] the offered rhythm asks yes / no in the chat (%s)" % [tag, str(g)])
+	m.face_tap({"do": "share_ask", "v": true}, 6)
+	check(rec.calls.has(["act_join", {"by": "p1"}]), "[%s] the chat's yes reaches the act" % tag)
 	m.tick["together"] = {"phase": "counting", "kind": "rhythm", "count": 3, "offer": null, "buzz": false}
 	f.show_view(m.face_view(6), u)
 	check(_words(f).has("3"), "[%s] Share draws the room countdown" % tag)
@@ -320,17 +318,18 @@ func _nodes_and_sending(side: float, u: float, tag: String) -> void:
 	var extra: Dictionary = {"records": [{"name": "wave"}], "wallet": _wallet(3), "peers": [_peer("p1", 0, 1)], "events": []}
 	var m = _model(extra, rec)
 	var f = _face(m, side, u, tag)
-	# (share refactor) a named dot, filled while it is the Hexy chosen (here the only one, chosen by itself)
-	var nodes: Array = _items(f, "circle").filter(func(it): return bool(it["filled"]) and absf(float(it["r"]) - 5.0 * uu) < 0.01)
-	check(nodes.size() == 1 and _near(nodes[0]["c"], f.node_at(0, 1), 0.01), "[%s] one Hexy linked directly is one node" % tag)
-	check(f.hit_at(nodes[0]["c"]) == {"do": "to", "id": "p1", "name": "hexy-p1", "linked": true} and f.hits.size() == 7, "[%s] (port batch 2: six cells) the node is a handle for its Hexy" % tag)
+	# (b205c, mock v7) a named seat, gold-rimmed while it is the Hexy chosen (here the only one, chosen by itself)
+	var nodes: Array = [{"c": _seat(f, 1)}]
+	check(_words(f) == ["hexy-p1"] and _items(f, "circle").any(func(it): return _near(it["c"], _seat(f, 1), 0.05) and _same_rgb(it["color"], Style.AMBER)),
+		"[%s] one Hexy linked directly is one named seat, its rim gold (%s)" % [tag, str(_words(f))])
+	check(f.hit_at(nodes[0]["c"]) == {"do": "to", "id": "p1", "name": "hexy-p1", "linked": true} and f.hits.size() == 1, "[%s] the seat is a handle for its Hexy" % tag)
 	var m3 = _model({"peers": [_peer("p1", 0, 1), _peer("p2", 1, 1), _peer("p3", 2, 1), _peer("p4", 3, 2)], "wallet": _wallet(0)})
 	var f3 = _face(m3, side, u, tag)
-	var three: Array = _items(f3, "circle").filter(func(it): return absf(float(it["r"]) - 5.0 * uu) < 0.01)
+	var three: Array = f3.hits.filter(func(h): return h.action.do == "to")
 	var ok: bool = three.size() == 3
 	for i in range(mini(3, three.size())):
-		ok = ok and _near(three[i]["c"], f3.node_at(i, 3), 0.01)
-	check(ok, "[%s] three Hexys linked directly are three nodes; one heard through another has none" % tag)
+		ok = ok and _near((three[i]["rect"] as Rect2).get_center(), _seat(f3, i + 1), 0.05)
+	check(ok, "[%s] three Hexys linked directly take three seats; one heard through another has none" % tag)
 	_f_now = f
 	# A kind, then its node twice: the person's path through the face.
 	m.face_tap({"do": "pick", "kind": "skill"}, 100)
@@ -368,7 +367,7 @@ func _transfers(side: float, u: float, tag: String) -> void:
 	var base: Dictionary = {"records": [{"name": "wave"}], "wallet": _wallet(3), "peers": [_peer("p1", 0, 1)]}
 	var m = _model(base)
 	var f = _face(m, side, u, tag)
-	var node: Vector2 = f.node_at(0, 1)
+	var node: Vector2 = _seat(f, 1)
 	check(_flights(f, u).is_empty() and _line_to(f, c, node).is_empty(), "[%s] nothing sent: no line to the node, no hexagon" % tag)
 	var cases: Array = [["pending", true, 0.9, 1.0], ["delivered", false, 1.0, 1.0], ["kept", false, 1.0, 1.0], ["failed", true, 0.5, 0.72], ["refused", true, 0.5, 0.72]]
 	for cs in cases:
@@ -408,7 +407,7 @@ func _exchange(side: float, u: float, tag: String) -> void:
 	var base: Dictionary = {"records": [], "wallet": _wallet(3), "peers": [_peer("p1", 0, 1)], "events": []}
 	var m = _model(base, rec)
 	var f = _face(m, side, u, tag)
-	var node_at: Vector2 = f._node_pos(f.view, "p1", 0, 1)  # (gd6 Share redesign) its angle on the one circle
+	var node_at: Vector2 = _seat(f, 1)  # (b205c, mock v7) its seat on the stage
 	var steps: Array = [["confirm", false, null, 0.9], ["receive", false, null, 0.75], ["staged", false, null, 0.6], ["restore", false, null, 0.45], ["done", true, null, 0.3], ["failed", true, "link lost", 0.5]]
 	var walked: bool = true
 	var last: float = INF
@@ -437,7 +436,7 @@ func _exchange(side: float, u: float, tag: String) -> void:
 				walked = walked and ids == ["exch_retry"] and words.has("retry") and not words.has("confirm")
 		else:
 			var ids2: Array = f.hits.map(func(h): return String(h["action"]["do"]))
-			walked = walked and not ids2.has("exch_confirm") and not ids2.has("exch_retry") and ids2.count("pick") == 0 and ids2.count("to") == 1 and ids2.count("activity_door") + ids2.count("share_stop") + ids2.count("share_cell") == 6
+			walked = walked and not ids2.has("exch_confirm") and not ids2.has("exch_retry") and ids2.count("pick") == 0 and ids2.count("to") == 1 and ids2.count("activity_door") + ids2.count("share_stop") + ids2.count("share_cell") == 0
 	check(walked, "[%s] the exchange's hexagon walks from its node to the centre by step (confirm .9, receive .75, staged .6, restore .45, done .3; failed stops at .5); a shell with handles only while it waits for me or failed" % tag)
 	# The handles are touched like any other: through the face.
 	var e1: Dictionary = base.duplicate()

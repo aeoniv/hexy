@@ -129,6 +129,10 @@ func _exit_tree() -> void:
 
 ## Follow ring.actions.body: connect its original seams' signals once per BodyLive.
 func bind(p_body_live: Object) -> void:
+	# (b205c) Connect's remote cells send through this one sender (one seq per phone)
+	var md: Object = model_of.call() if model_of.is_valid() else null
+	if md != null and not md.has_meta("remote_send"):
+		md.set_meta("remote_send", send_remote)
 	if p_body_live == body_live:
 		return
 	_unbind()
@@ -524,10 +528,10 @@ func _mesh() -> Object:
 	return m as Object if m is Object else null
 
 
-## The action sent to the nearest linked phone: {ok, reason, to}.
-func send_remote(action: String) -> Dictionary:
+## The action sent to the nearest linked phone (or to `peer`, Connect's touched Hexy): {ok, reason, to}.
+func send_remote(action: String, peer: String = "") -> Dictionary:
 	var mesh: Object = _mesh()
-	var to: String = RemoteCmdScript.nearest_linked(mesh.call("peers") if mesh != null and mesh.has_method("peers") else null)
+	var to: String = peer if peer != "" else RemoteCmdScript.nearest_linked(mesh.call("peers") if mesh != null and mesh.has_method("peers") else null)
 	var why: String = ""
 	if to == "":
 		why = "no linked peer"

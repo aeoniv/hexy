@@ -67,6 +67,7 @@ const OWN: PackedStringArray = [
 	"res://tests/integration/test_practice_ring.gd",  # (b205b) Teach practice + Learn capture on the ring
 	"res://tests/integration/test_practice_match.gd",  # (b205b2) Teach match fair to a phone camera, ghost on target
 	"res://tests/integration/test_practice_body.gd",  # (b205b fix) Teach/Learn keep the body sense on; no on/off fight
+	"res://tests/integration/test_social_ring.gd",  # (b205c) Connect remote + meet step, Share seats + ask, Reflect wheel on the ring
 	"res://tests/integration/test_song_first_play.gd",  # (b198) the first song play plays
 	"res://tests/ui/test_radar_friend.gd",  # (b190) the friend visible on the radar
 	"res://tests/logic/lens/test_room_pin_said.gd",  # (b190) a pin said only once held  # (b190) bond quest once per peer per day

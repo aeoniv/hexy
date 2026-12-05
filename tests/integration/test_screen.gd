@@ -391,7 +391,7 @@ func _test_gestures() -> void:
 	cube.call("press", seat_at, 3000)
 	cube.call("release", seat_at, 3050)
 	# (gd6 Reflect redesign) the wheel of gates fills the disc: its own gate answers there
-	check(String(m.chat_line(3050)["text"]).begins_with("Hexy · " + String(ScreenModel.NODES["111"]["name"])) or String(m.chat_line(3050)["text"]).contains("Gate "),
+	check(String(m.chat_line(3050)["text"]).begins_with("Hexy · " + String(ScreenModel.NODES["111"]["name"])) or String(m.chat_line(3050)["text"]).contains("Gate ") or String(m.chat_line(3050)["text"]).contains("Phase 1 "),  # (b205c) the journey wheel's phase arc
 		"a tap on the top seat (Heaven, the senses) says its part's line (%s)" % m.chat_line(3050)["text"])
 	# Between the face's disc and the needs ring, half way between two seats: on nothing.
 	# (cl1) the margin outside the one disc (16 dp), half way between two seats: on nothing.
@@ -653,7 +653,8 @@ func _test_face_drops() -> void:
 		_at(m, 6)
 		s.call("refresh", 700)
 		# (b176 Share dashboard) a skill goes to a Hexy near through its pay cell (test_hit_table), not a pick-and-send drop
-		check(_face_hit(s, "share_cell") and _face_hit(s, "to"), "06 Share's cells and the recipient are reached through hits")
+		# (b205c, mock v7) Share's act cells are the shell's ring cells, the recipient a seat in the disc
+		check(_ring_hit(s, "pay") and _face_hit(s, "to"), "06 Share's cells and the recipient are reached through hits")
 		tk.events = [{"id": "incoming-one", "dir": "in", "state": "offered", "item": "wave", "peer": "peer-one", "peer_name": "Nearby"}]
 		m.update(tk, 800)
 		s.call("refresh", 800)

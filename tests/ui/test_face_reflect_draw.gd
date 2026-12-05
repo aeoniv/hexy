@@ -1,6 +1,6 @@
 extends SceneTree
 ## Reflect drawing (gd6 redesign): every case on two phones keeps its marks and targets on the disc:
-## the 64 gates, the 12 hours, the middle cast cell, words only.
+## the 64 gates, the 12 hours (b205c: the journey's 12 phases, three layer rings), the middle cast cell, words only.
 const Face = preload("res://ui/faces/face_reflect.gd")
 const Model = preload("res://scripts/integration/screen_model.gd")
 const Reflect = preload("res://scripts/integration/model/reflect.gd")
@@ -62,8 +62,9 @@ func _case(phone: Vector2, key: String) -> void:
 	f.size = Vector2(side, side)
 	f.show_view(m.face_view(7), side / 388.0)
 	var acts: Array = f.hits.map(func(h): return String(h.action.get("do", "")))
-	check(acts.count("rf_gate") == 0 and acts.count("rf_hour") == 12 and acts.count("rf_line") == 1,
-		"%s %s: (b176) no gate wheel (the Sun and Moon carry it), 12 hours, one middle cell" % [key, str(phone)])
+	# (b205c, mock v7) the journey wheel: the 12 hours are the 12 phases (two hours each), three layer rings
+	check(acts.count("rf_gate") == 0 and acts.count("rf7_phase") == 12 and acts.count("rf_line") == 1 and acts.count("rf7_layer") == 3,
+		"%s %s: (b176) no gate wheel (the Sun and Moon carry it), 12 phases, three layers, one middle cell" % [key, str(phone)])
 	var inside: bool = f.hits.all(func(h): return (h.rect as Rect2).get_center().distance_to(f.size / 2.0) <= side / 2.0)
 	check(inside, "%s %s: every target sits on the disc" % [key, str(phone)])
 	var words: bool = f.items.filter(func(it): return it["type"] == "text").all(func(it): return not String(it["text"]).contains(" "))

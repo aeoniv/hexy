@@ -334,8 +334,10 @@ func _model(rules: Callable) -> Array:
 	return [m, b, clock]
 
 
+## (b205c, mock v7) Connect's radar line and Reflect's journey line are the guide under every
+## answer once the ask is done: the last of Hexy's own lines is read above them.
 func _last_hexy(m, now: int) -> String:
-	var bs: Array = m.chat_view(now).bubbles.filter(func(x): return String(x.side) == "hexy" and String(x.text) != "")
+	var bs: Array = m.chat_view(now).bubbles.filter(func(x): return String(x.side) == "hexy" and String(x.text) != "" and not String(x.get("guide", "")).begins_with("connect line") and not String(x.get("guide", "")).begins_with("reflect line"))
 	return String(bs.back().text) if not bs.is_empty() else ""
 
 

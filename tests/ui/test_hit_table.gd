@@ -46,10 +46,10 @@ func _run() -> void:
 	s.animate(Clock.now_ms())
 	check(m.state == 7 and _lines() != first and s._hit_hash == hash("\n".join(_lines())), "the settled turn publishes Reflect")
 	var handles: Array = _handles()
-	# (gd6 Reflect redesign, build 156; meridian clock 332346a) the 12 double-hours, the six needs,
-	# the cast line, the future and past hexagrams and the eight seats are Reflect's handles
-	check(handles.filter(func(h): return h.begins_with("rf_hour_")).size() == 12, "Reflect reports the 12 meridian double-hours")
-	check(handles.filter(func(h): return h.begins_with("rf_need_")).size() == 6, "Reflect reports the six needs")
+	# (b205c, mock v7) the journey wheel: the 12 phases (the organ clock's two-hour windows), the
+	# three layer rings, the cast in the middle, the step's tasks on the ring and the eight seats
+	check(handles.filter(func(h): return h.begins_with("rf7_phase_")).size() == 12, "Reflect reports the 12 phases of the organ clock")
+	check(handles.filter(func(h): return h.begins_with("rf7_layer_")).size() == 3, "Reflect reports the three layer rings")
 	_centres("reflect")
 	check(handles.filter(func(h): return h.begins_with("seat_")).size() == 8, "all eight inner seats have reachable centres")
 	var filled: Dictionary = Fakes.nothing()
@@ -59,7 +59,7 @@ func _run() -> void:
 	for phone in [Vector2(360, 740), Vector2(720, 1605)]:
 		s.size = phone
 		s.refresh(Clock.now_ms())
-		check(_handles().has("rf_line") and _handles().has("rf_hex_future") and _handles().has("rf_hex_past"), "Reflect reports the cast line and the future and past hexagrams")
+		check(_handles().has("rf_line") and _handles().has("rf7_layer_codon") and _handles().has("ring_task:3"), "Reflect reports the cast, the layers and the step's task cell")
 		_centres("populated Reflect %s" % str(phone))
 	s.size = Vector2(412, 840)
 	m.update(Fakes.nothing(), Clock.now_ms())
@@ -101,7 +101,7 @@ func _run() -> void:
 	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
 		s.size = phone
 		s.refresh(Clock.now_ms())
-		for wanted: String in ["rf_line", "rf_hex_future", "rf_hex_past"]:
+		for wanted: String in ["rf_line", "rf7_phase_1", "ring_task:3"]:
 			check(_handles().has(wanted), "Reflect %s publishes %s" % [str(phone), wanted])
 		_centres("Reflect act %s" % str(phone))
 	s.size = Vector2(412, 840)
@@ -128,7 +128,7 @@ func _run() -> void:
 	clock.advance_ms(1000)
 	s.animate(Clock.now_ms())
 	s.refresh(Clock.now_ms())
-	check(_handles().has("to_" + peer_id.substr(0, 8)) and _handles().has("share_cell_pay") and _handles().has("share_cell_rhythm"), "Share publishes peer, pay and rhythm door handles")
+	check(_handles().has("to_" + peer_id.substr(0, 8)) and _handles().has("ring_pay") and _handles().has("ring_rhythm"), "Share publishes peer, pay and rhythm door handles")
 	var share_peer: Dictionary = peers[0].duplicate(true)
 	share_peer["skills"] = ["wave"]
 	tk["peers"] = [share_peer]
@@ -172,11 +172,11 @@ func _run() -> void:
 	m.update(tk, Clock.now_ms())
 	check(HitTable.handle_id({"do": "pay_skill", "i": 3}) == "skill_3", "pay skills have stable skill index handles")
 	s.refresh(Clock.now_ms())
-	check(_handles().has("share_cell_pay") and _handles().has("share_cell_rhythm"), "Share publishes the pay and rhythm door handles")
+	check(_handles().has("ring_pay") and _handles().has("ring_rhythm"), "Share publishes the pay and rhythm door handles")
 	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
 		s.size = phone
 		s.refresh(Clock.now_ms())
-		check(_handles().has("to_" + peer_id.substr(0, 8)) and _handles().has("share_cell_pay") and _handles().has("share_cell_rhythm"),
+		check(_handles().has("to_" + peer_id.substr(0, 8)) and _handles().has("ring_pay") and _handles().has("ring_rhythm"),
 			"Share %s publishes peer and activity doors" % str(phone))
 		_centres("Share doors %s" % str(phone))
 	s.size = Vector2(412, 840)
@@ -185,12 +185,13 @@ func _run() -> void:
 		"roster": [], "offer": {"by": peer_id, "kind": "rhythm", "act": "a1", "at": 105000}, "results": {}, "why": null}
 	m.update(tk, Clock.now_ms())
 	s.refresh(Clock.now_ms())
-	check(_handles().has("join_offer"), "Share publishes the rhythm join offer handle")
+	# (b205c, mock v7) an ask from another phone: yes / no in the chat
+	check(_handles().has("chip_yes") and _handles().has("chip_no"), "Share publishes the rhythm join offer handle")
 	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
 		s.size = phone
 		s.refresh(Clock.now_ms())
 		var share_handles: Array = _handles()
-		for wanted: String in ["to_" + peer_id.substr(0, 8), "join_offer"]:
+		for wanted: String in ["to_" + peer_id.substr(0, 8), "chip_yes"]:
 			check(share_handles.has(wanted), "Share %s publishes %s" % [str(phone), wanted])
 		_centres("Share %s" % str(phone))
 	s.size = Vector2(412, 840)
@@ -204,7 +205,7 @@ func _run() -> void:
 		tk["nodes"] = [{"id": "self", "me": true}]
 		m.update(tk, Clock.now_ms())
 		s.refresh(Clock.now_ms())
-		check(_handles().has("share_stop_song") and _handles().has("song_pause"),
+		check(_handles().has("ring_song") and _handles().has("song_pause"),
 			"Share song door and pause handle at %s" % str(phone))
 		_centres("song playing %s" % str(phone))
 		tk["together"]["song_state"] = "paused"
@@ -215,7 +216,7 @@ func _run() -> void:
 		tk["together"]["offer"] = {"by": peer_id, "kind": "song", "act": "a2", "at": 105000}
 		m.update(tk, Clock.now_ms())
 		s.refresh(Clock.now_ms())
-		check(_handles().has("join_offer"), "Share song join handle at %s" % str(phone))
+		check(_handles().has("chip_yes"), "Share song join handle at %s" % str(phone))
 		_centres("song offer %s" % str(phone))
 	tk["together"] = rhythm_together
 	if before_nodes == null:
@@ -231,12 +232,12 @@ func _run() -> void:
 	m.update(tk, Clock.now_ms())
 	m.face_tap({"do": "to", "id": peer_id, "name": "test peer", "linked": true}, Clock.now_ms())
 	s.refresh(Clock.now_ms())
-	check(_handles().has("share_cell_shot"), "Share publishes the shot door handle")
+	check(_handles().has("ring_shot"), "Share publishes the shot door handle")
 	tk["together"] = {"phase": "offered", "kind": "shot", "by": peer_id, "count": null, "go": false,
 		"roster": [], "offer": {"by": peer_id, "kind": "shot", "act": "a2", "at": 105000}, "results": {}, "why": null}
 	m.update(tk, Clock.now_ms())
 	s.refresh(Clock.now_ms())
-	check(_handles().has("join_offer"), "Share publishes the shot join offer handle")
+	check(_handles().has("chip_yes"), "Share publishes the shot join offer handle")
 	_centres("shot door and join offer")
 	var fixture_dir: String = "user://hit_table_shot"
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(fixture_dir))

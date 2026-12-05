@@ -185,10 +185,11 @@ func _test_absent() -> void:
 	var f: Control = cube.get("face")
 	var words: Array = (f.get("items") as Array).filter(func(it): return it["type"] == "text").map(func(it): return String(it["text"]))
 	words.sort()
-	# (share refactor, owner 2026-11-09 "Start / Stop") each door names its act and its one button
-	var kinds: Array = ["pay", "rhythm", "song", "shot", "look", "live", "start", "start", "start", "start", "start", "start"]  # (port batch 2) + look, live
-	kinds.sort()
-	check(words == kinds, "absent 06 draws Share's six cells, each with its start, and nothing else (%s)" % str(words))
+	# (b205c, mock v7) the six acts are the shell's ring cells (each named, a tap selects, again
+	# starts: one button); the disc holds the stage and the seats, no words while nobody is near
+	var cells: Array = ((cube.call("ring_plan") as Dictionary).get("cells", []) as Array).map(func(c): return String(c.word))
+	check(words.is_empty() and cells == ["rhythm", "song", "shot", "look", "live", "pay"],
+		"absent 06 draws Share's six act cells on the ring and nothing else (%s | %s)" % [str(words), str(cells)])
 	var v: Dictionary = m.face_view(6)
 	var st: Dictionary = _kind_states(m)
 	check(v["wallet"] == null and v["coins"] == null and (v["web"] as Array).is_empty() and (v["nodes"] as Array).is_empty() and (v["transfers"] as Array).is_empty()
@@ -423,16 +424,15 @@ func _test_cells_hit() -> void:
 	var hits: Array = f.get("hits")
 	var picks: Array = hits.filter(func(h): return String((h["action"] as Dictionary).get("do", "")) == "pick")
 	check(picks.is_empty(), "Share draws no pick_* handle (%d)" % picks.size())
+	# (b205c, mock v7) each act cell is a ring cell: its centre hits that cell, the cell's id is its act
+	var cube: Control = s.get("cube")
+	var ring: Array = m.ring_cells()
 	var seen: Array = []
-	for h in hits:
-		var a: Dictionary = h["action"]
-		if String(a.get("do", "")) != "share_cell":  # (gd6 Share redesign) tap = select
-			continue
-		var at: Vector2 = (h["rect"] as Rect2).get_center()
-		var got: Dictionary = f.call("hit_at", at)
-		check(String(got.get("do", "")) == "share_cell" and String(got.get("act", "")) == String(a["act"]),
-			"the %s cell's centre hits its own door (%s)" % [String(a["act"]), str(got)])
-		seen.append(String(a["act"]))
+	for rc: Dictionary in (cube.call("ring_plan") as Dictionary).get("cells", []):
+		var k: int = int(cube.call("ring_cell_at", Vector2(rc.at)))
+		check(k >= 0 and k < ring.size() and String(ring[k].id) == String(rc.id), "the %s cell's centre hits its own cell (%d)" % [String(rc.id), k])
+		seen.append(String(rc.id))
+	check(hits.filter(func(h): return String((h["action"] as Dictionary).get("do", "")) == "share_cell").is_empty(), "no act cell inside the disc")
 	seen.sort()
 	var want: Array = ["live", "look", "pay", "rhythm", "shot", "song"]
 	check(seen == want, "six act cells, each with its hit (%s)" % str(seen))

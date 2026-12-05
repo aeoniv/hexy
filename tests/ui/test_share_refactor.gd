@@ -93,18 +93,18 @@ func _initialize() -> void:
 	face.view = v
 	face.build(v)
 	var names: Array = []
-	var filled: int = 0
-	var hollow: int = 0
+	var gold: int = 0
+	var plain: int = 0
 	for it: Dictionary in face.items:
 		if String(it.get("type", "")) == "text" and String(it.get("text", "")).begins_with("hexy-"):
 			names.append(String(it.get("text", "")))
-		if String(it.get("type", "")) == "circle" and absf(float(it.get("r", 0.0)) - 5.0 * face._uu()) < 0.01:
-			if bool(it.get("filled", false)):
-				filled += 1
+		# (b205c, mock v7) the near Hexys sit on the stage's seats: the chosen seat has the gold rim
+		if String(it.get("type", "")) == "circle" and not bool(it.get("filled", false)) and absf(float(it.get("r", 0.0)) - face.side() / 2.0 * 0.077) < 0.01:
+			if Color(it.get("color", Color())).is_equal_approx(Color("#f59e0b")):
+				gold += 1
 			else:
-				hollow += 1
-	check(names.has("hexy-b998") and names.has("hexy-65d8"), "each Hexy is a dot named under it %s" % str(names))
-	check(filled == 1 and hollow == 1, "the chosen dot is filled, the other hollow (%d, %d)" % [filled, hollow])
+				plain += 1
+	check(gold == 1 and plain >= 2, "the chosen seat has the gold rim, the others not (%d, %d)" % [gold, plain])
 	var tick_marks: int = face.items.filter(func(it: Dictionary) -> bool: return String(it.get("type", "")) == "line" and Color(it.get("color", Color.BLACK)) == Kit.GOLD).size()
 	check(tick_marks < 8, "no board ring on Share (gold ticks %d)" % tick_marks)
 	# a tap chooses the other

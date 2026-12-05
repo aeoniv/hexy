@@ -57,6 +57,7 @@ func _face() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(STORE))
 	var m = ScreenModel.new()
 	m.update(Fakes.nothing(), 1000)
+	m.set_meta("journey_hour", 12)  # (b205c) the journey's clock at 12:30: phase 5
 	var ctl: Node = Ctl.of(m)
 	check(Ctl.of(m) == ctl, "one controller per model, made without any mesh")
 	ctl.cast.store_path = STORE
@@ -81,8 +82,10 @@ func _face() -> void:
 	var cube: Control = s.get("cube")
 	var f: Control = cube.get("face")
 	var acts: Array = (f.get("hits") as Array).map(func(h): return String(h.action.get("do", "")))
-	check(acts.count("rf_gate") == 0 and acts.count("rf_hour") == 12 and acts.has("rf_line") and acts.count("rf_need") == 6,
-		"(b176) no gate wheel; the face draws 12 hours, six needs and the middle cell")
+	# (b205c, mock v7) the 12 two-hour windows are the journey's 12 phase arcs; the six need arcs
+	# gave way to the three layer rings (codon, centre, nerve)
+	check(acts.count("rf_gate") == 0 and acts.count("rf7_phase") == 12 and acts.has("rf_line") and acts.count("rf7_layer") == 3,
+		"(b176) no gate wheel; the face draws 12 phases, three layer rings and the middle cell")
 	var glyphs: Array = cube.call("body_glyphs")
 	check(glyphs.size() == 2 and String(glyphs[0].kind) == "sun" and String(glyphs[1].kind) == "moon" and (glyphs[1].pts as PackedVector2Array).size() > 20,
 		"(b176) the Sun and the Moon are labelled by a sun mark and a crescent")
@@ -102,8 +105,8 @@ func _face() -> void:
 				clash += "%s/%s " % [str(boxes[i]), str(boxes[j])]
 	check(clash == "", "no two numbers on the face overlap " + clash)
 	# tap through the face's own hits
-	t = _tap(s, cube, cube.get("face"), "rf_hour", 6, t)
-	check(m.chat_line(t).text.contains("the hour now"), "an hour tap explains it: " + m.chat_line(t).text)
+	t = _tap(s, cube, cube.get("face"), "rf7_phase", 5, t)
+	check(m.chat_line(t).text.contains("Phase 5") and m.chat_line(t).text.contains("the phase now"), "a phase tap explains it: " + m.chat_line(t).text)
 	for i in range(6):
 		t = _tap(s, cube, cube.get("face"), "rf_line", null, t)
 	var snap: Dictionary = ctl.snapshot()
@@ -114,13 +117,9 @@ func _face() -> void:
 		t = _tap(s, cube, cube.get("face"), "rf_line", null, t)
 	snap = ctl.snapshot()
 	check(not snap.past.is_empty(), "a second cast pushes the first to the past")
-	t = _tap(s, cube, cube.get("face"), "rf_hex", "future", t)
+	# (b205c, mock v7) the disc's middle holds the newest cast (the past stays in the record)
 	f = cube.get("face")
-	acts = (f.get("hits") as Array).map(func(h): return String(h.action.get("do", "")))
-	check(acts == ["rf_back"] or (acts.has("rf_back") and not acts.has("rf_gate")), "the future opens alone, with back: %s" % str(acts))
-	t = _tap(s, cube, f, "rf_back", null, t)
-	acts = ((cube.get("face") as Control).get("hits") as Array).map(func(h): return String(h.action.get("do", "")))
-	check(acts.has("rf_hour"), "back returns to the wheel")
+	check(String(f.get_meta("drawn7", "")).ends_with("cast=%d" % int(snap.now.number)), "the middle shows the newest cast: %s" % String(f.get_meta("drawn7", "")))
 	s.queue_free()
 	for p: String in [STORE, STORE.get_basename() + "_prev.cfg"]:
 		if FileAccess.file_exists(p):

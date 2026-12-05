@@ -1,0 +1,203 @@
+extends SceneTree
+## OWN TEST (b205c, mock v7): Connect, Share and Reflect on the ring.
+##   CONNECT  every dot carries a bond ring; the Hexy followed (touched, else nearest) gets the gold
+##            line and hot / cold from its distance; touching a dot fills the ring with its remote
+##            acts, a cell sends the act to THAT Hexy through the one sender (P2P door); meeting a
+##            Hexy marks the journey's next person step done for Reflect
+##   SHARE    the stage and six seats in the disc; the six acts on the ring (tap = select, again =
+##            start); an ask from another phone: the gold dot on every other face, Hexy flies, the
+##            chat asks yes / no on every face; yes joins on Share, no hides it
+##   REFLECT  12 phases (now, next window), 64 steps (done lit), you, the Sun and the Moon; layer
+##            rings say codon / centre / nerve; the cast in the middle; the step's tasks go to faces
+##   every face prints its hexy proof line
+
+const ScreenModel = preload("res://scripts/integration/screen_model.gd")
+const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
+const SR = preload("res://scripts/integration/model/social_ring.gd")
+const Journey = preload("res://scripts/logic/q6/journey.gd")
+const KingWen = preload("res://scripts/logic/q6/king_wen.gd")
+const Proof = preload("res://scripts/logic/floor/proof.gd")
+
+var failed: bool = false
+
+
+class Rec:
+	extends RefCounted
+	var calls: Array = []
+
+	func act(id: String, args: Dictionary) -> Dictionary:
+		calls.append([id, args])
+		return {"ok": true, "reason": ""}
+
+
+func check(ok: bool, label: String) -> void:
+	print(("PASS: " if ok else "FAIL: ") + label)
+	if not ok:
+		failed = true
+
+
+func _peer(id: String) -> Dictionary:
+	return {"id": id, "name": "hexy-" + id, "ring": "here", "band": "here", "bearing": null, "wedge": 0, "hexagram": null, "d": null,
+		"linked": true, "hops": 1, "direct": true, "via": "", "skills": [], "near_s": 12.0, "last_seen_ms": 0}
+
+
+func _tick(together: Variant, extra: Dictionary = {}) -> Dictionary:
+	var tk: Dictionary = Fakes.nothing()
+	tk["mesh"] = {"state": "on", "why": null, "allow": false}
+	tk.merge({"peers": [_peer("b998aa11"), _peer("65d8bb22")], "records": [], "events": [],
+		"wallet": {"balance": 3, "entries": [], "holds": {"skills": 1, "coins": 3, "history_hours": 0}}, "exchange": null,
+		"X": 5, "together": together, "together_seams": {"song": {"ready": true}, "shot": {"ready": true}}}, true)
+	tk.merge(extra, true)
+	return tk
+
+
+func _model(rec: Object, tk: Dictionary, state: int) -> Object:
+	var m = ScreenModel.new()
+	m.ring = rec
+	m.set_meta("journey_hour", 3)  # phase 1, Ordinary World
+	m.update(tk, 1000)
+	m.state = state
+	if m.birth_ask.active():
+		m.send("later", 1001)  # (the birth asked on opening Connect: let go, it keeps the chat's last line)
+	m.turn_steps = []
+	m.turn_until_ms = 0
+	m.ring_refresh()
+	return m
+
+
+func _face(path: String, v: Dictionary) -> Object:
+	var f = (load(path) as GDScript).new()
+	f.size = Vector2(400, 400)
+	f.u = 1.0
+	f.view = v
+	f.build(v)
+	return f
+
+
+func _proofs(from: int, word: String) -> Array:
+	var out: Array = []
+	for i in range(from, Proof.tail.size()):
+		if String(Proof.tail[i]).contains(word):
+			out.append(String(Proof.tail[i]))
+	return out
+
+
+func _initialize() -> void:
+	var idle: Dictionary = {"phase": "idle", "kind": null, "lines": [], "ranges": {"b998aa11": {"m": 2.0, "at_ms": 0}, "65d8bb22": {"m": 6.0, "at_ms": 0}}}
+	var rec := Rec.new()
+	var tk: Dictionary = _tick(idle, {"match": {"b998aa11": {"result": {"sun_figure_distance": 2, "sun_line_distance": 1}}}})
+	var m = _model(rec, tk, 5)
+	m.update(tk, 1500)  # Connect's first tick: the distances heard
+
+	# ── CONNECT ──
+	var v: Dictionary = m.face_view(5)
+	var v7: Dictionary = v.get("v7", {})
+	check((v7.dots as Dictionary).size() == 2 and absf(float(v7.dots["b998aa11"].bond) - 4.0 / 6.0) < 0.01 and v7.dots["65d8bb22"].bond == null,
+		"every dot carries its bond (match agreed 4 of 6 lines; none for the other)")
+	check(String(v7.target) == "b998aa11", "nothing touched: the nearest Hexy is followed (%s)" % String(v7.target))
+	check(m.ring_cells().is_empty(), "nothing touched: no remote cells")
+	var f = _face("res://ui/faces/face_connect.gd", v)
+	check(String(f.get_meta("drawn7", "")).begins_with("connect7 bonds=") and String(f.get_meta("drawn7", "")).contains("b998aa11:67"),
+		"the radar draws a bond ring per dot (%s)" % String(f.get_meta("drawn7", "")))
+	# hot / cold: closer is warmer, farther is colder
+	idle.ranges["b998aa11"] = {"m": 1.2, "at_ms": 0}
+	m.update(_tick(idle, {"match": tk.match}), 2000)
+	check(SR.hot(m) == "warmer" and String(m.guide_view().text).contains("warmer"), "closer: warmer (%s)" % String(m.guide_view().text))
+	idle.ranges["b998aa11"] = {"m": 3.0, "at_ms": 0}
+	m.update(_tick(idle, {"match": tk.match}), 3000)
+	check(SR.hot(m) == "colder", "farther: colder")
+	check(String(m.guide_view().text).contains("3.0 m · colder · bond 67%"),
+		"one line: name · distance · hot/cold · bond (%s)" % String(m.guide_view().text))
+	# meeting: the journey's next person step done
+	var done0: Array = m.get_meta("journey_done", [])
+	check(done0.size() == 2 and SR.lens_of(int(done0[0])) == "person" and SR.lens_of(int(done0[1])) == "person",
+		"meeting two Hexys near: two person steps done for Reflect (%s)" % str(done0))
+	check(not _proofs(0, "journey_meet hex=%d peer=b998aa11" % int(done0[0])).is_empty(), "proof: journey_meet")
+	# remote: touch a dot, the ring holds its acts, a cell sends it to that Hexy
+	var sent: Array = []
+	m.set_meta("remote_send", func(action: String, peer: String) -> Dictionary:
+		sent.append([action, peer])
+		return {"ok": true, "reason": "", "to": peer})
+	m.face_tap({"do": "peer", "id": "65d8bb22"}, 4000)
+	m.ring_refresh()
+	var ids: Array = m.ring_cells().map(func(c): return String(c.id))
+	check(ids == ["remote:vibrate", "remote:sound", "remote:torch", "remote:photo", "remote:chat"],
+		"a touched Hexy: the ring holds its remote acts (%s)" % str(ids))
+	check(String(m.face_view(5).v7.target) == "65d8bb22", "the touched Hexy is the one followed")
+	var mark: int = Proof.tail.size()
+	m.face_tap({"do": "ring_cell", "id": "remote:torch"}, 5000)
+	check(sent == [["torch", "65d8bb22"]], "the cell sends the act to the touched Hexy (%s)" % str(sent))
+	check(not _proofs(mark, "connect_remote to=65d8bb22 action=torch ok=true").is_empty(), "proof: connect_remote")
+	m.ring_refresh()
+	check(bool(m.ring_cells()[2].gold), "the act sent is gold")
+	m.update(_tick(idle, {"match": tk.match}), 6000)
+	m.state = 5
+	var cp: Array = _proofs(0, "connect7 dots=")
+	check(not cp.is_empty() and String(cp[-1]).contains("65d8bb22:6.0:") and String(cp[-1]).contains("remote=65d8bb22"),
+		"proof: connect7 dots with distance and bearing, the remote target (%s)" % (String(cp[-1]) if not cp.is_empty() else "none"))
+
+	# ── SHARE ──
+	m.state = 6
+	m.ring_refresh()
+	var sc: Array = m.ring_cells()
+	check(sc.map(func(c): return String(c.id)) == ["rhythm", "song", "shot", "look", "live", "pay"], "the six acts on the ring")
+	var sv: Dictionary = m.face_view(6)
+	check((sv.v7.seats as Array).size() == 3 and bool(sv.v7.seats[0].me) and String(sv.v7.stage) == "", "seats: me and the two Hexys linked; no stage yet")
+	var fs = _face("res://ui/faces/face_share.gd", sv)
+	check(fs.hits.filter(func(h): return String(h.action.do) == "to").size() == 2 and fs.hits.filter(func(h): return String(h.action.do) == "share_cell").is_empty(),
+		"the disc holds the seats (a seat picks a Hexy), not the act cells")
+	check(String(fs.get_meta("drawn7", "")).begins_with("share7 stage=none"), "drawn: share7 (%s)" % String(fs.get_meta("drawn7", "")))
+	m.face_tap({"do": "ring_cell", "id": "rhythm"}, 7000)
+	check(String(m.get_meta("share_open", "")) == "rhythm", "a ring cell selects the act")
+	rec.calls.clear()
+	m.face_tap({"do": "ring_cell", "id": "rhythm"}, 7100)
+	check(rec.calls.any(func(c): return String(c[0]) == "act_start"), "tapped again: the act starts (%s)" % str(rec.calls))
+	var running: Dictionary = {"phase": "running", "kind": "rhythm", "by": "", "roster": ["b998aa11"], "lines": []}
+	m.update(_tick(running), 8000)
+	var sv2: Dictionary = SR.share_view(m)
+	check(String(sv2.stage) == "rhythm" and int(sv2.here) == 2, "the stage lit, two seated (%s)" % str(sv2.proof))
+	check(not _proofs(0, "share7 stage=rhythm here=2").is_empty(), "proof: share7 seats and stage")
+	# an ask from another phone, seen on Reflect
+	var offered: Dictionary = {"phase": "offered", "kind": null, "lines": [], "offer": {"kind": "song", "by": "65d8bb22"}}
+	m.state = 7
+	m.update(_tick(offered), 9000)
+	check(m.waiting_elsewhere(), "an ask while away: the gold dot")
+	var g: Dictionary = m.guide_view()
+	check(String(g.text).ends_with(" asks: song together?") and (g.chips as Array).map(func(c): return c.label) == ["yes", "no"],
+		"the chat asks yes / no on any face (%s)" % String(g.text))
+	check(not _proofs(0, "share_ask kind=song by=65d8bb22 face=7").is_empty(), "proof: share_ask")
+	rec.calls.clear()
+	m.chip_pressed("guide|yes", 9100)
+	check(int(m.state) == 6 and rec.calls.any(func(c): return String(c[0]) == "act_join"), "yes: Share in front, joined (%s)" % str(rec.calls))
+	var offered2: Dictionary = {"phase": "offered", "kind": null, "lines": [], "offer": {"kind": "shot", "by": "b998aa11"}}
+	m.update(_tick(offered2), 9200)
+	m.chip_pressed("guide|no", 9300)
+	m.ring_refresh()
+	check(SR.ask(m).is_empty() and not m.waiting_elsewhere(), "no: the ask is gone")
+
+	# ── REFLECT ──
+	m.state = 7
+	m.update(_tick(idle), 10000)
+	m.state = 7
+	var rv: Dictionary = m.face_view(7).v7
+	check(int(rv.phase) == 1 and int(rv.next) == 2 and String(rv.phase_name) == "Ordinary World", "the clock's phase and the next window (%s)" % str(rv.phase))
+	var you: Dictionary = SR.your_step(m)
+	check(int(rv.you) == int(you.index) and (rv.done as Array).size() == done0.size(), "your step and the steps done (%d, %s)" % [int(rv.you), str(rv.done)])
+	check(int(rv.sun) >= 0 and int(rv.sun) < 64 and int(rv.moon) >= 0 and int(rv.moon) < 64, "the Sun and the Moon on the 64 (%d, %d)" % [int(rv.sun), int(rv.moon)])
+	var fr = _face("res://ui/faces/face_reflect.gd", m.face_view(7))
+	var kinds: Array = fr.hits.map(func(h): return String(h.action.do))
+	check(kinds.count("rf7_phase") == 12 and kinds.count("rf7_layer") == 3 and kinds.has("rf_line") and not kinds.has("rf_hour") and not kinds.has("rf_need"),
+		"the wheel: 12 phases, 3 layer rings, the cast in the middle; no hours or needs cells")
+	check(String(fr.get_meta("drawn7", "")).begins_with("reflect7 you="), "drawn: reflect7")
+	var rp: Array = _proofs(0, "reflect7 step=")
+	check(not rp.is_empty() and String(rp[-1]).contains("phase=1") and String(rp[-1]).contains("next=2"), "proof: reflect7 step, phase and forecast (%s)" % (String(rp[-1]) if not rp.is_empty() else "none"))
+	m.face_tap({"do": "rf7_layer", "k": "codon"}, 11000)
+	check(String(m.get_meta("reflect7_layer", "")) == "codon", "a layer ring tapped: Hexy says it")
+	m.ring_refresh()
+	var tasks: Array = m.ring_cells()
+	check(not tasks.is_empty() and String(tasks[0].id) == "task:3" and bool(tasks[0].gold), "the step's first task is Teach (gold)")
+	check(String(m.guide_view().text).begins_with("Step %d · %d" % [int(you.index) + 1, int(you.hex)]) and (m.guide_view().chips as Array).map(func(c): return c.label) == ["go", "cast", "why"],
+		"one line: the step and its face; go, cast, why (%s)" % String(m.guide_view().text))
+	m.face_tap({"do": "ring_cell", "id": "task:3"}, 12000)
+	check(int(m.state) == 3 and String(m.get_meta("teach7_pick", "")) == "step:%d" % int(you.hex), "a task goes to its face: Teach on the step")
+	quit(1 if failed else 0)

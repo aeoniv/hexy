@@ -553,7 +553,8 @@ func _birth_from_dial() -> void:
 	# (ix1) The dial's own line is dl1's now: its subject and its reading, or why it is absent.
 	check(not String(m.chat_line(1200).text).contains("absent"), "(cl2) 07's dial line says nothing absent (%s)" % String(m.chat_line(1200).text))
 	m.send("later", 1300)
-	check(not m.birth_ask.active() and _last_hexy(m, 1300) == BirthAsk.LATER and not b.calls.any(func(c): return c[0] == "birth_set"), "later skips")
+	# (b205c, mock v7) once the ask is let go Reflect's journey line is the guide again, under it
+	check(not m.birth_ask.active() and m.chat_view(1300).bubbles.any(func(x): return String(x.text) == BirthAsk.LATER) and not b.calls.any(func(c): return c[0] == "birth_set"), "later skips")
 	m.tap_dial(1, 1400)
 	check(m.birth_ask.active(), "the world dial asks again")
 	m.chip_pressed(Model.BIRTH_LATER_CHIP, 1450)
@@ -891,7 +892,8 @@ func _idle_model_draws() -> void:
 						check(drawn.count(proof) == 1, label + ": idle frame never repeats " + words)
 					var current: PackedStringArray = HitTable.lines_of(HitTable.collect(s, s._face_name()), s.size)
 					# (gd1) on 03 / 04 the newer lines cover the guide line and its chips: the table is republished
-					check((raised or keyboard or face == 3 or face == 4 or face == 6 or s._hit_hash == hit_hash) and s._hit_hash == hash("\n".join(current)),
+					# (b205c, mock v7) Connect and Reflect say their own guide line too (radar, journey + chips)
+					check((raised or keyboard or face >= 3 and face <= 7 or s._hit_hash == hit_hash) and s._hit_hash == hash("\n".join(current)),
 						label + ": chat draws with an unchanged table or republishes handles it now covers")
 					clock.advance_ms(200)
 					m.receive_chat([{"n": 6, "side": "them", "text": "first together", "who": "River"}], Clock.now_ms())

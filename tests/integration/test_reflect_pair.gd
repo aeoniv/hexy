@@ -82,7 +82,8 @@ func _run() -> void:
 	# and the middle cast cell are the face; the pair stays a reading (pair_dials, rf_pair).
 	check(face.hits.any(func(h): return h.action.get("do") == "rf_line"), "first phone draws the middle cast cell")
 	face.show_view(mb.face_view(7), 1.0)
-	check(face.hits.filter(func(h): return h.action.get("do") == "rf_hour").size() == 12, "second phone draws the wheel (b176: hours; the gates are the Sun's and Moon's)")
+	# (b205c, mock v7) the hours are the 12 phase arcs (rf7_phase); the Sun and the Moon ride the 64
+	check(face.hits.filter(func(h): return h.action.get("do") == "rf7_phase").size() == 12, "second phone draws the wheel (12 phases; the Sun's and Moon's gates on the 64)")
 	check(Reflect.pair_dials({"X": 3, "peers": [{"id": "old", "linked": false, "hexagram": 37}]}).is_empty(), "unlinked peers cannot supply a pair dial")
 	check(Reflect.pair_dials({"X": 3, "peer_histories": {"peers": [{"figure": 37}]}}).is_empty(), "old received history cannot masquerade as a current figure advert")
 	check(Reflect.pair_dials({"X": null, "peers": a.peers()}).is_empty(), "missing own figure cannot become zero")
@@ -105,7 +106,8 @@ func _run() -> void:
 	var fed_lines: Array = [true, false, false, false, false, false]
 	ma.update({"X": 0, "fed": fed_lines, "peers": peer_zero}, Clock.now_ms() + 10)
 	ma.face_tap({"do": "rf_pair", "id": id_b}, Clock.now_ms() + 10)
-	check(ma.chat_view().bubbles.back().text == "0 lines differ: none. My figure 0; theirs 0.", "rf12: a fed line makes figure 0 a plain reading")
+	# (b205c, mock v7) Reflect's journey line stays the chat's last (guide) bubble: the reading sits above it
+	check(ma.chat_view().bubbles.any(func(row): return row.text == "0 lines differ: none. My figure 0; theirs 0."), "rf12: a fed line makes figure 0 a plain reading")
 	check(Reflect.fed_lines({"fed": fed_lines}) == 1 and Reflect.fed_lines({"fed": unfed}) == 0 and Reflect.fed_lines({}) == null, "rf12: fed lines are counted from the tick mask, null when the mask is absent")
 	# rf12: the peer's figure has not arrived: the tap says so, it never reads 0.
 	ma.update({"X": 3, "fed": fed_lines, "peers": [{"id": id_b, "linked": true, "hexagram": null}]}, Clock.now_ms() + 20)

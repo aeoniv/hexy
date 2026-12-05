@@ -76,10 +76,11 @@ func _reflect(tag: String, R: float, u: float) -> void:
 	root.add_child(f)
 	f.size = Vector2.ONE * 2.0 * R
 	f.show_view(m.face_view(7), u)
-	var small: Array = f.items.filter(func(it: Dictionary) -> bool: return String(it["type"]) == "poly" and (it["pts"] as PackedVector2Array).size() == 6)
+	# (b205c, mock v7) the middle is the cast's hexagram (no hexagon cell); its tap casts
+	var drawn: String = String(f.get_meta("drawn7", ""))
 	var doors: Array = f.hits.filter(func(h: Dictionary) -> bool: return String(h.action.get("do", "")) == "meet_door")
 	var cast: Array = f.hits.filter(func(h: Dictionary) -> bool: return String(h.action.get("do", "")) == "rf_line")
-	check(doors.is_empty() and small.size() >= 1 and cast.size() == 1, "%s: Reflect's middle cell casts, no Connect door (%d hexagons, %d doors)" % [tag, small.size(), doors.size()])
+	check(doors.is_empty() and drawn.contains(" cast=") and not drawn.ends_with(" cast=0") and cast.size() == 1, "%s: Reflect's middle shows the cast and casts, no Connect door (%s, %d doors)" % [tag, drawn, doors.size()])
 	f.free()
 
 

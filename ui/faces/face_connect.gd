@@ -221,6 +221,8 @@ func build(v: Dictionary) -> void:
 		_room(at, (room as Dictionary).get("who", []))
 	for mk in marks:
 		_mark(mk, at)
+	if v.get("v7") is Dictionary:  # (b205c) bond rings, the Hexy followed
+		load("res://ui/faces/social_draw.gd").connect7(self, v["v7"], at)
 	if v.get("joined") is Array:
 		for id in v["joined"]:
 			if at.has(String(id)):
