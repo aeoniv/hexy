@@ -17,6 +17,14 @@ extends RefCounted
 ##           or a hand bend) WEAK; a frame scores with USED_MIN weight seen, and passes at PASS:
 ##           every seen big joint right, so a clearly wrong pose (an arm down, a leg straight)
 ##           never passes.
+##   NEED    (s205b, A22: steps 24 and 2 done at 1.00 on 6 joints, one side) the lines the target
+##           SETS, away from the rest stance (standing, arms down and straight): a lifted leg's knee
+##           and hip (one side seen, right), and both arms' shoulder and elbow (both sides seen, all
+##           right) whenever the arms take part. Unseen, the frame does not count (the hold freezes);
+##           seen, every one must be right. need=seen/required on the proof line.
+##   REST    after a step finishes, the next one's hold waits until the pose visibly leaves the
+##           finished target (MISSES_BREAK usable frames off it) or REST_MS pass with no frame on
+##           it; then the new target is matched fresh. rest= on the proof line.
 ##   HOLD    grows with time while frames pass; one failing frame freezes it, two in a row break
 ##           it (it empties at twice the rate); no usable frame for gap_ms freezes it, LOST_MS
 ##           breaks it. Done at HOLD_MS.
@@ -38,19 +46,53 @@ const LOST_MS: int = 2000
 const BRIDGE_MIN_MS: int = 400
 const BRIDGE_MAX_MS: int = 1000
 const MISSES_BREAK: int = 2
+const REST_MS: int = 1500
+## The rest stance's lines (ankle, knee, hip, shoulder, elbow, wrist; -1 any): legs straight, arms
+## down and straight. A target's leg (knee, hip) or arm (shoulder, elbow) lines away from it define it.
+const REST_LINES: Array = [-1, 1, 1, 0, 1, -1]
 const L_SH: int = 11
 const R_SH: int = 12
 const L_HIP: int = 23
 const R_HIP: int = 24
 
 
-static func fresh(id: String) -> Dictionary:
+static func fresh(id: String, prev: int = -1, now_ms: int = 0) -> Dictionary:
 	var seen := PackedFloat64Array()
 	seen.resize(N)
 	seen.fill(-1.0e12)
 	return {"id": id, "hold_ms": 0.0, "hold": 0.0, "ok": false, "miss": 0, "good_ms": -1, "usable_ms": -1,
 		"frame_ms": -1, "feed_dt": 250.0, "pose": PackedFloat32Array(), "seen": seen, "torso": [],
-		"score": 0.0, "used": 0.0, "joints": 0, "lines": [-1, -1, -1, -1, -1, -1], "frames": 0}
+		"score": 0.0, "used": 0.0, "joints": 0, "lines": [-1, -1, -1, -1, -1, -1], "frames": 0,
+		"need": 0, "need_of": 0, "prev": prev, "rest": prev < 0, "rest_ms": now_ms, "prev_ms": -1, "prev_miss": 0}
+
+
+## The lines a target sets: [leg lines], [arm lines] ([] when that limb stays at rest).
+static func defining(sign: int) -> Array:
+	var legs: bool = false
+	var arms: bool = false
+	for i in range(1, 5):
+		if int(REST_LINES[i]) != (sign >> i) & 1:
+			if i < 3:
+				legs = true
+			else:
+				arms = true
+	return [[1, 2] if legs else [], [3, 4] if arms else []]
+
+
+## [defining lines seen, required, all seen ones right] on a score() result.
+static func need(r: Dictionary, sign: int) -> Array:
+	var d: Array = defining(sign)
+	var req: int = 0
+	var seen: int = 0
+	var right: bool = true
+	for g in range(2):
+		for i: int in d[g]:
+			req += 1
+			# a leg: one side seen (the lifted one); an arm: both sides
+			if int((r.sides as Array)[i]) >= (1 if g == 0 else 2):
+				seen += 1
+				right = right and int((r.lines as Array)[i]) == 1
+	return [seen, req, right]
 
 
 static func bridge_ms(st: Dictionary) -> int:
@@ -59,7 +101,8 @@ static func bridge_ms(st: Dictionary) -> int:
 
 ## A new camera frame into the bridged pose; its score against `sign`. own_ok: the person's own
 ## version of the sign read it (sign_poses.gd), which passes the frame too.
-static func frame(st: Dictionary, n: PackedFloat32Array, frame_ms: int, sign: int, now_ms: int, own_ok: bool = false) -> void:
+## own_prev: it read the finished step's target (REST).
+static func frame(st: Dictionary, n: PackedFloat32Array, frame_ms: int, sign: int, now_ms: int, own_ok: bool = false, own_prev: bool = false) -> void:
 	if n.size() != N * 4:
 		return
 	if int(st.frame_ms) >= 0 and frame_ms > int(st.frame_ms):
@@ -90,10 +133,26 @@ static func frame(st: Dictionary, n: PackedFloat32Array, frame_ms: int, sign: in
 	st["used"] = float(r.used)
 	st["joints"] = int(r.joints)
 	st["lines"] = r.lines
-	if float(r.used) < USED_MIN:
+	var nd: Array = need(r, sign)
+	st["need"] = int(nd[0])
+	st["need_of"] = int(nd[1])
+	if not bool(st.rest):
+		var pr: Dictionary = score(pose, int(st.prev))
+		if float(pr.used) >= USED_MIN:
+			if float(pr.score) >= PASS or own_prev:
+				st["prev_ms"] = now_ms
+				st["prev_miss"] = 0
+			else:
+				st["prev_miss"] = int(st.prev_miss) + 1
+				if int(st.prev_miss) >= MISSES_BREAK:
+					st["rest"] = true
+		if not bool(st.rest):
+			st["ok"] = false
+			return
+	if float(r.used) < USED_MIN or int(nd[0]) < int(nd[1]):
 		return
 	st["usable_ms"] = now_ms
-	if float(r.score) >= PASS or own_ok:
+	if (float(r.score) >= PASS or own_ok) and bool(nd[2]):
 		st["ok"] = true
 		st["miss"] = 0
 		st["good_ms"] = now_ms
@@ -106,6 +165,8 @@ static func frame(st: Dictionary, n: PackedFloat32Array, frame_ms: int, sign: in
 ## The hold moved on by dt seconds at now_ms. True when it is full.
 static func advance(st: Dictionary, now_ms: int, dt: float) -> bool:
 	var gap: int = bridge_ms(st)
+	if not bool(st.rest) and now_ms - maxi(int(st.rest_ms), int(st.prev_ms)) >= REST_MS:
+		st["rest"] = true
 	if bool(st.ok) and int(st.usable_ms) >= 0 and now_ms - int(st.usable_ms) > LOST_MS:
 		st["ok"] = false
 	var h: float = float(st.hold_ms)
@@ -199,8 +260,9 @@ static func _deg(joint: String, n: PackedFloat32Array, t: Array) -> float:
 ## {score 0..1, used weight, joints used, lines: per line 1 right / 0 wrong / -1 unseen}.
 static func score(n: PackedFloat32Array, sign: int) -> Dictionary:
 	var lines: Array = [-1, -1, -1, -1, -1, -1]
+	var sides: Array = [0, 0, 0, 0, 0, 0]
 	if n.size() != N * 4 or sign < 0:
-		return {"score": 0.0, "used": 0.0, "joints": 0, "lines": lines}
+		return {"score": 0.0, "used": 0.0, "joints": 0, "lines": lines, "sides": sides}
 	var used: float = 0.0
 	var got: float = 0.0
 	var joints: Dictionary = {}
@@ -226,17 +288,19 @@ static func score(n: PackedFloat32Array, sign: int) -> Dictionary:
 				joints[k] = true
 			if ((d > mid) == yang_up) == want:
 				n_ok += 1
+		sides[i] = n_seen
 		if n_seen == 0:
 			continue
 		var right: bool = n_ok >= 1 if (i < 3 and not want) else n_ok == n_seen
 		lines[i] = 1 if right else 0
 		used += WEIGHT[i]
 		got += WEIGHT[i] if right else 0.0
-	return {"score": got / used if used > 0.0 else 0.0, "used": used, "joints": joints.size(), "lines": lines}
+	return {"score": got / used if used > 0.0 else 0.0, "used": used, "joints": joints.size(), "lines": lines, "sides": sides}
 
 
 ## The proof line's words.
 static func proof(st: Dictionary) -> String:
-	return "practice_match id=%s score=%.2f/%.2f used=%.2f/%.2f joints=%d hold=%d/%dms ok=%s fps=%.1f" % [
-		String(st.id), float(st.score), PASS, float(st.used), USED_MIN, int(st.joints), int(st.hold_ms), HOLD_MS,
+	return "practice_match id=%s score=%.2f/%.2f used=%.2f/%.2f joints=%d need=%d/%d rest=%s hold=%d/%dms ok=%s fps=%.1f" % [
+		String(st.id), float(st.score), PASS, float(st.used), USED_MIN, int(st.joints), int(st.get("need", 0)), int(st.get("need_of", 0)),
+		str(bool(st.get("rest", true))).to_lower(), int(st.hold_ms), HOLD_MS,
 		str(bool(st.ok)).to_lower(), 1000.0 / maxf(1.0, float(st.feed_dt))]

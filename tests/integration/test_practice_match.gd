@@ -6,6 +6,9 @@ extends SceneTree
 ##   2. a clearly wrong pose (standing, arms down) and a near miss (one arm line wrong) never
 ##      complete; a broken match empties the ring;
 ##   3. drawn, the white ghost lies on the gold target when the poses match, and does not when not.
+##   4. (s205b, A22 d3: steps 24 and 2 done at 1.00 on 6 joints right after 27) the d3 sequence
+##      replayed: 27 held, then the same pose kept: 24 and 2 never finish; a 6-joint view missing a
+##      defining limb never counts; a real change (stand, then 24's pose) after 27 finishes 24.
 
 const PR = preload("res://scripts/integration/model/practice_ring.gd")
 const PM = preload("res://scripts/logic/body/practice_match.gd")
@@ -135,6 +138,29 @@ func run(m: Object, secs: float, frame_of: Callable, t0: int = 10000) -> Diction
 	return {"done": false, "max_hold": mx, "holds": holds, "t": t - t0, "hex": hex}
 
 
+## Like run(), across steps: the camera keeps going when a step finishes. {done (hexes), at (ms each)}.
+func run_on(m: Object, secs: float, frame_of: Callable, t0: int = 10000) -> Dictionary:
+	var t: int = t0
+	var frame := PackedFloat32Array()
+	var fms: int = -1
+	var k: int = 0
+	var at: Array = []
+	var n0: int = PR.done_hexes(m).size()
+	while t < t0 + int(secs * 1000.0):
+		t += 50
+		m.set("_now_ms", t)
+		if (t - t0) % 250 == 0:
+			var f: PackedFloat32Array = frame_of.call(k)
+			k += 1
+			if f.size() == 132:
+				frame = f
+				fms = t
+		PR.teach_feed(m, frame, 0.05, t, fms)
+		if PR.done_hexes(m).size() > n0 + at.size():
+			at.append(t - t0)
+	return {"done": PR.done_hexes(m).slice(n0), "at": at, "t": t}
+
+
 ## Length-weighted share of the gold limbs and shoulders within tol of a white bone (the gold spine
 ## and head are no landmarks: left out). The disc of FakeFace: c0 (200, 200), r 180, the figure's
 ## hips at c0 + (0, 0.18 r), its unit 0.36 r (practice_draw.gd).
@@ -243,6 +269,45 @@ func _initialize() -> void:
 	f.free()
 	f2.free()
 	f3.free()
+
+	# 4. the d3 sequence: 27 then 24, 2 (phase 4: 27 24 2 23 ...), each a wrist or an ankle apart
+	var s27: int = KingWen.bits_of(27)
+	var s24: int = KingWen.bits_of(24)
+	check(PM.score(body(s27), s24).score >= PM.PASS, "27's pose scores on 24 too (why the gate is needed: %.2f)" % float(PM.score(body(s27), s24).score))
+	var m9: Object = model(dir, "")
+	m9.set_meta("journey_hour", 9)
+	check(PR.teach_pick(m9) == "step:27", "phase 4 opens on step 27 (%s)" % PR.teach_pick(m9))
+	ProofScript.tail.clear()
+	var r9: Dictionary = run_on(m9, 10.0, func(_k): return body(s27, 0.006, 0.15))
+	check(r9.done == [27], "27 held, then the same pose kept 8 s more: 24 and 2 never finish (done %s at %s)" % [str(r9.done), str(r9.at)])
+	var d3: Array = []
+	for j in range(33):
+		if not [11, 13, 23, 25, 27, 31].has(j):
+			d3.append(j)
+	var r9b: Dictionary = run_on(m9, 6.0, func(_k): return body(s27, 0.004, 0.0, d3), int(r9.t))
+	check((r9b.done as Array).is_empty(), "nor on d3's 6-joint view, one side only (done %s)" % str(r9b.done))
+	var p9: Array = Array(ProofScript.tail).filter(func(l): return String(l).contains("practice_match id=step:24"))
+	check(not p9.is_empty() and String(p9[-1]).contains("need=2/4") and String(p9[-1]).contains("rest="),
+		"the proof line shows need= (defining lines seen of required) and rest= (%s)" % (String(p9[-1]) if not p9.is_empty() else "none"))
+	# a 6-joint view missing a defining limb never counts, even fresh
+	var m10: Object = model(dir, "step:24")
+	var r10: Dictionary = run(m10, 6.0, func(_k): return body(s24, 0.004, 0.0, d3))
+	var h10: Dictionary = PR._holder(m10)
+	check(not bool(r10.done) and float(r10.max_hold) == 0.0 and int(h10.need) < int(h10.need_of),
+		"a 6-joint view (no right side, no forearm) never counts for 24 (max hold %.2f, need %d/%d)" % [float(r10.max_hold), int(h10.need), int(h10.need_of)])
+	# a real change: stand, then 24's pose, after 27
+	var m11: Object = model(dir, "")
+	m11.set_meta("journey_hour", 9)
+	var stand: int = s27 | 2 | 4 | 16
+	var seq := func(k: int) -> PackedFloat32Array:
+		if k < 16:
+			return body(s27, 0.006, 0.15)
+		if k < 20:
+			return body(stand, 0.006, 0.15)
+		return body(s24, 0.006, 0.15)
+	var r11: Dictionary = run_on(m11, 12.0, seq)
+	check((r11.done as Array).slice(0, 2) == [27, 24] and int(r11.at[1]) >= 5000,
+		"27 held, a stand, then 24's pose: 24 finishes fresh (done %s at %s)" % [str(r11.done), str(r11.at)])
 
 	Commands.path = keep_c
 	RemoteMap.path = keep_r

@@ -183,13 +183,17 @@ static func teach_feed(m: Object, n: PackedFloat32Array, dt: float, now_ms: int,
 	var sign: int = stance_of(id)
 	var h: Dictionary = _holder(m)
 	if String(h.get("id", "")) != id or not h.has("hold_ms"):
-		h = PM.fresh(id)
+		# (s205b) after a step finished, its target waits for the pose to leave it (REST)
+		var prev: int = int(m.get_meta("teach7_prev", -1))
+		m.set_meta("teach7_prev", -1)
+		h = PM.fresh(id, prev if sign >= 0 else -1, now_ms)
 	if sign < 0:
 		m.set_meta("teach7", h)
 		return h
 	var fm: int = now_ms if frame_ms < 0 else frame_ms
 	if n.size() == 33 * 4 and fm != int(h.frame_ms):
-		PM.frame(h, n, fm, sign, now_ms, _signs(m).read(n) == sign)
+		var rd: int = _signs(m).read(n)
+		PM.frame(h, n, fm, sign, now_ms, rd == sign, int(h.prev) >= 0 and rd == int(h.prev))
 	var full: bool = PM.advance(h, now_ms, dt)
 	m.set_meta("teach7", h)
 	if now_ms - int(m.get_meta("teach7_proof_ms", -1000000)) >= PROOF_MS:
@@ -222,6 +226,7 @@ static func frame_step(m: Object, now_ms: int) -> bool:
 static func _teach_done(m: Object, id: String, sign: int, now_ms: int) -> void:
 	m.set_meta("teach7", {})
 	m.set_meta("teach7_pick", "")
+	m.set_meta("teach7_prev", sign)
 	var num: int = KingWen.number(sign)
 	var title: String = KingWen.name(sign)
 	if id.begins_with(STEP):
