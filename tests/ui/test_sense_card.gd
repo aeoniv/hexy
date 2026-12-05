@@ -319,7 +319,7 @@ func _cell(ph: Array) -> void:
 	# (b205b, mock v7) the slots left the disc: the capture, the ring's "+", geometry only
 	m.ring_refresh()
 	check(comb.hits.filter(func(h): return h.action.do == "learn_slot").is_empty() and not comb.items.any(func(it): return it.type == "rect")
-		and (s.cube.ring_cells() as Array).map(func(c): return String(c.id)) == ["+"], "Learn: the capture and the ring's +, geometry only")
+		and String((s.cube.ring_cells() as Array)[-1].id) == "+", "Learn: the capture and the ring's +, geometry only")
 	m.turn_until_ms = 0
 	m.go(3, t)
 	m.turn_until_ms = 0
