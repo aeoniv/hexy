@@ -357,8 +357,16 @@ static func wants_body(m: Object) -> bool:
 		LEARN:
 			return true
 		TEACH:
-			return stance_of(teach_pick(m)) >= 0
+			return stance_of(teach_pick(m)) >= 0 and not _own_camera(m)
 	return false
+
+
+## (b205b fix) Teach's own camera (the centre's switch, a vision skill's pipe) holds the lens.
+static func _own_camera(m: Object) -> bool:
+	if bool(m.get_meta("teach_cam", false)):
+		return true
+	var p: Dictionary = load(TEACH_MODEL).pipes_for(String(m.get_meta("teach_active", "")))
+	return bool(p.camera) or bool(p.ar)
 
 
 static func cells(m: Object) -> Array:
@@ -414,6 +422,10 @@ static func tap(m: Object, a: Dictionary, now_ms: int) -> Dictionary:
 	if _state(m) == TEACH:
 		m.set_meta("teach7_pick", id)
 		m.set_meta("teach7", {})
+		if stance_of(id) >= 0:
+			# (b205b fix) a stance is practised with the body sense: Teach's own camera let go
+			m.set_meta("teach_cam", false)
+			load(TEACH_MODEL).switch_to(m, "")
 		if id.begins_with(SKILL):
 			var T2: GDScript = load(TEACH_MODEL)
 			var v: Dictionary = T2.view(m)

@@ -308,8 +308,14 @@ func _pipes(up: bool, now: int) -> void:
 var _was_up_proof: bool = false
 
 
-## (build 149) the body sense (front camera pose, Live's) is paused while Teach shows and given
-## back when Teach is left, if it was on.
+## (build 149) the body sense (front camera pose, Live's) is paused while Teach's own camera runs.
+## (b205b fix) Teach's practice (the gold stance over your white skeleton) needs the body sense:
+## while practice_ring.wants_body holds, live_glass owns the switch and Teach leaves it on (the
+## pause here and live_glass's retry fought: on, off, on every SENSE_RETRY_MS, never a skeleton).
+## Leaving Teach gives nothing back: live_glass and live.gd release it as they do for Live.
+const PRACTICE_RING_PATH: String = "res://scripts/integration/model/practice_ring.gd"
+
+
 func _body_on() -> bool:
 	var r: Object = ring_of.call() if ring_of.is_valid() else null
 	if r == null or r.get("actions") == null:
@@ -322,14 +328,15 @@ func _pause_others(up: bool) -> void:
 	var r: Object = ring_of.call() if ring_of.is_valid() else null
 	if r == null or not r.has_method("act"):
 		return
-	if up and _body_on():
+	var m: Object = model_of.call() if model_of.is_valid() else null
+	var practice: bool = up and m != null and bool((load(PRACTICE_RING_PATH) as GDScript).wants_body(m))
+	if up and not practice and _body_on():
 		r.call("act", "body_sense", {"on": false})
 		_body_paused = true
 		ProofScript.raw("teach_pause body=off")
-	elif not up and _body_paused:
+	elif _body_paused and (not up or practice):
 		_body_paused = false
-		r.call("act", "body_sense", {"on": true})
-		ProofScript.raw("teach_pause body=restored")
+		ProofScript.raw("teach_pause body=released")
 
 
 # ── main.gd, verbatim (paths and members only) ───────────────────────────────

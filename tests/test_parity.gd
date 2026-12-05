@@ -65,6 +65,7 @@ const OWN: PackedStringArray = [
 	"res://tests/ui/test_shell_a2.gd",  # (b205a2) ring redraw on change, camera line, no generic chips, gold dot, Hexy size
 	"res://tests/integration/test_live_a3.gd",  # (b205a3) gestures at 5-9 fps, gold cells, skeleton in the disc, one chat line
 	"res://tests/integration/test_practice_ring.gd",  # (b205b) Teach practice + Learn capture on the ring
+	"res://tests/integration/test_practice_body.gd",  # (b205b fix) Teach/Learn keep the body sense on; no on/off fight
 	"res://tests/integration/test_song_first_play.gd",  # (b198) the first song play plays
 	"res://tests/ui/test_radar_friend.gd",  # (b190) the friend visible on the radar
 	"res://tests/logic/lens/test_room_pin_said.gd",  # (b190) a pin said only once held  # (b190) bond quest once per peer per day

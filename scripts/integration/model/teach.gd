@@ -23,6 +23,10 @@ const MAX_DOTS: int = 11
 const CARDS: PackedStringArray = ["step"]
 
 
+## A row's why for a sense the skill reader cannot read: a build note, never a chat line.
+const NO_READER: String = " has no skill reader"
+
+
 ## The original view keys stay; cells and chosen describe the honeycomb.
 static func view(m: Object) -> Dictionary:
 	var skills: Array = m._list("skills")
@@ -41,7 +45,7 @@ static func view(m: Object) -> Dictionary:
 				row["why"] = key + " is not allowed (Allow all)"
 			elif key not in ["sound", "body"] or m._dict("permissions").get(key) == "no reader" or (key == "body" and m._dict("grants").get(key) != true):
 				row["available"] = false
-				row["why"] = key + " has no skill reader"
+				row["why"] = key + NO_READER
 		row["mode"] = "solid" if row.get("available", true) else "dim"
 		cells.append(row)
 	for peer in m._list("peers"):
@@ -650,7 +654,8 @@ static func guide(m: Object) -> Dictionary:
 		return out
 	if not bool(chosen.get("available", true)):
 		out.phase = "unavailable"
-		out.text = "%s cannot be practised: %s · learn another movement" % [cname, String(chosen.get("why", ""))]
+		var cwhy: String = String(chosen.get("why", ""))
+		out.text = ("%s cannot be practised yet · learn another movement" % cname) if cwhy.ends_with(NO_READER) 			else "%s cannot be practised: %s · learn another movement" % [cname, cwhy]
 		out.chips = learn
 		return out
 	out.phase = "ready"
@@ -744,7 +749,13 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 					row = cell
 					break
 			if row.get("available") == false:
-				m.say("%s: %s" % [row.get("name", ""), str(row.get("why", ""))], now_ms)
+				# (b205b fix, A22: "cover 3: near has no skill reader" in the chat) a sense with no
+				# skill reader is the build's note: the log keeps it, the chat says it in words.
+				var why: String = str(row.get("why", ""))
+				if why.ends_with(NO_READER):
+					print("hexy teach: %s: %s" % [row.get("name", ""), why])
+					why = "I cannot practise this one with you yet"
+				m.say("%s: %s" % [row.get("name", ""), why], now_ms)
 			else:
 				m.folded.erase(3)
 				m.set_meta("teach_pick", cell_key(row))
