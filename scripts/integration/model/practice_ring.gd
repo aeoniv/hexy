@@ -3,8 +3,8 @@ extends RefCounted
 ## off the first frame. No menu inside the cube: the disc is the practice, the ring cells
 ## (hex_ring.gd) are the choices.
 ##   TEACH (Hexy teaches you)  the disc: the gold target (the stance of the journey's step, or a
-##       sign) over your white ghost in Live's disc fit; a hold ring fills while you match it
-##       (HOLD_S). A match finishes the step: the game's quest end (moves journal + XP), the step
+##       sign) and your white ghost in ONE frame (practice_match.gd: hips centred, shoulder-hip
+##       span, mirrored as Live); a hold ring fills while you match it (practice_match HOLD_MS). A match finishes the step: the game's quest end (moves journal + XP), the step
 ##       done for Reflect, one line. The ring: the phase's steps, the vision skills, form, sign.
 ##   LEARN (you teach Hexy)    the disc: the capture ring with ROUNDS ticks and your mirror. The
 ##       ring: what Hexy learned (own moves, signs, sense triggers) and one empty "+" that starts
@@ -35,7 +35,6 @@ const TEACH: int = 3
 const LEARN: int = 4
 const HOLD_S: float = 2.0
 const FRESH_MS: int = 500
-const SEEN_MIN: int = 4
 const STEPS_SHOWN: int = 5
 const VISION: PackedStringArray = ["look", "find", "person", "motion", "loom", "room"]
 const PLUS: String = "+"
@@ -171,28 +170,53 @@ static func _holder(m: Object) -> Dictionary:
 	return m.get_meta("teach7", {}) if m.has_meta("teach7") else {}
 
 
-## One frame of the body (tests feed their own): the hold grows while the stance matches.
-static func teach_feed(m: Object, n: PackedFloat32Array, dt: float, now_ms: int) -> Dictionary:
+## (b205b2) Teach's match: practice_match.gd (lazy). PROOF_MS apart, its proof line.
+const MATCH: String = "res://scripts/logic/body/practice_match.gd"
+const PROOF_MS: int = 1000
+
+
+## One frame of the body (tests feed their own; frame_ms < 0: this call is a new frame): the
+## match scored on it, the hold moved on by dt. A stale or empty frame only moves the hold.
+static func teach_feed(m: Object, n: PackedFloat32Array, dt: float, now_ms: int, frame_ms: int = -1) -> Dictionary:
+	var PM: GDScript = load(MATCH)
 	var id: String = teach_pick(m)
 	var sign: int = stance_of(id)
 	var h: Dictionary = _holder(m)
-	if String(h.get("id", "")) != id:
-		h = {"id": id, "hold": 0.0, "lines": [-1, -1, -1, -1, -1, -1]}
+	if String(h.get("id", "")) != id or not h.has("hold_ms"):
+		h = PM.fresh(id)
 	if sign < 0:
 		m.set_meta("teach7", h)
 		return h
-	var match_now: bool = false
-	if n.size() == 33 * 4:
-		var l: Dictionary = HavataSign.lines(n)
-		h["lines"] = SignBoard.limbs(l.lines, sign)
-		match_now = int(l.seen) >= SEEN_MIN and (int(l.mask) == sign or _signs(m).read(n) == sign)
-	else:
-		h["lines"] = [-1, -1, -1, -1, -1, -1]
-	h["hold"] = clampf(float(h.hold) + (dt if match_now else -dt * 2.0) / HOLD_S, 0.0, 1.0)
+	var fm: int = now_ms if frame_ms < 0 else frame_ms
+	if n.size() == 33 * 4 and fm != int(h.frame_ms):
+		PM.frame(h, n, fm, sign, now_ms, _signs(m).read(n) == sign)
+	var full: bool = PM.advance(h, now_ms, dt)
 	m.set_meta("teach7", h)
-	if float(h.hold) >= 1.0:
+	if now_ms - int(m.get_meta("teach7_proof_ms", -1000000)) >= PROOF_MS:
+		m.set_meta("teach7_proof_ms", now_ms)
+		ProofScript.raw(PM.proof(h))
+	if full:
 		_teach_done(m, id, sign, now_ms)
 	return h
+
+
+## (b205b2) Teach's stance at the camera's rate (live_glass.gd, each frame; the model's tick is
+## 1 Hz): the newest pose fed when it is new, the hold moved on. True when the drawing changed.
+static func frame_step(m: Object, now_ms: int) -> bool:
+	if _state(m) != TEACH or not bool(m.get_meta("teach7_live", false)):
+		m.set_meta("practice_frame_ms", -1)
+		return false
+	var last: int = int(m.get_meta("practice_frame_ms", -1))
+	m.set_meta("practice_frame_ms", now_ms)
+	if last < 0:
+		return false
+	var gs: RefCounted = load(GESTURE_SKILL).of(m)
+	var pm: int = int(gs.get("_pose_ms")) if gs != null else -1
+	var p: PackedFloat32Array = gs.get("_pose") if gs != null and now_ms - pm <= 3000 else PackedFloat32Array()
+	var before: Dictionary = _holder(m)
+	var was: Array = [int(before.get("frame_ms", -2)), snappedf(float(before.get("hold", 0.0)), 0.02), String(before.get("id", ""))]
+	var h: Dictionary = teach_feed(m, p, clampf(float(now_ms - last) / 1000.0, 0.0, 0.25), now_ms, pm)
+	return [int(h.get("frame_ms", -2)), snappedf(float(h.get("hold", 0.0)), 0.02), String(h.get("id", ""))] != was
 
 
 static func _teach_done(m: Object, id: String, sign: int, now_ms: int) -> void:
@@ -228,8 +252,14 @@ static func teach_view(m: Object) -> Dictionary:
 			return {"id": id, "skill": id}
 		return {"id": id, "practice_skill": id.trim_prefix(SKILL), "hold": 0.0, "skeleton": _pose(m)}
 	var h: Dictionary = _holder(m)
-	return {"id": id, "sign": sign, "figure": SignBoard.figure(sign), "hold": float(h.get("hold", 0.0)),
-		"lines": h.get("lines", []), "skeleton": _pose(m)}
+	var PM: GDScript = load(MATCH)
+	var pts: Array = []
+	var pose: PackedFloat32Array = h.get("pose", PackedFloat32Array())
+	if pose.size() == 33 * 4 and _now(m) - int(h.get("frame_ms", -1000000)) <= PM.LOST_MS:
+		var t: Array = PM.torso(pose)
+		pts = PM.points(pose, t if not t.is_empty() else h.get("torso", []))
+	return {"id": id, "sign": sign, "figure": PM.placed(SignBoard.figure(sign), PM.halves(pts)),
+		"hold": float(h.get("hold", 0.0)), "lines": h.get("lines", []), "skeleton": _pose(m), "ghost": pts}
 
 
 static func teach_line(m: Object) -> String:
@@ -404,8 +434,12 @@ static func step(m: Object, now_ms: int) -> void:
 	m.set_meta("practice_ms", now_ms)
 	match _state(m):
 		TEACH:
-			var p: Array = _pose(m)
-			teach_feed(m, PackedFloat32Array(p), clampf(float(now_ms - last) / 1000.0, 0.0, 0.5), now_ms)
+			# (b205b2) this tick is 1 Hz: it only says whether the stance runs; live_glass.gd
+			# frame_step feeds the match at the camera's rate (here too, for a shell without it)
+			m.set_meta("teach7_live", wants_body(m))
+			if int(m.get_meta("practice_frame_ms", -1)) < 0 or now_ms - int(m.get_meta("practice_frame_ms", -1)) > 1500:
+				m.set_meta("practice_frame_ms", last)
+				frame_step(m, now_ms)
 		LEARN:
 			if String(m.get_meta("learn_slot_open", "")) not in ["", "body"] or String(m.get_meta("learn_gesture", "")) != "":
 				m.set_meta("learn7_ask", "")

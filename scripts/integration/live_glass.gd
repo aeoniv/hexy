@@ -239,6 +239,7 @@ func _process(delta: float) -> void:
 	_sense(live_now() or _gesture_learning() or _board_wants())
 	step(delta)
 	_gesture_step()
+	_practice_frame()
 	var up: bool = shown()
 	var r: Rect2 = glass_rect() if up else Rect2()
 	if up and r.size.x > 0.0:
@@ -364,6 +365,25 @@ func _gesture_learning() -> bool:
 	var m: Object = model_of.call() if model_of.is_valid() else null
 	var gsk: RefCounted = _gestures()
 	return m != null and gsk != null and gsk.learning() and int(m.get("state")) == LEARN_STATE
+
+
+## (b205b2) Teach's stance at the camera's rate, not the model's 1 Hz tick: the match fed each new
+## pose, the hold moved on; the face in front redrawn when its practice moved (<= 15 Hz).
+var _practice_ms: int = 0
+
+
+func _practice_frame() -> void:
+	var m: Object = model_of.call() if model_of.is_valid() else null
+	if m == null or int(m.get("state")) != 3 or not bool(m.get_meta("teach7_live", false)):
+		return
+	var now: int = Clock.now_ms()
+	if now - _practice_ms < 66:
+		return
+	_practice_ms = now
+	if bool(load("res://scripts/integration/model/practice_ring.gd").frame_step(m, now)):
+		var cube: Control = _cube()
+		if cube != null and cube.has_method("redraw_practice"):
+			cube.call("redraw_practice")
 
 
 ## Each frame: rows sampled while learning or while Live watches own gestures (none saved:

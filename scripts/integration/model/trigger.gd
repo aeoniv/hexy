@@ -99,6 +99,8 @@ static func guard(m: Object) -> String:
 		return "typing"
 	if String(m.saving) != "":
 		return "saving a skill"
+	if int(m.state) == 3 and bool(m.get_meta("teach7_live", false)):
+		return "a practice runs"  # (b205b2) a state skill (cover, light) never takes Teach's chat
 	var t: Dictionary = m._dict("learn")
 	if not t.is_empty() and String(t.get("state", "")) in ["recording", "paused"]:
 		return "catching a new skill"

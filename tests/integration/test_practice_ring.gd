@@ -94,7 +94,7 @@ func _initialize() -> void:
 	var h: Dictionary = PR.teach_feed(m, body_of(sign ^ 63), 1.0, 1000)
 	check(float(h.hold) == 0.0, "a body off the stance does not fill the hold")
 	h = PR.teach_feed(m, body, 1.0, 2000)
-	check(absf(float(h.hold) - 0.5) < 0.01, "one second matched: the hold ring half full (%.2f)" % float(h.hold))
+	check(absf(float(h.hold) - 2.0 / 3.0) < 0.01, "one second matched: the hold ring two thirds full (%.2f)" % float(h.hold))
 	PR.teach_feed(m, body, 1.0, 3000)
 	check(PR.done_hexes(m) == [41], "matched two seconds: step 41 done for Reflect (%s)" % str(PR.done_hexes(m)))
 	check(PR.teach_pick(m) == "step:19", "the next step is the practice now (%s)" % PR.teach_pick(m))

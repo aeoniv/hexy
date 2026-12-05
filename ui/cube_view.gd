@@ -1047,6 +1047,20 @@ func _pan(r: Dictionary) -> void:
 		_redraw_face()
 
 
+## (b205b2) Teach's practice at the camera's rate: the face in front rebuilt with its practice view
+## only (screen_model face_view "v7"), the rest of its view kept.
+func redraw_practice() -> void:
+	var h: Dictionary = _hosts.get(face_state, {})
+	if h.is_empty() or model == null:
+		return
+	var v: Dictionary = ((h["face"] as Control).get("view") as Dictionary).duplicate()
+	if not v.has("v7"):
+		return
+	v["v7"] = model.call("_pr").view(model)
+	(h["face"] as Control).call("show_view", v, u)
+	_redraw_face()
+
+
 func _redraw_face() -> void:
 	var h: Dictionary = _hosts.get(face_state, {})
 	if not h.is_empty():
