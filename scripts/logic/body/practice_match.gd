@@ -46,6 +46,15 @@ const LOST_MS: int = 2000
 const BRIDGE_MIN_MS: int = 400
 const BRIDGE_MAX_MS: int = 1000
 const MISSES_BREAK: int = 2
+## (A22, step 18: "held it, never finished": 0.94 ok, then one partial frame 0.06, the hold gone)
+## Hysteresis and smoothing: the hold STARTS at PASS and CONTINUES while the smoothed score stays
+## >= KEEP; only BREAK_MS continuously under KEEP ends it. The smoothed score is the (upper) median
+## of the usable frames of the last WIN_MS; a frame whose defining lines are wrong counts at most
+## WRONG_CAP. Frames too partial to count (joints below the lines needed) change nothing.
+const KEEP: float = 0.70
+const BREAK_MS: int = 400
+const WIN_MS: int = 300
+const WRONG_CAP: float = 0.5
 const REST_MS: int = 1500
 ## The rest stance's lines (ankle, knee, hip, shoulder, elbow, wrist; -1 any): legs straight, arms
 ## down and straight. A target's leg (knee, hip) or arm (shoulder, elbow) lines away from it define it.
@@ -61,7 +70,7 @@ static func fresh(id: String, prev: int = -1, now_ms: int = 0) -> Dictionary:
 	seen.resize(N)
 	seen.fill(-1.0e12)
 	return {"id": id, "hold_ms": 0.0, "hold": 0.0, "ok": false, "miss": 0, "good_ms": -1, "usable_ms": -1,
-		"frame_ms": -1, "feed_dt": 250.0, "pose": PackedFloat32Array(), "seen": seen, "torso": [],
+		"frame_ms": -1, "feed_dt": 250.0, "win": [], "low_ms": -1, "pose": PackedFloat32Array(), "seen": seen, "torso": [],
 		"score": 0.0, "used": 0.0, "joints": 0, "lines": [-1, -1, -1, -1, -1, -1], "frames": 0,
 		"need": 0, "need_of": 0, "prev": prev, "rest": prev < 0, "rest_ms": now_ms, "prev_ms": -1, "prev_miss": 0}
 
@@ -152,14 +161,46 @@ static func frame(st: Dictionary, n: PackedFloat32Array, frame_ms: int, sign: in
 	if float(r.used) < USED_MIN or int(nd[0]) < int(nd[1]):
 		return
 	st["usable_ms"] = now_ms
-	if (float(r.score) >= PASS or own_ok) and bool(nd[2]):
+	var val: float = 1.0 if own_ok else float(r.score)
+	if not bool(nd[2]) and not own_ok:
+		val = minf(val, WRONG_CAP)
+	var sm: float = _smooth(st, now_ms, val)
+	st["smooth"] = sm
+	if sm >= PASS:
 		st["ok"] = true
 		st["miss"] = 0
+		st["low_ms"] = -1
 		st["good_ms"] = now_ms
-	else:
+	elif bool(st.ok) and sm >= KEEP:
+		st["miss"] = 0
+		st["low_ms"] = -1
+		st["good_ms"] = now_ms
+	elif bool(st.ok):
+		# under KEEP: the hold freezes; BREAK_MS continuously under it ends it
 		st["miss"] = int(st.miss) + 1
-		if int(st.miss) >= MISSES_BREAK:
-			st["ok"] = false
+		if int(st.low_ms) < 0:
+			st["low_ms"] = now_ms
+		if now_ms - int(st.low_ms) >= BREAK_MS:
+			_break(st)
+
+
+static func _break(st: Dictionary) -> void:
+	st["ok"] = false
+	st["low_ms"] = -1
+	st["win"] = []
+
+
+## The (upper) median of the usable values of the last WIN_MS, this one included.
+static func _smooth(st: Dictionary, now_ms: int, val: float) -> float:
+	var w: Array = []
+	for e: Array in st.win:
+		if now_ms - int(e[0]) <= WIN_MS:
+			w.append(e)
+	w.append([now_ms, val])
+	st["win"] = w
+	var v: Array = w.map(func(e): return float(e[1]))
+	v.sort()
+	return float(v[v.size() / 2])
 
 
 ## The hold moved on by dt seconds at now_ms. True when it is full.
@@ -168,7 +209,9 @@ static func advance(st: Dictionary, now_ms: int, dt: float) -> bool:
 	if not bool(st.rest) and now_ms - maxi(int(st.rest_ms), int(st.prev_ms)) >= REST_MS:
 		st["rest"] = true
 	if bool(st.ok) and int(st.usable_ms) >= 0 and now_ms - int(st.usable_ms) > LOST_MS:
-		st["ok"] = false
+		_break(st)
+	if bool(st.ok) and int(st.low_ms) >= 0 and now_ms - int(st.low_ms) >= BREAK_MS:
+		_break(st)
 	var h: float = float(st.hold_ms)
 	if bool(st.ok):
 		if int(st.miss) == 0 and now_ms - int(st.good_ms) <= gap:

@@ -309,6 +309,74 @@ func _initialize() -> void:
 	check((r11.done as Array).slice(0, 2) == [27, 24] and int(r11.at[1]) >= 5000,
 		"27 held, a stand, then 24's pose: 24 finishes fresh (done %s at %s)" % [str(r11.done), str(r11.at)])
 
+	# 5. (A22, step 18: "held it, never finished") hysteresis: one bad or partial frame does not reset
+	var s18: int = KingWen.bits_of(18)
+	var good18: PackedFloat32Array = body(s18, 0.0, 0.0)
+	var stand18: int = s18 ^ (2 | 4 | 8 | 16)
+	var part: Array = []
+	for j in range(33):
+		if not [11, 12, 23, 24, 25, 26, 27, 28].has(j):
+			part.append(j)
+	# ~8 fps, the log's shape: good, a partial frame, one wrong frame, three wobbling, wrong, wrong, good
+	var pat: Array = ["g", "g", "g", "g", "g", "p", "g", "g", "w", "g", "g", "g", "w", "w", "g", "g", "g", "g",
+		"p", "p", "g", "g", "w", "g", "g", "g", "g", "g", "g", "g", "g", "g", "g", "g"]
+	var st: Dictionary = PM.fresh("step:18", -1, 0)
+	var t5: int = 0
+	var started: bool = false
+	var floor_hold: float = 0.0
+	var done5: int = -1
+	var dropped: bool = false
+	for k in range(pat.size() * 2):
+		t5 += 125
+		var kind: String = pat[k % pat.size()] if k < pat.size() else "g"
+		var n5: PackedFloat32Array = body(s18, 0.004, 0.0) if kind == "g" else (body(stand18, 0.004, 0.0) if kind == "w" else body(s18, 0.004, 0.0, part))
+		PM.frame(st, n5, t5, s18, t5)
+		var full: bool = PM.advance(st, t5, 0.125)
+		started = started or float(st.hold_ms) > 0.0
+		if started and float(st.hold_ms) < floor_hold - 1.0:
+			dropped = true
+		floor_hold = float(st.hold_ms)
+		if full and done5 < 0:
+			done5 = t5
+	check(done5 > 0 and not dropped, "step 18 replayed at 8 fps with partial and dipping frames: the hold never falls and finishes (at %d ms, dropped %s)" % [done5, str(dropped)])
+	# a frame with too few joints alone changes nothing
+	var st2: Dictionary = PM.fresh("step:18", -1, 0)
+	var t6: int = 0
+	for k in range(8):
+		t6 += 125
+		PM.frame(st2, good18, t6, s18, t6)
+		PM.advance(st2, t6, 0.125)
+	var h6: float = float(st2.hold_ms)
+	t6 += 125
+	PM.frame(st2, body(s18, 0.0, 0.0, part), t6, s18, t6)
+	PM.advance(st2, t6, 0.125)
+	check(bool(st2.ok) and float(st2.hold_ms) >= h6, "a partial frame alone keeps the hold (%.0f -> %.0f)" % [h6, float(st2.hold_ms)])
+	# 400 ms continuously wrong does end it
+	for k in range(8):
+		t6 += 125
+		PM.frame(st2, body(stand18, 0.0, 0.0), t6, s18, t6)
+		PM.advance(st2, t6, 0.125)
+	check(not bool(st2.ok), "about 400 ms continuously wrong ends the hold")
+	# held truly wrong: score ~0.3, never starts, never finishes
+	var sc: float = float(PM.score(body(stand18), s18).score)
+	var st3: Dictionary = PM.fresh("step:18", -1, 0)
+	var fin3: bool = false
+	var t7: int = 0
+	for k in range(160):
+		t7 += 125
+		PM.frame(st3, body(stand18, 0.004, 0.0), t7, s18, t7)
+		fin3 = fin3 or PM.advance(st3, t7, 0.125)
+	check(sc < 0.5 and not fin3 and float(st3.hold_ms) == 0.0, "a pose held wrong (score %.2f) for 20 s never finishes" % sc)
+	# wrong most of the time with a good frame now and then: never finishes
+	var st4: Dictionary = PM.fresh("step:18", -1, 0)
+	var fin4: bool = false
+	var t8: int = 0
+	for k in range(200):
+		t8 += 125
+		PM.frame(st4, good18 if k % 4 == 0 else body(stand18, 0.004, 0.0), t8, s18, t8)
+		fin4 = fin4 or PM.advance(st4, t8, 0.125)
+	check(not fin4, "mostly wrong with a good frame in four never finishes")
+
 	Commands.path = keep_c
 	RemoteMap.path = keep_r
 	Commands.reset_cache()
