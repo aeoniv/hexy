@@ -25,6 +25,11 @@ func check(ok: bool, label: String) -> void:
 		failed = true
 
 
+class OldBody extends Object:
+	func pose_set(want: bool) -> bool:
+		return want
+
+
 class FakeBody extends Object:
 	var reading: String = "in=30 out=14 ms_infer=41 delegate=gpu model=full res=640x480"
 	var asked: int = 0
@@ -55,14 +60,14 @@ func _contract() -> void:
 	check(body.contains("fun pose_rate(): String"), "pose_rate answers a String")
 	var pose: String = FileAccess.get_file_as_string(KT + "IxPose.kt")
 	var at: int = pose.find("fun rateLine()")
-	var line: String = pose.substr(at, 500)
+	var line: String = pose.substr(at, 700)
 	var last: int = -1
 	var ordered: bool = at >= 0
-	for k: String in PoseSense.RATE_KEYS:
+	for k: String in PoseSense.RATE_KEYS.slice(0, 9):  # got= is this seam's own
 		var i: int = line.find(k + "=")
 		ordered = ordered and i > last
 		last = i
-	check(ordered, "the plugin's reading carries %s in that order" % str(PoseSense.RATE_KEYS))
+	check(ordered, "the plugin's reading carries %s in that order" % str(PoseSense.RATE_KEYS.slice(0, 9)))
 
 
 func _kotlin() -> void:
@@ -79,36 +84,92 @@ func _kotlin() -> void:
 	check(body.contains("if (!faceDue && !poseDue) return") and body.contains("if (poseDue) p?.offer(image, ts, atNs)"), "the body takes every frame a graph is free for, and an unwanted frame is closed before any copy")
 	check(body.contains("Size(640, 480)") and body.contains("setResolutionSelector"), "640x480 asked of the camera by name")
 	check(body.contains("STRATEGY_KEEP_ONLY_LATEST"), "the camera keeps only the latest frame")
+	check(pose.contains("KEY_CHOICE") and pose.contains("fun trialStep(") and pose.contains("TRIAL_FRAMES") and pose.contains("gpuCostMs < cost * TRIAL_GPU_MARGIN"),
+		"(b207) the faster path is timed once per phone (GPU/full against CPU/lite) and kept")
+	check(pose.contains("if (gen == buildGen) onPoseResult(r)") and pose.contains("if (gen == buildGen) onHandResult(r)"), "a replaced graph's late results are dropped")
+	check(pose.contains("handsWanted(now)") and pose.contains("HAND_EVERY_MS") and pose.contains("WRIST_SEEN"), "the hands run at most 10 a second, and only with a wrist in view (or no body)")
 	var gradle: String = FileAccess.get_file_as_string("res://android_plugin/ixbody/build.gradle.kts")
 	var plug: String = FileAccess.get_file_as_string("res://tools/android/build_plugins.sh")
 	check(gradle.contains("\"pose_landmarker_lite.task\" to") and plug.contains("pose_landmarker_lite.task"), "the lite model rides in the AAR (fetchModel and build_plugins)")
 
 
 func _proof_line() -> void:
-	var r: Dictionary = PoseSense.parse_rate("in=30 out=14 ms_infer=41 delegate=gpu model=full res=640x480 junk")
-	check(PoseSense.rate_line(r) == "pose_rate in=30 out=14 ms_infer=41 delegate=gpu model=full res=640x480", "the reading parses and prints back whole")
-	check(PoseSense.rate_line(PoseSense.parse_rate("")) == "pose_rate in=- out=- ms_infer=- delegate=- model=- res=-", "an empty reading says - for every key")
-	# with the plugin
+	var r: Dictionary = PoseSense.parse_rate("in=30 out=14 ms_infer=41 delegate=gpu model=full res=640x480 ms_hand=33 hands=9 ms_send=3 junk")
+	r["got"] = "14"
+	var whole: String = "pose_rate in=30 out=14 ms_infer=41 delegate=gpu model=full res=640x480 ms_hand=33 hands=9 ms_send=3 got=14"
+	check(PoseSense.rate_line(r) == whole, "the reading parses and prints back whole")
+	check(("hexy proof: " + whole).length() <= 120, "the line fits the proof line's 120 characters whole")
+	check(PoseSense.rate_line(PoseSense.parse_rate("")).begins_with("pose_rate in=- out=- ms_infer=- delegate=- model=- res=-"), "an empty reading says - for every key")
+	var clock: Clock = Clock.fake(10_000)
+	Clock.use(clock)
+	# (b207) THE A22 REGRESSION: body_live.gd holds its PoseSense OUT of the tree, where _process
+	# never runs. The line must come from the signals alone.
 	var p: Node = PoseSense.new()
 	var fake := FakeBody.new()
+	fake.reading = "in=30 out=14 ms_infer=41 delegate=gpu model=full res=640x480 ms_hand=33 hands=9 ms_send=3"
 	p.set("_android", fake)
-	check(p.rate_proof(0) == "", "off: no line")
+	check(not p.is_inside_tree(), "the sense under test is out of the tree, as body_live.gd holds it")
+	p.offer_mock(PoseSense.mock_pose(0.0))
+	check(ProofScriptTail.count() == 0, "off: a body says nothing")
 	p.set_on(true)
-	check(p.rate_proof(1000) == "", "the first call starts the window")
-	check(p.rate_proof(1500) == "", "half a second: no line")
-	var said: String = p.rate_proof(2000)
-	check(said == "hexy proof: pose_rate in=30 out=14 ms_infer=41 delegate=gpu model=full res=640x480", "a second on: the proof line (%s)" % said)
-	check(p.rate_proof(2400) == "" and p.rate_proof(3001) != "" and fake.asked == 2, "about once a second")
+	var n0: int = ProofScriptTail.count()
+	for i in range(25):  # 2.5 s of bodies at 10 a second, delivered as the plugin's signal
+		clock.advance_ms(100)
+		p.call("_on_pose_seen", 0, PoseSense.mock_pose(float(i)), PackedFloat32Array())
+	var said: int = ProofScriptTail.count() - n0
+	check(said == 2, "out of the tree, the signals alone say the line about once a second (%d in 2.5 s)" % said)
+	check(ProofScriptTail.last().begins_with("hexy proof: pose_rate in=30 out=14 ms_infer=41 delegate=gpu model=full res=640x480 ms_hand=33 hands=9 ms_send=3 got=10"),
+		"the plugin's reading and this seam's own got=10 (%s)" % ProofScriptTail.last())
+	var asked: int = fake.asked
+	clock.advance_ms(400)
+	p.call("_on_hand_seen", "left", PoseSense.mock_hand(0.0))
+	check(fake.asked == asked, "a hand inside the second says nothing more")
+	clock.advance_ms(700)
+	p.call("_on_hand_seen", "left", PoseSense.mock_hand(1.0))
+	check(fake.asked == asked + 1, "a hand after the second says the line too (no body needed)")
 	p.set_on(false)
-	check(p.rate_proof(9000) == "", "off again: no line")
+	var n: int = ProofScriptTail.count()
+	clock.advance_ms(5000)
+	p.offer_mock(PoseSense.mock_pose(0.0))
+	check(p.rate_proof() == "" and ProofScriptTail.count() == n, "off again: no line")
 	p.free()
 	fake.free()
+	# a stand-in with no pose_rate (an older surface, test_body_pair.gd's): a line, no script error
+	var o: Node = PoseSense.new()
+	var old := OldBody.new()
+	o.set("_android", old)
+	o.set_on(true)
+	o.rate_proof()
+	clock.advance_ms(1000)
+	var ol: String = o.rate_proof()
+	check(ol.begins_with("hexy proof: pose_rate in=- out=- ms_infer=- delegate=- model=-"), "a plugin without pose_rate is not called; the line says - (%s)" % ol)
+	o.free()
+	old.free()
 	# the mock: its own bodies a second
 	var m: Node = PoseSense.new()
 	m.set_on(true)
-	m.rate_proof(0)
+	m.rate_proof()
 	for i in range(12):
+		clock.advance_ms(80)
 		m.offer_mock(PoseSense.mock_pose(float(i)))
-	var ms: String = m.rate_proof(1000)
-	check(ms == "hexy proof: pose_rate in=- out=12 ms_infer=- delegate=none model=mock res=0x0", "the mock says its own rate (%s)" % ms)
+	clock.advance_ms(40)
+	var ms: String = m.rate_proof()
+	check(ms.begins_with("hexy proof: pose_rate in=- out=12 ms_infer=- delegate=none model=mock res=0x0") and ms.ends_with("got=12"), "the mock says its own rate (%s)" % ms)
 	m.free()
+	Clock.use(null)
+
+
+## The proof tail, read as a count and a last line.
+class ProofScriptTail:
+	const Proof := preload("res://scripts/logic/floor/proof.gd")
+	static func count() -> int:
+		var n: int = 0
+		for l: String in Proof.tail:
+			if l.begins_with("hexy proof: pose_rate"):
+				n += 1
+		return n
+	static func last() -> String:
+		for i in range(Proof.tail.size() - 1, -1, -1):
+			if String(Proof.tail[i]).begins_with("hexy proof: pose_rate"):
+				return Proof.tail[i]
+		return ""

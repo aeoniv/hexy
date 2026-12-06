@@ -132,13 +132,18 @@ const GESTURES := [GESTURE_NONE, "open_palm", "fist", "point", "thumbs_up",
 const STALE_MS := 3000
 
 ## (b206, pose rate) THE RATE PROOF LINE, once a second while the lane is on:
-##   hexy proof: pose_rate in=<frames/s> out=<bodies/s> ms_infer=<ms> delegate=<gpu|cpu> model=<full|lite> res=<w>x<h>
+##   hexy proof: pose_rate in=<frames/s> out=<bodies/s> ms_infer=<ms> delegate=<gpu|cpu> model=<full|lite>
+##     res=<w>x<h> ms_hand=<ms> hands=<n/s> ms_send=<ms> got=<bodies/s this seam received>
 ## read from the plugin's `pose_rate()` (ixbody/9); with no plugin the mock says what it can
 ## (its own bodies a second, delegate=none model=mock).
+## (b207) DRIVEN BY THE SIGNALS, NOT BY _process: body_live.gd holds this node OUT of the tree
+## (a bare PoseSense.new()), so a _process-only line never printed on the A22. Every body or
+## hand that arrives asks whether a second has passed; _process still asks when in a tree.
 const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 const RATE_EVERY_MS := 1000
 const CALL_POSE_RATE := "pose_rate"
-const RATE_KEYS: PackedStringArray = ["in", "out", "ms_infer", "delegate", "model", "res"]
+const RATE_KEYS: PackedStringArray = ["in", "out", "ms_infer", "delegate", "model", "res",
+	"ms_hand", "hands", "ms_send", "got"]
 
 
 ## Whether an array is the shape a body is. Static so the check is available to
@@ -256,11 +261,17 @@ func rate_proof(now_ms: int = -1) -> String:
 	var span: int = now - _rate_ms
 	if span < RATE_EVERY_MS:
 		return ""
+	var got: int = int(round(float(_poses - _rate_poses) * 1000.0 / float(span)))
 	var r: Dictionary
-	if _android != null:
+	# A JNISingleton answers false to has_method for its own @UsedByGodot methods (see attach), so
+	# the real plugin is called by class; a stand-in only when it has the method.
+	if _android != null and (_android.get_class() == "JNISingleton" or _android.has_method(CALL_POSE_RATE)):
 		r = parse_rate(String(_android.call(CALL_POSE_RATE)))
+	elif _android != null:
+		r = parse_rate("out=- delegate=- model=-")
 	else:
-		r = parse_rate("in=- out=%d ms_infer=- delegate=none model=mock res=0x0" % int(round(float(_poses - _rate_poses) * 1000.0 / float(span))))
+		r = parse_rate("in=- out=%d ms_infer=- delegate=none model=mock res=0x0" % got)
+	r["got"] = str(got)
 	_rate_ms = now
 	_rate_poses = _poses
 	return ProofScript.raw(rate_line(r))
@@ -518,6 +529,7 @@ func _on_pose_seen(at_ns: int, landmarks: PackedFloat32Array,
 	_pose_at = Clock.now_ms()
 	_poses += 1
 	pose_changed.emit(_pose_at_ns, _pose.duplicate(), _pose_norm.duplicate())
+	rate_proof()
 
 
 func _on_hand_seen(side: String, landmarks: PackedFloat32Array) -> void:
@@ -529,6 +541,7 @@ func _on_hand_seen(side: String, landmarks: PackedFloat32Array) -> void:
 	_hands_at[side] = Clock.now_ms()
 	_hand_readings += 1
 	hand_changed.emit(side, landmarks.duplicate())
+	rate_proof()
 
 
 func _on_gesture_seen(side: String, label: String) -> void:
