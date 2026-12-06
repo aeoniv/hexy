@@ -63,11 +63,11 @@ func _contract() -> void:
 	var line: String = pose.substr(at, 700)
 	var last: int = -1
 	var ordered: bool = at >= 0
-	for k: String in PoseSense.RATE_KEYS.slice(0, 9):  # got= is this seam's own
+	for k: String in PoseSense.RATE_KEYS.slice(0, 8):  # got= is this seam's own
 		var i: int = line.find(k + "=")
 		ordered = ordered and i > last
 		last = i
-	check(ordered, "the plugin's reading carries %s in that order" % str(PoseSense.RATE_KEYS.slice(0, 9)))
+	check(ordered, "the plugin's reading carries %s in that order" % str(PoseSense.RATE_KEYS.slice(0, 8)))
 
 
 func _kotlin() -> void:
@@ -75,30 +75,44 @@ func _kotlin() -> void:
 	var body: String = FileAccess.get_file_as_string(KT + "IxBody.kt")
 	check(pose.contains("Delegate.GPU") and pose.contains("Delegate.CPU"), "the graphs build on the GPU or on the CPU")
 	var b: String = pose.substr(pose.find("private fun build(): Boolean"), 1400)
-	check(b.find("buildOn(DELEGATE_GPU)") >= 0 and b.find("buildOn(DELEGATE_GPU)") < b.find("buildOn(DELEGATE_CPU)"), "GPU first, the CPU when the GPU will not build")
+	check(b.contains("buildOn(COMBO_CPU)") and b.contains("buildGuarded("), "a placement with a GPU graph that will not build falls through to the CPU")
 	check(b.contains("KEY_GPU_PENDING") and b.contains("KEY_GPU_BAD"), "a GPU build that took the process down is never tried again on that phone")
 	check(pose.contains("fun fallBackToCpu()") and pose.contains("GPU_FAULTS_TO_FALLBACK"), "a GPU that faults before its first result rebuilds on the CPU")
-	check(pose.contains("POSE_MODEL_LITE") and pose.contains("if (!gpu && hasAsset(POSE_MODEL_LITE)) POSE_MODEL_LITE else POSE_MODEL"), "the lite body model on the CPU, the full one on the GPU")
+	check(pose.contains("POSE_MODEL_LITE") and pose.contains("if (!bodyGpu && hasAsset(POSE_MODEL_LITE)) POSE_MODEL_LITE else POSE_MODEL"), "the lite body model on the CPU, the full one on the GPU")
+	# (b208) the A22: body 145 ms and hands 210-290 ms with both on the one GPU. Never both there.
+	check(pose.contains("val COMBOS = arrayOf(COMBO_BODY_GPU, COMBO_HANDS_GPU, COMBO_CPU)") and pose.contains("const val COMBO_BODY_GPU = \"gpu+cpu\"")
+		and pose.contains("const val COMBO_HANDS_GPU = \"cpu+gpu\"") and pose.contains("const val COMBO_CPU = \"cpu+cpu\"") and not pose.contains("\"gpu+gpu\""),
+		"three placements, body+hands: gpu+cpu, cpu+gpu, cpu+cpu; never both on the GPU")
+	check(pose.contains("setDelegate(if (bodyGpu) Delegate.GPU else Delegate.CPU)") and pose.contains("setDelegate(if (handGpu) Delegate.GPU else Delegate.CPU)"), "each graph takes its own delegate")
+	check(pose.contains("const val KEY_CHOICE = \"choice_v2\""), "b207's stored choice is not read again (choice_v2): the A22 reruns the trial")
+	check(pose.contains("if (trialStage != 0) return true") and pose.contains("trialCost[i] = if (hand > TRIAL_HAND_MAX_MS) body + hand else body"),
+		"the trial times the body with the hands running at their cadence, and slow hands lose the placement")
 	check(pose.contains("free(poseBusySince, now)") and pose.contains("free(handBusySince, now)") and pose.contains("BUSY_STALE_MS"), "one frame in each graph at a time: the latest frame, never a queue")
 	check(body.contains("val faceDue = now - lastAnalyzeMs >= ANALYZE_EVERY_MS") and body.contains("if (faceDue && gen == generation) lm.detectAsync(image, ts)"), "the face keeps its 150 ms")
 	check(body.contains("if (!faceDue && !poseDue) return") and body.contains("if (poseDue) p?.offer(image, ts, atNs)"), "the body takes every frame a graph is free for, and an unwanted frame is closed before any copy")
 	check(body.contains("Size(640, 480)") and body.contains("setResolutionSelector"), "640x480 asked of the camera by name")
 	check(body.contains("STRATEGY_KEEP_ONLY_LATEST"), "the camera keeps only the latest frame")
-	check(pose.contains("KEY_CHOICE") and pose.contains("fun trialStep(") and pose.contains("TRIAL_FRAMES") and pose.contains("gpuCostMs < cost * TRIAL_GPU_MARGIN"),
+	check(pose.contains("KEY_CHOICE") and pose.contains("fun trialStep(") and pose.contains("TRIAL_FRAMES") and pose.contains("for (k in trialCost.indices) if (trialCost[k] < trialCost[best]) best = k"),
 		"(b207) the faster path is timed once per phone (GPU/full against CPU/lite) and kept")
 	check(pose.contains("if (gen == buildGen) onPoseResult(r)") and pose.contains("if (gen == buildGen) onHandResult(r)"), "a replaced graph's late results are dropped")
-	check(pose.contains("handsWanted(now)") and pose.contains("HAND_EVERY_MS") and pose.contains("WRIST_SEEN"), "the hands run at most 10 a second, and only with a wrist in view (or no body)")
+	check(pose.contains("handsWanted(now)") and pose.contains("const val HAND_EVERY_MS = 250L") and pose.contains("WRIST_SEEN") and pose.contains("image[i].y() <= hipY"),
+		"the hands run at most 4 a second, and only with a wrist in view above the hips (or no body)")
+	var off: String = pose.substr(pose.find("fun offer("), 1400)
+	check(off.find("p.detectAsync(image, ts)") >= 0 and off.find("p.detectAsync(image, ts)") < off.find("h.detectAsync(image, ts)"), "the body is sent before the hands")
 	var gradle: String = FileAccess.get_file_as_string("res://android_plugin/ixbody/build.gradle.kts")
 	var plug: String = FileAccess.get_file_as_string("res://tools/android/build_plugins.sh")
 	check(gradle.contains("\"pose_landmarker_lite.task\" to") and plug.contains("pose_landmarker_lite.task"), "the lite model rides in the AAR (fetchModel and build_plugins)")
 
 
 func _proof_line() -> void:
-	var r: Dictionary = PoseSense.parse_rate("in=30 out=14 ms_infer=41 delegate=gpu model=full res=640x480 ms_hand=33 hands=9 ms_send=3 junk")
+	var r: Dictionary = PoseSense.parse_rate("in=30 out=14 ms_infer=41 delegate=gpu model=full res=640x480 ms_hand=33 hands=9 junk")
 	r["got"] = "14"
-	var whole: String = "pose_rate in=30 out=14 ms_infer=41 delegate=gpu model=full res=640x480 ms_hand=33 hands=9 ms_send=3 got=14"
+	var whole: String = "pose_rate in=30 out=14 ms_infer=41 delegate=gpu model=full res=640x480 ms_hand=33 hands=9 got=14"
 	check(PoseSense.rate_line(r) == whole, "the reading parses and prints back whole")
 	check(("hexy proof: " + whole).length() <= 120, "the line fits the proof line's 120 characters whole")
+	var worst: Dictionary = PoseSense.parse_rate("in=30 out=30 ms_infer=999 delegate=gpu+cpu~ model=full res=1280x960 ms_hand=999 hands=10")
+	worst["got"] = "30"
+	check(("hexy proof: " + PoseSense.rate_line(worst)).length() <= 120, "even a trial's widest line fits whole (%d)" % ("hexy proof: " + PoseSense.rate_line(worst)).length())
 	check(PoseSense.rate_line(PoseSense.parse_rate("")).begins_with("pose_rate in=- out=- ms_infer=- delegate=- model=- res=-"), "an empty reading says - for every key")
 	var clock: Clock = Clock.fake(10_000)
 	Clock.use(clock)
@@ -106,7 +120,7 @@ func _proof_line() -> void:
 	# never runs. The line must come from the signals alone.
 	var p: Node = PoseSense.new()
 	var fake := FakeBody.new()
-	fake.reading = "in=30 out=14 ms_infer=41 delegate=gpu model=full res=640x480 ms_hand=33 hands=9 ms_send=3"
+	fake.reading = "in=30 out=14 ms_infer=41 delegate=gpu model=full res=640x480 ms_hand=33 hands=9"
 	p.set("_android", fake)
 	check(not p.is_inside_tree(), "the sense under test is out of the tree, as body_live.gd holds it")
 	p.offer_mock(PoseSense.mock_pose(0.0))
@@ -118,7 +132,7 @@ func _proof_line() -> void:
 		p.call("_on_pose_seen", 0, PoseSense.mock_pose(float(i)), PackedFloat32Array())
 	var said: int = ProofScriptTail.count() - n0
 	check(said == 2, "out of the tree, the signals alone say the line about once a second (%d in 2.5 s)" % said)
-	check(ProofScriptTail.last().begins_with("hexy proof: pose_rate in=30 out=14 ms_infer=41 delegate=gpu model=full res=640x480 ms_hand=33 hands=9 ms_send=3 got=10"),
+	check(ProofScriptTail.last().begins_with("hexy proof: pose_rate in=30 out=14 ms_infer=41 delegate=gpu model=full res=640x480 ms_hand=33 hands=9 got=10"),
 		"the plugin's reading and this seam's own got=10 (%s)" % ProofScriptTail.last())
 	var asked: int = fake.asked
 	clock.advance_ms(400)

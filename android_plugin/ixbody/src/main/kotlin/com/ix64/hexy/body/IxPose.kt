@@ -121,19 +121,36 @@ internal class IxPose(
 		const val KEY_GPU_BAD = "gpu_bad"
 		const val DELEGATE_GPU = "gpu"
 		const val DELEGATE_CPU = "cpu"
-		/** (b207) the faster path, timed once on this phone ("gpu" or "cpu"; none = time it). */
-		const val KEY_CHOICE = "choice_v1"
-		/** Bodies timed on each path, after the first few (a GPU's warm-up is not its rate). */
+		/**
+		 * (b208) THE THREE WAYS THE TWO GRAPHS ARE PLACED, as "<body>+<hands>": never both on the
+		 * GPU (the A22 with both there: body 145 ms, hands 210-290 ms, against 55 ms for the
+		 * body alone). The body on the CPU is always the lite model.
+		 */
+		const val COMBO_BODY_GPU = "gpu+cpu"
+		const val COMBO_HANDS_GPU = "cpu+gpu"
+		const val COMBO_CPU = "cpu+cpu"
+		val COMBOS = arrayOf(COMBO_BODY_GPU, COMBO_HANDS_GPU, COMBO_CPU)
+		/**
+		 * (b207/b208) the placement timed once on this phone. "_v2": b207's choice was timed
+		 * with the hands idle and both graphs on one GPU, so it is not read again.
+		 */
+		const val KEY_CHOICE = "choice_v2"
+		/** Bodies timed for each placement, after the first few (a GPU's warm-up is not its rate). */
 		const val TRIAL_FRAMES = 30
 		const val TRIAL_WARMUP = 5
-		/** The GPU must beat the CPU by this factor to be kept (it costs a GL context). */
-		const val TRIAL_GPU_MARGIN = 0.9
-		/** (b207) the hands at most every this many ms (10 looks a second). */
-		const val HAND_EVERY_MS = 100L
+		/** A placement whose hands take longer than this (fewer than 4 looks a second) loses. */
+		const val TRIAL_HAND_MAX_MS = 250.0
+		/** (b208) the hands at most every this many ms: 4 looks a second hold a shape. */
+		const val HAND_EVERY_MS = 250L
 		/** A wrist seen this recently (or no body this long) lets the hands run. */
 		const val WRIST_HOLD_MS = 1000L
 		/** A wrist's image visibility from this up counts as seen. */
 		const val WRIST_SEEN = 0.5f
+		/** Pose landmark indices of the hips: a wrist above them is in the body's upper half. */
+		const val L_HIP = 23
+		const val R_HIP = 24
+		/** How far below the hips' line (in frame fractions) a wrist still counts as up. */
+		const val WRIST_BELOW_HIPS = 0.05f
 	}
 
 	// ------------------------------------------------------------- Live lane
@@ -206,14 +223,15 @@ internal class IxPose(
 	private val rate = Rate()
 
 	/**
-	 * (b207) THE PER-PHONE CHOICE, TIMED. With no choice stored, the lane times [TRIAL_FRAMES]
-	 * bodies on the GPU (full model), then as many on the CPU (lite model), and keeps the
-	 * faster: a frame costs the slower of its two graphs, since they run side by side. The
-	 * A22's Mali reached the GPU through the OpenCL ICD loader and gave no gain over 6 fps.
-	 * 0 = no trial, 1 = timing the GPU, 2 = timing the CPU.
+	 * (b207/b208) THE PER-PHONE PLACEMENT, TIMED UNDER REAL LOAD. With no choice stored, the
+	 * lane runs [TRIAL_FRAMES] bodies on each placement in [COMBOS] with the hands running at
+	 * their real cadence the whole time (the b207 trial timed the body with the hands idle,
+	 * and its 55 ms became 145 ms in use), and keeps the placement with the fastest body whose
+	 * hands still answer in [TRIAL_HAND_MAX_MS]. trialStage = 1 + the index in [COMBOS]
+	 * being timed, 0 = no trial.
 	 */
 	@Volatile private var trialStage = 0
-	@Volatile private var gpuCostMs = 0.0
+	private val trialCost = DoubleArray(3) { Double.MAX_VALUE }
 	private val trial = Trial()
 
 	private class Trial {
@@ -230,10 +248,8 @@ internal class IxPose(
 			return poseN >= TRIAL_FRAMES
 		}
 		@Synchronized fun hand(ms: Long) { if (skipped >= TRIAL_WARMUP) { handMs += ms; handN++ } }
-		/** The cost of one frame: the slower graph's mean. */
-		@Synchronized fun cost(): Double = maxOf(
-			if (poseN > 0) poseMs.toDouble() / poseN else 0.0,
-			if (handN > 0) handMs.toDouble() / handN else 0.0)
+		@Synchronized fun bodyMs(): Double = if (poseN > 0) poseMs.toDouble() / poseN else Double.MAX_VALUE
+		@Synchronized fun handMs(): Double = if (handN > 0) handMs.toDouble() / handN else 0.0
 	}
 
 	/**
@@ -291,15 +307,17 @@ internal class IxPose(
 
 	/**
 	 * `in=<n> out=<n> ms_infer=<n> delegate=<gpu|cpu|-> model=<full|lite|-> res=<w>x<h>
-	 * ms_hand=<n> hands=<n> ms_send=<n>` over the last whole second; the delegate carries
-	 * `-trial` while the per-phone timing runs. GDScript (pose_sense.gd) prints it as the
+	 * ms_hand=<n> hands=<n>` over the last whole second; the delegate is the placement
+	 * "<body>+<hands>" and carries `~` while the per-phone timing runs. (b208) ms_send (2-4 ms
+	 * on the A22: the handoff is not the limit) is still counted but no longer said, so the
+	 * whole line fits the proof line's 120 characters. GDScript (pose_sense.gd) prints it as the
 	 * proof line, with its own `got=` beside it.
 	 */
 	fun rateLine(): String {
 		val r = rate.snapshot(SystemClock.uptimeMillis())
-		val d = delegate.ifEmpty { "-" } + if (trialStage != 0) "-trial" else ""
+		val d = delegate.ifEmpty { "-" } + if (trialStage != 0) "~" else ""
 		return "in=${r[0]} out=${r[1]} ms_infer=${r[2]} delegate=$d " +
-			"model=${model.ifEmpty { "-" }} res=${r[3]}x${r[4]} ms_hand=${r[5]} hands=${r[6]} ms_send=${r[7]}"
+			"model=${model.ifEmpty { "-" }} res=${r[3]}x${r[4]} ms_hand=${r[5]} hands=${r[6]}"
 	}
 
 	/** A camera frame reached the analyser while the lane is on (counted whether or not it is sent). */
@@ -319,15 +337,19 @@ internal class IxPose(
 	@Volatile private var poseSeenMs = 0L
 
 	/**
-	 * (b207) THE HANDS RUN ONLY WHEN A HAND SHAPE IS POSSIBLE, at most every [HAND_EVERY_MS]:
-	 * a wrist seen in a body of the last [WRIST_HOLD_MS], or no body at all lately (a hand held
-	 * close to the lens fills the frame without one). A shape is held for a second to count,
-	 * so ten looks a second lose nothing; the compute goes to the body instead.
+	 * (b207/b208) THE HANDS RUN ONLY WHEN A HAND SHAPE IS POSSIBLE, at most every
+	 * [HAND_EVERY_MS] (4 looks a second hold a thumbs-up or a fist): a wrist seen in the
+	 * body's upper half within [WRIST_HOLD_MS], or no body at all lately (a hand held close to
+	 * the lens fills the frame without one). While a placement is timed they run at that
+	 * cadence whatever the wrists do, so the trial pays what use will pay.
 	 */
 	private fun handsWanted(now: Long): Boolean {
 		if (now - handSentMs < HAND_EVERY_MS) return false
+		if (trialStage != 0) return true
 		return now - wristSeenMs < WRIST_HOLD_MS || now - poseSeenMs >= WRIST_HOLD_MS
 	}
+
+	private fun usesGpu(combo: String): Boolean = combo.contains(DELEGATE_GPU)
 
 	fun isEnabled(): Boolean = enabled
 
@@ -357,12 +379,12 @@ internal class IxPose(
 	fun stats(): String = "$poseFrames/$handFrames/$handMisses/$dropped"
 
 	/**
-	 * (b206/b207) THE GRAPHS, ON WHICHEVER PATH IS FASTER ON THIS PHONE.
+	 * (b206/b207/b208) THE GRAPHS, PLACED THE WAY THAT IS FASTEST ON THIS PHONE.
 	 *
-	 * The stored choice when there is one. With none, the GPU first, timed against the CPU
-	 * (see [trialStage]). A GPU build that throws falls through to the CPU on the spot; one
-	 * that took the process down last time (the crash guard, [KEY_GPU_PENDING]) is never tried
-	 * again on this phone.
+	 * The stored placement when there is one. With none, each placement in [COMBOS] is timed
+	 * in turn (see [trialStage]). A placement with a GPU graph that will not build falls
+	 * through to the next on the spot; one that took the process down last time (the crash
+	 * guard, [KEY_GPU_PENDING]) means no GPU again on this phone.
 	 */
 	private fun build(): Boolean {
 		val gpuOk = try {
@@ -374,75 +396,103 @@ internal class IxPose(
 		} catch (t: Throwable) { false }
 		val choice = try { prefs.getString(KEY_CHOICE, "") ?: "" } catch (_: Throwable) { "" }
 		trialStage = 0
-		if (gpuOk && choice != DELEGATE_CPU) {
-			try { prefs.edit().putBoolean(KEY_GPU_PENDING, true).commit() } catch (_: Throwable) {}
-			if (buildOn(DELEGATE_GPU)) {
-				if (choice != DELEGATE_GPU) startTrial(1)
-				return true
+		if (!gpuOk) {
+			if (buildOn(COMBO_CPU)) return true
+		} else if (choice in COMBOS) {
+			if (buildGuarded(choice)) return true
+			if (choice != COMBO_CPU && buildOn(COMBO_CPU)) return true
+		} else {
+			for (i in trialCost.indices) trialCost[i] = Double.MAX_VALUE
+			for (i in COMBOS.indices) {
+				if (buildGuarded(COMBOS[i])) {
+					startTrial(i + 1)
+					return true
+				}
 			}
-			try {
-				prefs.edit().putBoolean(KEY_GPU_BAD, true).putBoolean(KEY_GPU_PENDING, false).commit()
-			} catch (_: Throwable) {}
 		}
-		if (buildOn(DELEGATE_CPU)) return true
 		onFault("pose model missing or unloadable: $lastWhy")
+		return false
+	}
+
+	/** [buildOn] behind the crash guard when the placement has a GPU graph. */
+	private fun buildGuarded(combo: String): Boolean {
+		if (!usesGpu(combo)) return buildOn(combo)
+		try { prefs.edit().putBoolean(KEY_GPU_PENDING, true).commit() } catch (_: Throwable) {}
+		if (buildOn(combo)) return true
+		try { prefs.edit().putBoolean(KEY_GPU_PENDING, false).commit() } catch (_: Throwable) {}
 		return false
 	}
 
 	private fun startTrial(stage: Int) {
 		trial.reset()
 		trialStage = stage
-		Log.i(TAG, "pose trial: timing ${if (stage == 1) "gpu/full" else "cpu/lite"} over $TRIAL_FRAMES bodies")
+		Log.i(TAG, "pose trial: timing ${COMBOS[stage - 1]} (body+hands) over $TRIAL_FRAMES bodies, hands every ${HAND_EVERY_MS}ms")
 	}
 
 	/**
-	 * (b207) A trial stage has its [TRIAL_FRAMES] bodies. After the GPU: rebuild on the CPU and
-	 * time it. After the CPU: keep the faster, store it for this phone, rebuild on the GPU if
-	 * that won. On the analysis thread, the one that sends frames.
+	 * (b208) A placement has its [TRIAL_FRAMES] bodies: note its cost, move to the next one,
+	 * and after the last keep the fastest, store it for this phone and rebuild on it. On the
+	 * analysis thread, the one that sends frames.
 	 */
 	private fun trialStep(stage: Int) {
-		val cost = trial.cost()
+		val body = trial.bodyMs()
+		val hand = trial.handMs()
 		analysisExecutor.execute {
 			if (!enabled || trialStage != stage) return@execute
-			if (stage == 1) {
-				gpuCostMs = cost
-				Log.i(TAG, "pose trial: gpu/full ${"%.1f".format(cost)} ms a frame — now the cpu")
-				rebuild(DELEGATE_CPU)
-				if (enabled) startTrial(2)
-				return@execute
+			val i = stage - 1
+			// hands that cannot keep 4 looks a second lose the placement
+			trialCost[i] = if (hand > TRIAL_HAND_MAX_MS) body + hand else body
+			Log.i(TAG, "pose trial: ${COMBOS[i]} body ${"%.1f".format(body)} ms, hands ${"%.1f".format(hand)} ms")
+			// no stage while the graphs change: a stale count must not end the next stage
+			trialStage = 0
+			var next = i + 1
+			while (next < COMBOS.size) {
+				if (rebuild(COMBOS[next], false)) {
+					startTrial(next + 1)
+					return@execute
+				}
+				next++
 			}
 			trialStage = 0
-			val gpuWins = gpuCostMs > 0.0 && gpuCostMs < cost * TRIAL_GPU_MARGIN
-			val pick = if (gpuWins) DELEGATE_GPU else DELEGATE_CPU
-			Log.i(TAG, "pose trial: cpu/lite ${"%.1f".format(cost)} ms, gpu/full " +
-				"${"%.1f".format(gpuCostMs)} ms — keeping $pick")
+			var best = COMBOS.size - 1
+			for (k in trialCost.indices) if (trialCost[k] < trialCost[best]) best = k
+			val pick = COMBOS[best]
+			Log.i(TAG, "pose trial: keeping $pick (${trialCost.joinToString { "%.1f".format(it) }})")
 			try { prefs.edit().putString(KEY_CHOICE, pick).commit() } catch (_: Throwable) {}
-			if (gpuWins) rebuild(DELEGATE_GPU)
+			if (pick != delegate || pose == null) rebuild(pick, true)
 		}
 	}
 
-	/** Closes the graphs and builds them on `which`, on the analysis thread. */
-	private fun rebuild(which: String) {
+	/**
+	 * Closes the graphs and builds them as `combo`, on the analysis thread. `orCpu`: when it
+	 * will not build, fall back to [COMBO_CPU]; the lane is off only when nothing builds.
+	 */
+	private fun rebuild(combo: String, orCpu: Boolean): Boolean {
 		closeNow()
 		stamps.clear()
 		sentAt.clear()
 		handSentAt.clear()
-		if (!buildOn(which)) {
-			if (which == DELEGATE_GPU && buildOn(DELEGATE_CPU)) return
+		if (buildGuarded(combo)) return true
+		if (orCpu) {
+			if (combo != COMBO_CPU && buildOn(COMBO_CPU)) return true
 			enabled = false
 			onFault("pose model missing or unloadable: $lastWhy")
 		}
+		return false
 	}
 
 	private fun hasAsset(name: String): Boolean = try {
 		ctx.assets.open(name).use { true }
 	} catch (_: Throwable) { false }
 
-	/** Builds both graphs on one delegate; false (and both closed) when either will not build. */
-	private fun buildOn(which: String): Boolean {
-		val gpu = which == DELEGATE_GPU
-		val bodyModel = if (!gpu && hasAsset(POSE_MODEL_LITE)) POSE_MODEL_LITE else POSE_MODEL
-		val del = if (gpu) Delegate.GPU else Delegate.CPU
+	/**
+	 * Builds the two graphs as `combo` ("<body>+<hands>", see [COMBOS]); false (and both
+	 * closed) when either will not build. The body on the CPU is the lite model.
+	 */
+	private fun buildOn(combo: String): Boolean {
+		val bodyGpu = combo.startsWith(DELEGATE_GPU)
+		val handGpu = combo.endsWith(DELEGATE_GPU)
+		val bodyModel = if (!bodyGpu && hasAsset(POSE_MODEL_LITE)) POSE_MODEL_LITE else POSE_MODEL
 		val gen = ++buildGen
 		return try {
 			results = 0L
@@ -454,7 +504,7 @@ internal class IxPose(
 					.setBaseOptions(BaseOptions.builder()
 						// (gd6, build 754) from the APK itself, never the purgeable asset cache
 						.setModelAssetBuffer(ModelAsset.buffer(ctx, bodyModel))
-						.setDelegate(del).build())
+						.setDelegate(if (bodyGpu) Delegate.GPU else Delegate.CPU).build())
 					.setRunningMode(RunningMode.LIVE_STREAM)
 					.setNumPoses(1)
 					// THE PERSON MASK IS OFF. Under Holistic an empty mask packet
@@ -468,18 +518,18 @@ internal class IxPose(
 				HandLandmarker.HandLandmarkerOptions.builder()
 					.setBaseOptions(BaseOptions.builder()
 						.setModelAssetBuffer(ModelAsset.buffer(ctx, HAND_MODEL))
-						.setDelegate(del).build())
+						.setDelegate(if (handGpu) Delegate.GPU else Delegate.CPU).build())
 					.setRunningMode(RunningMode.LIVE_STREAM)
 					.setNumHands(2)
 					.setResultListener { r, _ -> if (gen == buildGen) onHandResult(r) }
 					.setErrorListener { e -> if (gen == buildGen) onGraphError("hand", e) }
 					.build())
-			delegate = which
+			delegate = combo
 			model = if (bodyModel == POSE_MODEL_LITE) "lite" else "full"
 			rate.reset()
 			true
 		} catch (t: Throwable) {
-			Log.e(TAG, "pose graphs failed to build on $which", t)
+			Log.e(TAG, "pose graphs failed to build as $combo", t)
 			lastWhy = ModelAsset.why(t)
 			closeNow()
 			false
@@ -495,19 +545,19 @@ internal class IxPose(
 	}
 
 	/**
-	 * (b206) THE GPU FAULTED BEFORE IT EVER ANSWERED: rebuild on the CPU, on the analysis
-	 * thread (the one that sends frames, so no frame is in a graph being closed), and remember
-	 * it on this phone.
+	 * (b206) A GPU GRAPH FAULTED BEFORE IT EVER ANSWERED: rebuild all on the CPU, on the
+	 * analysis thread (the one that sends frames, so no frame is in a graph being closed), and
+	 * remember it on this phone.
 	 */
 	private fun fallBackToCpu() {
 		analysisExecutor.execute {
-			if (!enabled || delegate != DELEGATE_GPU) return@execute
-			Log.w(TAG, "GPU graphs fault with no result — rebuilding on the CPU")
+			if (!enabled || !usesGpu(delegate)) return@execute
+			Log.w(TAG, "GPU graph faults with no result — rebuilding on the CPU")
 			try {
 				prefs.edit().putBoolean(KEY_GPU_BAD, true).putBoolean(KEY_GPU_PENDING, false).commit()
 			} catch (_: Throwable) {}
 			trialStage = 0
-			rebuild(DELEGATE_CPU)
+			rebuild(COMBO_CPU, true)
 		}
 	}
 
@@ -539,6 +589,8 @@ internal class IxPose(
 				poseBusySince = now
 				p.detectAsync(image, ts)
 			}
+			// (b208) the hands never take a frame the body is waiting for: the body is sent first,
+			// and the hands only at their own cadence (see handsWanted)
 			val h = hands
 			if (h != null && free(handBusySince, now) && handsWanted(now)) {
 				handBusySince = now
@@ -566,7 +618,7 @@ internal class IxPose(
 		// A trial cut short is no verdict: the next time the lane opens it starts again.
 		trialStage = 0
 		// A clean stop is not a GPU crash: the guard is cleared here as well as by a result.
-		if (delegate == DELEGATE_GPU && results == 0L) {
+		if (usesGpu(delegate) && results == 0L) {
 			try { prefs.edit().putBoolean(KEY_GPU_PENDING, false).apply() } catch (_: Throwable) {}
 		}
 		// A lane that stopped has no frames in flight to stamp. Anything left
@@ -593,7 +645,7 @@ internal class IxPose(
 			val stage = trialStage
 			if (stage != 0 && trial.pose(now - sent)) trialStep(stage)
 		}
-		if (results++ == 0L && delegate == DELEGATE_GPU) {
+		if (results++ == 0L && usesGpu(delegate)) {
 			// the GPU answered: the crash guard comes down on this phone
 			try { prefs.edit().putBoolean(KEY_GPU_PENDING, false).apply() } catch (_: Throwable) {}
 		}
@@ -719,9 +771,11 @@ internal class IxPose(
 		wrists = if (image.size > R_WRIST) floatArrayOf(
 			image[L_WRIST].x(), image[L_WRIST].y(), image[R_WRIST].x(), image[R_WRIST].y()) else null
 		// (b207) a wrist in view is what lets the hand graph run (see handsWanted)
-		if (image.size > R_WRIST && (image[L_WRIST].visibility().orElse(0f) >= WRIST_SEEN ||
-				image[R_WRIST].visibility().orElse(0f) >= WRIST_SEEN)) {
-			wristSeenMs = SystemClock.uptimeMillis()
+		// (b208) and only a wrist in the body's upper half: above the hips' line (image y grows down)
+		if (image.size > R_HIP) {
+			val hipY = (image[L_HIP].y() + image[R_HIP].y()) / 2f + WRIST_BELOW_HIPS
+			fun up(i: Int): Boolean = image[i].visibility().orElse(0f) >= WRIST_SEEN && image[i].y() <= hipY
+			if (up(L_WRIST) || up(R_WRIST)) wristSeenMs = SystemClock.uptimeMillis()
 		}
 		poseFrames++
 		val out = FloatArray(world.size * 4)
@@ -775,7 +829,7 @@ internal class IxPose(
 	private fun onGraphError(lane: String, e: RuntimeException) {
 		if (lane == "pose") poseBusySince = 0L else handBusySince = 0L
 		val n = ++dropped
-		if (delegate == DELEGATE_GPU && results == 0L && ++gpuFaults == GPU_FAULTS_TO_FALLBACK) {
+		if (usesGpu(delegate) && results == 0L && ++gpuFaults == GPU_FAULTS_TO_FALLBACK) {
 			fallBackToCpu()
 		}
 		// COUNTED AND SAID, not merely logged. A graph faulting on every frame

@@ -133,7 +133,8 @@ const STALE_MS := 3000
 
 ## (b206, pose rate) THE RATE PROOF LINE, once a second while the lane is on:
 ##   hexy proof: pose_rate in=<frames/s> out=<bodies/s> ms_infer=<ms> delegate=<gpu|cpu> model=<full|lite>
-##     res=<w>x<h> ms_hand=<ms> hands=<n/s> ms_send=<ms> got=<bodies/s this seam received>
+##     res=<w>x<h> ms_hand=<ms> hands=<n/s> got=<bodies/s this seam received>
+## (b208) delegate is the placement "<body>+<hands>" (gpu+cpu, cpu+gpu, cpu+cpu), "~" while timed.
 ## read from the plugin's `pose_rate()` (ixbody/9); with no plugin the mock says what it can
 ## (its own bodies a second, delegate=none model=mock).
 ## (b207) DRIVEN BY THE SIGNALS, NOT BY _process: body_live.gd holds this node OUT of the tree
@@ -143,7 +144,7 @@ const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 const RATE_EVERY_MS := 1000
 const CALL_POSE_RATE := "pose_rate"
 const RATE_KEYS: PackedStringArray = ["in", "out", "ms_infer", "delegate", "model", "res",
-	"ms_hand", "hands", "ms_send", "got"]
+	"ms_hand", "hands", "got"]
 
 
 ## Whether an array is the shape a body is. Static so the check is available to
