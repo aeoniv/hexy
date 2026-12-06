@@ -84,9 +84,21 @@ func _kotlin() -> void:
 		and pose.contains("const val COMBO_HANDS_GPU = \"cpu+gpu\"") and pose.contains("const val COMBO_CPU = \"cpu+cpu\"") and not pose.contains("\"gpu+gpu\""),
 		"three placements, body+hands: gpu+cpu, cpu+gpu, cpu+cpu; never both on the GPU")
 	check(pose.contains("setDelegate(if (bodyGpu) Delegate.GPU else Delegate.CPU)") and pose.contains("setDelegate(if (handGpu) Delegate.GPU else Delegate.CPU)"), "each graph takes its own delegate")
-	check(pose.contains("const val KEY_CHOICE = \"choice_v2\""), "b207's stored choice is not read again (choice_v2): the A22 reruns the trial")
-	check(pose.contains("if (trialStage != 0) return true") and pose.contains("trialCost[i] = if (hand > TRIAL_HAND_MAX_MS) body + hand else body"),
-		"the trial times the body with the hands running at their cadence, and slow hands lose the placement")
+	check(pose.contains("const val KEY_CHOICE = \"choice_v3\""), "b208's stored choice is not read again (choice_v3): the A22 reruns the trial")
+	check(pose.contains("if (trialStage != 0) return true") and pose.contains("trialCost[i] = if (hand > TRIAL_HAND_MAX_MS) Double.MAX_VALUE / 2 else body")
+		and pose.contains("const val TRIAL_HAND_MAX_MS = 1000.0"),
+		"(b209) the body rate wins: a placement is judged by its body, its hands need only one look a second")
+	# (b209) the A22's numbers through the same rule: gpu+cpu (body 96, hands 660) is kept
+	var costs: Array = []
+	for t: Array in [[96.0, 660.0], [134.0, 125.0], [125.0, 276.0]]:
+		costs.append(INF if float(t[1]) > 1000.0 else float(t[0]))
+	check(costs.find(costs.min()) == 0, "the A22's trial keeps gpu+cpu by the body rate (%s)" % str(costs))
+	check(pose.contains("if (now < handRestUntil) return false") and pose.contains("if (delegate.endsWith(DELEGATE_CPU)) handRestUntil = now + ((now - sent) * HAND_REST_SHARE).toLong()"),
+		"(b209) CPU hands rest as long as they worked: at most half the CPU")
+	var step: String = pose.substr(pose.find("private fun trialStep("), 600)
+	var stop: String = pose.substr(pose.find("fun shutdown()"), 900)
+	check(step.contains("trialEpoch != epoch") and stop.contains("trialEpoch++") and stop.contains("trialStage = 0"),
+		"(b209) a lane switched off mid-trial drops the stage's queued verdict: no partial result is recorded")
 	check(pose.contains("free(poseBusySince, now)") and pose.contains("free(handBusySince, now)") and pose.contains("BUSY_STALE_MS"), "one frame in each graph at a time: the latest frame, never a queue")
 	check(body.contains("val faceDue = now - lastAnalyzeMs >= ANALYZE_EVERY_MS") and body.contains("if (faceDue && gen == generation) lm.detectAsync(image, ts)"), "the face keeps its 150 ms")
 	check(body.contains("if (!faceDue && !poseDue) return") and body.contains("if (poseDue) p?.offer(image, ts, atNs)"), "the body takes every frame a graph is free for, and an unwanted frame is closed before any copy")

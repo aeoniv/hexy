@@ -134,14 +134,26 @@ internal class IxPose(
 		 * (b207/b208) the placement timed once on this phone. "_v2": b207's choice was timed
 		 * with the hands idle and both graphs on one GPU, so it is not read again.
 		 */
-		const val KEY_CHOICE = "choice_v2"
+		const val KEY_CHOICE = "choice_v3"
 		/** Bodies timed for each placement, after the first few (a GPU's warm-up is not its rate). */
 		const val TRIAL_FRAMES = 30
 		const val TRIAL_WARMUP = 5
-		/** A placement whose hands take longer than this (fewer than 4 looks a second) loses. */
-		const val TRIAL_HAND_MAX_MS = 250.0
+		/**
+		 * (b209) THE BODY RATE WINS. A placement is judged by its body alone; its hands only
+		 * have to answer within this (one look a second still holds a thumbs-up or a fist).
+		 * The b208 rule (hands within 250 ms) threw out the A22's gpu+cpu, the one placement
+		 * whose body reaches 10-13 a second, for hands at 660 ms.
+		 */
+		const val TRIAL_HAND_MAX_MS = 1000.0
 		/** (b208) the hands at most every this many ms: 4 looks a second hold a shape. */
 		const val HAND_EVERY_MS = 250L
+		/**
+		 * (b209) HANDS ON THE CPU REST AS LONG AS THEY WORKED: after a hand result the next hand
+		 * frame waits at least the time the last one took, so the hand graph holds the CPU at
+		 * most half the time and the camera, Godot and the GPU body's driver keep the rest
+		 * (the A22: CPU hands at 660 ms back to back starved everything else).
+		 */
+		const val HAND_REST_SHARE = 1.0
 		/** A wrist seen this recently (or no body this long) lets the hands run. */
 		const val WRIST_HOLD_MS = 1000L
 		/** A wrist's image visibility from this up counts as seen. */
@@ -231,6 +243,15 @@ internal class IxPose(
 	 * being timed, 0 = no trial.
 	 */
 	@Volatile private var trialStage = 0
+	/**
+	 * (b209) THE TRIAL'S OWN NUMBER, moved by every start and every stop: a stage's verdict
+	 * queued just before the lane went off (a swipe off Live) carries the old number and is
+	 * dropped, so a cut-short stage never records a partial result. A trial cut short starts
+	 * over from the first placement the next time the lane opens (no choice is stored yet).
+	 */
+	@Volatile private var trialEpoch = 0
+	/** (b209) uptimeMillis before which the CPU hands rest; see HAND_REST_SHARE. */
+	@Volatile private var handRestUntil = 0L
 	private val trialCost = DoubleArray(3) { Double.MAX_VALUE }
 	private val trial = Trial()
 
@@ -345,6 +366,7 @@ internal class IxPose(
 	 */
 	private fun handsWanted(now: Long): Boolean {
 		if (now - handSentMs < HAND_EVERY_MS) return false
+		if (now < handRestUntil) return false
 		if (trialStage != 0) return true
 		return now - wristSeenMs < WRIST_HOLD_MS || now - poseSeenMs >= WRIST_HOLD_MS
 	}
@@ -424,6 +446,7 @@ internal class IxPose(
 	}
 
 	private fun startTrial(stage: Int) {
+		trialEpoch++
 		trial.reset()
 		trialStage = stage
 		Log.i(TAG, "pose trial: timing ${COMBOS[stage - 1]} (body+hands) over $TRIAL_FRAMES bodies, hands every ${HAND_EVERY_MS}ms")
@@ -435,13 +458,14 @@ internal class IxPose(
 	 * analysis thread, the one that sends frames.
 	 */
 	private fun trialStep(stage: Int) {
+		val epoch = trialEpoch
 		val body = trial.bodyMs()
 		val hand = trial.handMs()
 		analysisExecutor.execute {
-			if (!enabled || trialStage != stage) return@execute
+			if (!enabled || trialStage != stage || trialEpoch != epoch) return@execute
 			val i = stage - 1
-			// hands that cannot keep 4 looks a second lose the placement
-			trialCost[i] = if (hand > TRIAL_HAND_MAX_MS) body + hand else body
+			// the body rate wins; hands slower than one look a second lose the placement
+			trialCost[i] = if (hand > TRIAL_HAND_MAX_MS) Double.MAX_VALUE / 2 else body
 			Log.i(TAG, "pose trial: ${COMBOS[i]} body ${"%.1f".format(body)} ms, hands ${"%.1f".format(hand)} ms")
 			// no stage while the graphs change: a stale count must not end the next stage
 			trialStage = 0
@@ -499,6 +523,7 @@ internal class IxPose(
 			gpuFaults = 0L
 			poseBusySince = 0L
 			handBusySince = 0L
+			handRestUntil = 0L
 			pose = PoseLandmarker.createFromOptions(ctx,
 				PoseLandmarker.PoseLandmarkerOptions.builder()
 					.setBaseOptions(BaseOptions.builder()
@@ -615,8 +640,11 @@ internal class IxPose(
 		handBusySince = 0L
 		sentAt.clear()
 		handSentAt.clear()
-		// A trial cut short is no verdict: the next time the lane opens it starts again.
+		// A trial cut short is no verdict: the next time the lane opens it starts again, and a
+		// verdict already queued is dropped (see trialEpoch).
 		trialStage = 0
+		trialEpoch++
+		handRestUntil = 0L
 		// A clean stop is not a GPU crash: the guard is cleared here as well as by a result.
 		if (usesGpu(delegate) && results == 0L) {
 			try { prefs.edit().putBoolean(KEY_GPU_PENDING, false).apply() } catch (_: Throwable) {}
@@ -669,6 +697,7 @@ internal class IxPose(
 		handSentAt.keys.removeAll { it < hts }
 		if (sent != null) {
 			rate.hand(now, now - sent)
+			if (delegate.endsWith(DELEGATE_CPU)) handRestUntil = now + ((now - sent) * HAND_REST_SHARE).toLong()
 			if (trialStage != 0) trial.hand(now - sent)
 		}
 		val img = result.landmarks()
