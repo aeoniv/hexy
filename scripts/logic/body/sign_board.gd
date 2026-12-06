@@ -5,8 +5,8 @@ extends RefCounted
 ## lower | upper << 3 (bit i = line i + 1, bottom up: ankle, knee, hip, shoulder, elbow, wrist; the
 ## same six bits havata_sign.gd reads off a body), its King Wen number from q6.
 ## figure(sign): the pose as a stick figure, from Havata's two corners per joint (havata_sign.gd
-## CORNER_DEG: the yang corner when the line is set, else the yin one): legs in profile (ankle, knee,
-## hip flexion), arms in front (shoulder abduction, elbow and wrist flexion). Unit coordinates:
+## CORNER_DEG: the yang corner when the line is set, else the yin one): two legs from the front (ankle, knee,
+## hip flexion; a flexed hip or knee lifts one), arms in front (shoulder abduction, elbow and wrist flexion). Unit coordinates:
 ## the hips at (0, 0), the shoulders at (0, -1), y down.
 ## limbs(lines, sign): per line 1 match, 0 off, -1 unseen, for the live skeleton's colours.
 ## Pure.
@@ -15,6 +15,8 @@ const KingWen := preload("res://scripts/logic/q6/king_wen.gd")
 const HavataSign := preload("res://scripts/logic/body/havata_sign.gd")
 
 ## Trigram codes (bit 0 = the bottom line) in the King Wen table's order.
+## The legs' start either side of the hips' midpoint.
+const HIP_X: float = 0.08
 const ORDER: PackedInt32Array = [7, 1, 2, 4, 0, 6, 5, 3]
 
 
@@ -41,23 +43,39 @@ static func _deg(sign: int, line: int) -> float:
 	return float(c[1]) if (sign >> line) & 1 == 1 else float(c[0])
 
 
-## The stick figure: polylines in unit coordinates.
+## One leg from the front: hip flexion hd, knee flexion kd, ankle ankd (degrees); side -1 / +1.
+static func _leg(side: float, hd: float, kd: float, ankd: float) -> PackedVector2Array:
+	var hip := Vector2(side * HIP_X, 0.0)
+	var hip_a: float = deg_to_rad(hd)
+	var out_a: float = deg_to_rad(4.0 + 8.0 * clampf(hd / 100.0, 0.0, 1.0))
+	var thigh := Vector2(side * sin(out_a) * 0.95, cos(hip_a) * 0.95)
+	var k: Vector2 = hip + thigh
+	var knee_a: float = hip_a - deg_to_rad(kd)
+	var sy: float = maxf(cos(knee_a) * 0.9, 0.25)  # the shin hangs from the knee
+	var shin := Vector2(0.0, sy)
+	var a: Vector2 = k + shin
+	var up: Vector2 = (-shin).normalized()
+	var foot: Vector2 = up.rotated(side * deg_to_rad(90.0 - ankd)) * 0.3
+	return PackedVector2Array([hip, k, a, a + foot])
+
+
+## The stick figure: polylines in unit coordinates: torso, left leg, right leg, left arm, right arm, head.
 static func figure(sign: int) -> Array:
 	var hip := Vector2.ZERO
 	var sh := Vector2(0, -1)
 	var head := Vector2(0, -1.32)
 	var out: Array = []
 	out.append(PackedVector2Array([hip, sh]))
-	# legs in profile: thigh down, flexed forward (+x) by the hip angle; the shin back by the knee
-	var hip_a: float = deg_to_rad(_deg(sign, 2))
-	var thigh := Vector2(sin(hip_a), cos(hip_a)) * 0.95
-	var knee_a: float = hip_a - deg_to_rad(_deg(sign, 1))
-	var shin := Vector2(sin(knee_a), cos(knee_a)) * 0.9
-	var ank_a: float = knee_a + deg_to_rad(90.0 - _deg(sign, 0))
-	var foot := Vector2(sin(ank_a), cos(ank_a)) * 0.3
-	var k: Vector2 = hip + thigh
-	var a: Vector2 = k + shin
-	out.append(PackedVector2Array([hip, k, a, a + foot]))
+	# legs from the FRONT like the arms (owner 2026-12-06: one profile leg read as "standing on one
+	# leg"): two legs [left, right], slightly apart; a flexed hip or knee (line off) lifts the RIGHT
+	# one (+x): the thigh foreshortened and angled out, the shin hanging from the knee, the foot by
+	# the ankle line. The other leg stands straight.
+	var lifted: bool = (sign >> 1) & 1 == 0 or (sign >> 2) & 1 == 0
+	for side in [-1.0, 1.0]:
+		var up: bool = lifted and side > 0.0
+		var hd: float = _deg(sign, 2) if (up or not lifted) else float(HavataSign.CORNER_DEG["hip"][1])
+		var kd: float = _deg(sign, 1) if (up or not lifted) else float(HavataSign.CORNER_DEG["knee"][1])
+		out.append(_leg(side, hd, kd, _deg(sign, 0)))
 	# arms in front, both sides: abducted from the torso by the shoulder angle
 	for side in [-1.0, 1.0]:
 		var sa: float = deg_to_rad(_deg(sign, 3))

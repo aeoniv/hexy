@@ -65,7 +65,7 @@ func body(sign: int, noise: float = 0.0, drop: float = 0.0, lose: Array = [], hi
 	q[12] = Vector2(HALF.x, -1.0)
 	q[23] = Vector2(-HALF.y, 0.0)
 	q[24] = Vector2(HALF.y, 0.0)
-	var leg: PackedVector2Array = fig[1]
+	var leg: PackedVector2Array = fig[2]
 	q[26] = leg[1]
 	q[28] = leg[2]
 	q[30] = leg[2] + Vector2(-0.05, 0.05)
@@ -74,7 +74,7 @@ func body(sign: int, noise: float = 0.0, drop: float = 0.0, lose: Array = [], hi
 	q[27] = Vector2(-HALF.y, 1.85)
 	q[29] = Vector2(-HALF.y + 0.03, 1.9)
 	q[31] = Vector2(-HALF.y - 0.08, 1.95)
-	for side in [[2, 13, 15, 19, 17, 21], [3, 14, 16, 20, 18, 22]]:
+	for side in [[3, 13, 15, 19, 17, 21], [4, 14, 16, 20, 18, 22]]:
 		var arm: PackedVector2Array = fig[int(side[0])]
 		q[int(side[1])] = arm[1]
 		q[int(side[2])] = arm[2]

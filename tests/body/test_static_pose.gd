@@ -103,8 +103,21 @@ func _initialize() -> void:
 	var inv: bool = true
 	for c2: Dictionary in cells:
 		var at: Vector2i = SignBoard.cell_of(int(c2.sign))
-		inv = inv and at == Vector2i(int(c2.col), int(c2.row)) and SignBoard.figure(int(c2.sign)).size() == 5
+		inv = inv and at == Vector2i(int(c2.col), int(c2.row)) and SignBoard.figure(int(c2.sign)).size() == 6
 	check(inv, "every cell's sign finds its cell back, every sign has a stick figure")
+	# (owner 2026-12-06) two legs from the front: a rest-leg sign is symmetric, a lifted one has one leg higher
+	var rest18: Array = SignBoard.figure(KingWen.bits_of(18))
+	var rl: PackedVector2Array = rest18[1]
+	var rr: PackedVector2Array = rest18[2]
+	var sym: bool = rest18.size() == 6 and rl.size() == 4 and rr.size() == 4
+	for k in range(4):
+		sym = sym and absf(rl[k].x + rr[k].x) < 1e-4 and absf(rl[k].y - rr[k].y) < 1e-4
+	check(sym and rl[2].y > 1.5 and rr[0].x - rl[0].x > 0.1, "a rest-leg sign (18): two straight legs, mirror images, slightly apart")
+	var up17: Array = SignBoard.figure(KingWen.bits_of(17))
+	var ul: PackedVector2Array = up17[1]
+	var ur: PackedVector2Array = up17[2]
+	check(up17.size() == 6 and ur[1].y < ul[1].y - 0.5 and ur[2].y < ul[2].y - 0.3 and ul[2].y > 1.5,
+		"a lifted-leg sign (17): the right knee and foot higher than the standing left leg (knees %.2f / %.2f)" % [ur[1].y, ul[1].y])
 	check(SignBoard.limbs([1, 0, -1, 1, 1, 0], 0b011001) == [1, 1, -1, 1, 1, 1], "the limbs light where the body's lines match the sign")
 	# ── practise on the board ──
 	var dir: String = Scratch.make("board")

@@ -266,21 +266,22 @@ static func halves(pts: Array) -> Vector2:
 	return Vector2(sh, hp)
 
 
-## The target figure (sign_board.gd figure: polylines torso, leg, left arm, right arm, head) with
-## its arms on the shoulders and its leg on the hip where the person's are.
+## The target figure (sign_board.gd figure: polylines torso, left leg, right leg, left arm, right arm,
+## head) with its arms on the shoulders and its legs on the hips where the person's are.
 static func placed(fig: Array, half: Vector2) -> Array:
 	var out: Array = []
 	for i in range(fig.size()):
 		var pl: PackedVector2Array = (fig[i] as PackedVector2Array).duplicate()
 		var off := Vector2.ZERO
-		if i == 1:
-			off = Vector2(half.y, 0.0)
-		elif i == 2 or i == 3:
-			off = Vector2(-half.x if i == 2 else half.x, 0.0)
+		if i == 1 or i == 2:
+			# the legs start SignBoard.HIP_X off the midline; put them on the hips' half width
+			off = Vector2((half.y - 0.08) * (-1.0 if i == 1 else 1.0), 0.0)
+		elif i == 3 or i == 4:
+			off = Vector2(-half.x if i == 3 else half.x, 0.0)
 		for k in range(pl.size()):
 			pl[k] += off
 		out.append(pl)
-	if out.size() >= 4:
+	if out.size() >= 5:
 		# the shoulders' line, so the arms hang off one body
 		out.append(PackedVector2Array([Vector2(-half.x, -1), Vector2(half.x, -1)]))
 	return out
