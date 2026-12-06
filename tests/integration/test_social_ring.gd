@@ -82,6 +82,55 @@ func _proofs(from: int, word: String) -> Array:
 	return out
 
 
+## The phone's path: wake (state 1, the radar at rest), a tick with one Hexy linked directly (no
+## distance yet), the blip tapped through face_tap, then a ring cell tapped through face_tap.
+func _home() -> void:
+	var rec := Rec.new()
+	var t: Dictionary = {"phase": "idle", "kind": null, "lines": [], "ranges": {}}
+	var tk: Dictionary = _tick(t)
+	tk["peers"] = [_peer("b99829ee")]
+	var m = ScreenModel.new()
+	m.ring = rec
+	m.set_meta("journey_hour", 3)
+	m.wake(500)
+	var mark: int = Proof.tail.size()
+	m.update(tk, 1000)
+	if m.birth_ask.active():
+		m.send("later", 1001)
+	check(int(m.state) == 1, "home: the app rests on 01 (state %d)" % int(m.state))
+	m.update(tk, 1500)
+	var cp: Array = _proofs(mark, "connect7 dots=")
+	check(not cp.is_empty() and String(cp[-1]).contains("b99829ee:?:") and String(cp[-1]).contains("target=b99829ee"),
+		"home: proof connect7 prints (%s)" % (String(cp[-1]) if not cp.is_empty() else "none"))
+	check(not _proofs(mark, "journey_meet hex=").is_empty() and not _proofs(mark, "peer=b99829ee").is_empty(),
+		"home: a Hexy linked directly and here: journey_meet")
+	var sent: Array = []
+	m.set_meta("remote_send", func(action: String, peer: String) -> Dictionary:
+		sent.append([action, peer])
+		return {"ok": true, "reason": "", "to": peer})
+	m.face_tap({"do": "peer", "id": "b99829ee"}, 2000)
+	m.update(tk, 2100)
+	var ids: Array = m.ring_cells().map(func(c): return String(c.id))
+	check(ids == ["remote:vibrate", "remote:sound", "remote:torch", "remote:photo", "remote:chat"],
+		"home: a touched Hexy fills the ring with its remote acts (%s)" % str(ids))
+	var chips: Array = []
+	for bb: Dictionary in m.chat_view(2100).get("bubbles", []):
+		for c: Dictionary in bb.get("chips", []):
+			if String(c.id).begins_with("peer|"):
+				chips.append(String(c.label))
+	check(not chips.has("chat") and not chips.has("leave"), "home: the chat chips do not repeat the ring's acts (%s)" % str(chips))
+	var g: Dictionary = m.guide_view()
+	check(String(g.get("face", "")) == "connect" and String(g.get("text", "")) == SR.connect_line(m) and (g.get("chips", []) as Array).is_empty(),
+		"home: Hexy's one line follows the touched Hexy, no chips (%s)" % String(g.get("text", "")))
+	var mk2: int = Proof.tail.size()
+	m.face_tap({"do": "ring_cell", "id": "remote:vibrate"}, 2200)
+	check(sent == [["vibrate", "b99829ee"]], "home: the cell sends buzz to the touched Hexy (%s)" % str(sent))
+	check(not _proofs(mk2, "connect_remote to=b99829ee action=vibrate ok=true").is_empty(), "home: proof connect_remote")
+	m.update(tk, 2300)
+	var cp2: Array = _proofs(mark, "connect7 dots=")
+	check(not cp2.is_empty() and String(cp2[-1]).contains("remote=b99829ee"), "home: connect7 names the remote target")
+
+
 func _initialize() -> void:
 	var idle: Dictionary = {"phase": "idle", "kind": null, "lines": [], "ranges": {"b998aa11": {"m": 2.0, "at_ms": 0}, "65d8bb22": {"m": 6.0, "at_ms": 0}}}
 	var rec := Rec.new()
@@ -135,6 +184,10 @@ func _initialize() -> void:
 	var cp: Array = _proofs(0, "connect7 dots=")
 	check(not cp.is_empty() and String(cp[-1]).contains("65d8bb22:6.0:") and String(cp[-1]).contains("remote=65d8bb22"),
 		"proof: connect7 dots with distance and bearing, the remote target (%s)" % (String(cp[-1]) if not cp.is_empty() else "none"))
+
+	# ── HOME (build 71f9eda, Fold cover): the app wakes on 01, whose face IS Connect's radar
+	# (cube_view.face_of(1) == 5). The ring, the line, the proof and the meeting run there too.
+	_home()
 
 	# ── SHARE ──
 	m.state = 6

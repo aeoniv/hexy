@@ -150,7 +150,7 @@ func _initialize() -> void:
 		for c: Dictionary in bb.get("chips", []):
 			if String(c.id).begins_with("peer|"):
 				chips.append(String(c.label))
-	check(chips == ["chat", "match", "together", "leave"], "the peer's chips in the chat (%s)" % str(chips))
+	check(chips == ["match", "together"], "the peer's chips in the chat: what the ring does not hold (mock v7: chat is the ring's hi, no leave) (%s)" % str(chips))
 	m.chip_pressed("peer|together", 6150)
 	var tchips: Array = []
 	for bb: Dictionary in m.chat_view().get("bubbles", []):

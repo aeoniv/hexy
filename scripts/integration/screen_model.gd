@@ -767,8 +767,8 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 		_ring().step(self, now_ms)  # (b205) a stance held on Live sets the Sun
 	elif state == 3 or state == 4:
 		_pr().step(self, now_ms)  # (b205b) Teach's stance, Learn's capture
-	elif state >= 5 and state <= 7:
-		_sr().step(self, now_ms)  # (b205c) Connect's hot / cold and meetings, the faces' proof
+	elif _sr().holds(state):
+		_sr().step(self, now_ms)  # (b205c) Connect's hot / cold and meetings, the faces' proof (01 is Connect)
 	ring_refresh()  # (b205a2) the ring's cells and the gold dot, once per tick (never per frame)
 	Trigger.step(self, now_ms)  # (gd3) a bound skill Hexy saw: ask, or fire its trigger
 	# A sensed act committed on this tick: the chat line says so (its reason).
@@ -1700,8 +1700,8 @@ func guide_view(n: int = -1) -> Dictionary:
 
 
 func _face_guide(k: int) -> Dictionary:
-	if k == 5 or k == 7:
-		# (b205c) the birth asked in the chat keeps the last line until it is answered or let go
+	if k == 1 or k == 5 or k == 7:
+		# (b205c; 01 is Connect's radar) the birth asked in the chat keeps the last line until it is answered or let go
 		return _sr().guide(self) if k == state and not birth_ask.active() else {}
 	if k == 2:
 		var gl: Dictionary = GestureLive.guide(self)
@@ -1935,6 +1935,10 @@ func _together_chips(bubbles: Array) -> void:
 			return
 
 
+## A touched Hexy's acts the ring holds (social_ring REMOTE "hi") or mock v7 drops: no chat chip.
+const PEER_RING_ACTS: PackedStringArray = [Spine.DOOR_CHAT, "leave"]
+
+
 func _peer_chips(bubbles: Array) -> void:
 	var sel: String = Connect.selected(self)
 	var said: String = String(get_meta("connect_peer_line", ""))
@@ -1950,6 +1954,10 @@ func _peer_chips(bubbles: Array) -> void:
 		if String(b.side) != "hexy" or String(b.get("text", "")) != said:
 			continue
 		for c: Dictionary in Connect.acts_of(self, p):
+			# (mock v7) the ring holds the touched Hexy's acts ("hi" opens the chat); the chat
+			# keeps only what the ring has not: match and together
+			if PEER_RING_ACTS.has(String(c["act"])):
+				continue
 			(b.chips as Array).append({"id": "%s|%s" % [PEER_CHIP, String(c["act"])], "label": String(c["act"]), "live": true})
 		_peer_chips_proof("shown peer=" + sel.left(8))
 		return
@@ -2867,7 +2875,7 @@ func face_tap(a: Dictionary, now_ms: int) -> Dictionary:
 		"gesture_answer":
 			return GestureLive.answer(self, a.get("v") == true, now_ms)
 		"ring_cell", "ring_set", "live_settings", "practice_ask", "share_ask", "rf7_phase", "rf7_layer", "rf7_why":
-			var rr: Dictionary = _pr().tap(self, a, now_ms) if state == 3 or state == 4 else (_sr().tap(self, a, now_ms) if (state >= 5 and state <= 7) or id == "share_ask" else _ring().tap(self, a, now_ms))
+			var rr: Dictionary = _pr().tap(self, a, now_ms) if state == 3 or state == 4 else (_sr().tap(self, a, now_ms) if _sr().holds(state) or id == "share_ask" else _ring().tap(self, a, now_ms))
 			ring_refresh()
 			return rr
 		_:
@@ -2927,14 +2935,14 @@ var _waiting_now: bool = false
 
 
 func ring_refresh() -> void:
-	_ring_cells_now = _ring().cells(self) if state == LIVE_STATE else (_pr().cells(self) if state == 3 or state == 4 else (_sr().cells(self) if state >= 5 and state <= 7 else []))
+	_ring_cells_now = _ring().cells(self) if state == LIVE_STATE else (_pr().cells(self) if state == 3 or state == 4 else (_sr().cells(self) if _sr().holds(state) else []))
 	if not has_meta("learned_count"):
 		_pr().learn_count(self)
 	_waiting_now = (has_meta("ring_found_ms") and state != LIVE_STATE and _ring().waiting(self)) or _sr().waiting(self)
 
 
 func ring_cells() -> Array:
-	return _ring_cells_now if state >= LIVE_STATE and state <= 7 else []
+	return _ring_cells_now if state >= 1 and state <= 7 else []
 
 
 ## The menu cube's gold dot: another face has something waiting.

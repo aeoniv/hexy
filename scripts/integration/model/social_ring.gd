@@ -32,6 +32,7 @@ const PRACTICE: String = "res://scripts/integration/model/practice_ring.gd"
 const ORACLE: String = "res://scripts/integration/reflect_oracle.gd"
 const REMOTE_CMD: String = "res://scripts/logic/mesh/remote_cmd.gd"
 
+const HOME: int = 1
 const LIVE: int = 2
 const TEACH: int = 3
 const CONNECT: int = 5
@@ -53,8 +54,16 @@ const TASK_ID: String = "task:"
 const LAYERS: PackedStringArray = ["codon", "centre", "nerve"]
 
 
+## The face in front: 01 (the wake's resting state) IS Connect's radar (cube_view.face_of), so its
+## ring, line, proof and meetings are Connect's (build 71f9eda: 01 printed no connect7, empty ring).
 static func _state(m: Object) -> int:
-	return int(m.get("state")) if m.get("state") != null else 0
+	var s: int = int(m.get("state")) if m.get("state") != null else 0
+	return CONNECT if s == HOME else s
+
+
+## Whether the social ring holds the face in state `s` (01 and 05 Connect, 06 Share, 07 Reflect).
+static func holds(s: int) -> bool:
+	return s == HOME or (s >= CONNECT and s <= REFLECT)
 
 
 static func _now(m: Object) -> int:
@@ -524,7 +533,8 @@ static func guide(m: Object) -> Dictionary:
 		return a
 	match _state(m):
 		CONNECT:
-			return {"face": "connect", "phase": "radar", "text": connect_line(m), "chips": []}
+			# nobody near: no line (test_silence: no peer, zero chat lines; 01 rests here)
+			return {"face": "connect", "phase": "radar", "text": connect_line(m), "chips": []} if target(m) != "" else {}
 		REFLECT:
 			var g: Array = [{"label": "go", "taps": [{"do": "ring_cell", "id": TASK_ID + str(int(tasks_of(your_step(m))[0]))}]}] if not your_step(m).is_empty() else []
 			g.append({"label": "cast", "taps": [{"do": "rf_line"}]})

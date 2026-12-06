@@ -354,7 +354,7 @@ func _one_hexy(side: float, u: float, tag: String, uu: float, c: Vector2) -> voi
 		for ch: Dictionary in bb.chips:
 			if String(ch.id).begins_with("peer|"):
 				chips.append(String(ch.id))
-	check(chips == ["peer|chat", "peer|match", "peer|together", "peer|leave"], "[%s] its four acts are Hexy's chips: chat, match, together, leave %s" % [tag, str(chips)])
+	check(chips == ["peer|match", "peer|together"], "[%s] Hexy's chips: match, together (mock v7: chat is the ring's hi, no leave) %s" % [tag, str(chips)])
 	var lit: Dictionary = {}
 	for a: Dictionary in Connect.acts_of(m, Connect.peer_row(m, "A")):
 		lit[String(a.act)] = bool(a.lit)
