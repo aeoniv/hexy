@@ -107,6 +107,8 @@ func _test_yes() -> void:
 	check(bool(r.ok) and not _proofs(mark, "shot_wait id=").is_empty(), "the tap asks: shot_wait (%s)" % str(r))
 	var tg: Array = _step(100000)
 	check(a.hold.session.current(100000).is_empty(), "asked: no act on the starter yet")
+	var sw: Variant = (tg[0] as Dictionary).get("shot_wait")
+	check(sw is Dictionary and String(sw.peer) == _id(1), "the tick says the starter waits (Share's line and its stop) (%s)" % str(sw))
 	check(_texts(tg[0]).any(func(t: String) -> bool: return t.begins_with("shot · waiting for") and t.ends_with("to say yes")),
 		"the starter's line says it waits for them (%s)" % str(_texts(tg[0])))
 	var offer: Variant = (tg[1] as Dictionary).get("offer")
@@ -123,6 +125,7 @@ func _test_yes() -> void:
 	check(bool(j.ok) and not _proofs(mark, "shot_yes_sent").is_empty(), "the asked phone says yes: shot_yes_sent")
 	_step(105000)
 	check(not _proofs(mark, "shot_yes_heard").is_empty(), "proof: shot_yes_heard")
+	check((a.hold.tick(105000) as Dictionary).get("shot_wait") == null, "the yes ends the wait")
 	var cur: Dictionary = a.hold.session.current(105000)
 	check(String(cur.get("kind", "")) == "shot" and int(cur.get("at", -1)) == int(ShotGate.instant(105000)),
 		"the act starts on the yes, its instant the usual lead from it (%s)" % str(cur.get("at")))

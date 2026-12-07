@@ -339,6 +339,39 @@ func _initialize() -> void:
 	check(rec.calls.any(func(c): return String(c[0]) == "act_leave") and not rec.calls.any(func(c): return String(c[0]) == "act_join"),
 		"no: the shot declined (act_leave), never joined (%s)" % str(rec.calls))
 	check(not _proofs(0, "shot_ask no by=b998aa11").is_empty() and not _proofs(0, "shot_decline by=b998aa11").is_empty(), "proof: shot_ask no, shot_decline")
+	# (2026-12-07, Fold on Share: a no to one shot hid the next; a [join] chip bypassed the ask)
+	# the next shot asked by the same Hexy, the receiver already on Share: yes / no again, no join
+	m.state = 6
+	var mk3: int = Proof.tail.size()
+	var offered3: Dictionary = {"phase": "idle", "kind": null, "lines": [], "offer": {"kind": "shot", "by": "b998aa11", "act": "ask:0000beef"}}
+	m.update(_tick(offered3), 9400)
+	m.state = 6
+	var g3: Dictionary = m.guide_view()
+	check(String(g3.text).ends_with(" asks: shot together?") and (g3.chips as Array).map(func(c): return c.label) == ["yes", "no"],
+		"on Share, a new shot ask from the same Hexy: yes / no again (%s)" % String(g3.text))
+	check(not _proofs(mk3, "shot_ask shown by=b998aa11 face=6").is_empty(), "proof: shot_ask shown face=6")
+	var all_chips: Array = []
+	for bb: Dictionary in m.chat_view(9400).get("bubbles", []):
+		for c: Dictionary in bb.get("chips", []):
+			all_chips.append(String(c.label))
+	check(not all_chips.has("join"), "no [join] chip bypasses the shot's ask (%s)" % str(all_chips))
+	rec.calls.clear()
+	m.chip_pressed("guide|no", 9500)
+	check(rec.calls.any(func(c): return String(c[0]) == "act_leave"), "no on an ask: declined (act_leave -> shot_no) (%s)" % str(rec.calls))
+	# the starter waiting for a yes: Share's line says so, with stop; stop and back cancel the wait
+	var waiting: Dictionary = {"phase": "idle", "kind": null, "lines": [], "offer": null,
+		"shot_wait": {"id": "0000cafe", "peer": "65d8bb22", "name": "Fold"}}
+	m.update(_tick(waiting), 9600)
+	m.state = 6
+	var gw: Dictionary = m.guide_view()
+	check(String(gw.text) == "Shot · waiting for Fold to say yes." and (gw.chips as Array).map(func(c): return c.label) == ["stop", "back"],
+		"the starter's line waits for the yes, with stop and back (%s %s)" % [String(gw.text), str((gw.chips as Array).map(func(c): return c.label))])
+	rec.calls.clear()
+	m.chip_pressed("guide|stop", 9700)
+	check(rec.calls.any(func(c): return String(c[0]) == "act_stop"), "stop while waiting: the wait cancelled (act_stop) (%s)" % str(rec.calls))
+	rec.calls.clear()
+	m.chip_pressed("guide|back", 9800)
+	check(rec.calls.any(func(c): return String(c[0]) == "act_stop"), "back while waiting: the wait cancelled too (%s)" % str(rec.calls))
 
 	# ── REFLECT ──
 	m.state = 7

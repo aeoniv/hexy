@@ -571,6 +571,10 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 				m.set_meta("share_open", cid)
 				print("hexy proof: share_select act=%s" % cid)
 		"share_back":
+			if shot_waiting(m):
+				# (2026-12-07, owner) back while the shot waits for a yes: the wait is cancelled
+				print("hexy proof: share_back cancels shot_wait")
+				m._do_reason(Spine.ACT_ACT_STOP, {"kind": Spine.DOOR_SHOT}, now_ms)
 			_put(m, "pay_picker", false)
 			m.set_meta("share_open", "")
 		"share_stop":
@@ -739,6 +743,11 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 # --- one act at a time (gd6, owner-approved Share redesign) -------------------------------
 
 ## The act running now ("" none): the first of ACTS whose act runs on this phone.
+## (2026-12-07) This phone's shot asked of the other phone, waiting for its yes.
+static func shot_waiting(m: Object) -> bool:
+	return Connect.together(m).get("shot_wait") is Dictionary
+
+
 static func active(m: Object) -> String:
 	for a: String in ACTS:
 		if act_running(m, a):
@@ -781,11 +790,17 @@ static func peer_angles(m: Object) -> Dictionary:
 static func guide(m: Object) -> Dictionary:
 	if int(m.state) != 6:
 		return {}
+	if shot_waiting(m):
+		# (2026-12-07, owner) the tap asked the other phone: its line waits for the yes, with stop
+		var w: Dictionary = Connect.together(m).get("shot_wait")
+		return {"face": "share", "phase": "shot_waiting", "text": "Shot · waiting for %s to say yes." % String(w.get("name", "the other Hexy")),
+			"chips": [{"label": "stop", "taps": [{"do": "share_stop", "act": Spine.DOOR_SHOT}]}, {"label": "back", "taps": [{"do": "share_back"}]}]}
 	var offer: Variant = Connect.together(m).get("offer")
 	var run: String = active(m)
 	var id: String = String(m.get_meta("share_open", ""))
 	var chips: Array = []
-	if offer is Dictionary and String((offer as Dictionary).get("kind", "")) in [Spine.DOOR_RHYTHM, Spine.DOOR_SONG, Spine.DOOR_SHOT]:
+	# (2026-12-07, owner) a shot is answered by its yes / no ask only (social_ring.ask): no join chip
+	if offer is Dictionary and String((offer as Dictionary).get("kind", "")) in [Spine.DOOR_RHYTHM, Spine.DOOR_SONG]:
 		chips.append({"label": "join", "taps": [{"do": "join_offer"}]})
 	if run != "":
 		chips.append({"label": "stop", "taps": [{"do": "share_stop", "act": run}]})

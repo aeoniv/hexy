@@ -2096,7 +2096,8 @@ func stream_view(now_ms: int = -1) -> Array:
 		drops.append(picked_drop)
 	# (ws) An ally's act on offer: one drop, one accept (join), folded for this act.
 	var offer: Dictionary = _together_offer()
-	if not offer.is_empty():
+	# (2026-12-07, owner) a shot is answered by its yes / no ask (the guide line), never a join drop
+	if not offer.is_empty() and String(offer.get("kind", "")) != Spine.DOOR_SHOT:
 		drops.append({"id": "together:" + String(offer.act), "key": "together:" + String(offer.act), "kind": "together",
 			"text": Stream.clip(plain("%s · %s" % [String(offer.kind), Connect._name_of(self, String(offer.by))])), "sub": [],
 			"buttons": [TOGETHER_JOIN], "fold": true})

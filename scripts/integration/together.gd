@@ -1678,7 +1678,9 @@ func tick(now_ms: int) -> Variant:
 		"song_play": _song_play_frac(now), "ranges": ranges.duplicate(true), "ears": ears.duplicate(true), "range_state": range_state.duplicate(), "song_sent": _song_sent_progress, "t0": cur.get("t"),
 		"period_ms": (cur.get("args", {}) as Dictionary).get("period_ms") if cur.get("args") is Dictionary else null,
 		"song_pending": pending_song if pending_song != "" else null,
-		"shot_frames": moment_frames()}
+		"shot_frames": moment_frames(),
+		# (2026-12-07, owner) the starter's shot waiting for a yes: Share's line and its stop
+		"shot_wait": {"id": _shot_wait["id"], "peer": String((_shot_wait["peers"] as Array)[0]), "name": _peer_name(String((_shot_wait["peers"] as Array)[0]))} if not _shot_wait.is_empty() else null}
 
 
 func _song_progress(cur: Dictionary) -> float:

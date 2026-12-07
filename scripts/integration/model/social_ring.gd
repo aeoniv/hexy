@@ -295,7 +295,8 @@ static func _offer(m: Object) -> Dictionary:
 	var kind: String = String((off as Dictionary).get("kind", (off as Dictionary).get("act", "")))
 	if not Spine.TOGETHER.has(kind):
 		return {}
-	var key: String = "%s:%s" % [String((off as Dictionary).get("by", "")), kind]
+	# (2026-12-07, Fold: a no to one shot hid every later ask from that Hexy) one key per offer
+	var key: String = "%s:%s:%s" % [String((off as Dictionary).get("by", "")), kind, String((off as Dictionary).get("act", ""))]
 	if String(m.get_meta("share_ask_no", "")) == key:
 		return {}
 	return {"kind": kind, "by": String((off as Dictionary).get("by", "")), "key": key}
