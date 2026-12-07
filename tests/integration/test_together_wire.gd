@@ -130,6 +130,7 @@ func _initialize() -> void:
 			return true
 		check(hold.tick(0) is Dictionary, "[%s] the holder is built at the first tick with a key" % names[i])
 		mesh.id = String(hold.session.my_id())
+		hold.session.ask_shots = false  # (2026-12-07) the act mechanics; the shot ask: test_shot_ask_pair.gd
 		air.meshes[mesh.id] = mesh
 		var ring := Ring.new()
 		ring.together = hold

@@ -1118,8 +1118,12 @@ func _heard(peer: String, msg: Dictionary) -> void:
 	if m == SHOT_REBOOK_KIND:
 		_shot_rebook_heard(peer, msg)
 		return
+	if m == SHOT_ASK_KIND or m == SHOT_YES_KIND or m == SHOT_NO_KIND:
+		_shot_ask_heard(peer, m, msg)
+		return
 	if m.begins_with("act_"):
 		var answer: Dictionary = session.hear(peer, msg, room_now(), own_shot())
+		_shot_yes_join(peer, msg, answer)
 		if songish:
 			_song_rx_log(peer, m, bool(answer.get("ok", false)), String(answer.get("reason", "")))
 		_send(answer)
@@ -1171,6 +1175,10 @@ func _pumped(now_ms: int) -> void:
 ## Start an act of `kind` with the room's members. A rhythm's period is the
 ## starter's own cadence; a song and a shot wait for their seams.
 func start(kind: String, args: Dictionary = {}) -> Dictionary:
+	if kind == ActSessionScript.KIND_SHOT and holds_session() and session.ask_shots and not bool(args.get("asked", false)):
+		var w: Dictionary = _shot_wait_start(args)
+		if not w.is_empty():
+			return w
 	var r: Dictionary = _start(kind, args)
 	if kind == ActSessionScript.KIND_SHOT and not bool(r.get("ok", false)):
 		# (gd6, build 708: a shot tap left no line at all) every refusal is said and logged
@@ -1358,6 +1366,8 @@ func _start(kind: String, args: Dictionary = {}) -> Dictionary:
 func join(by: String) -> Dictionary:
 	if not holds_session():
 		return _refuse("this phone holds no key")
+	if not _shot_asked.is_empty() and String(_shot_asked["by"]) == by:
+		return _shot_answer(true)
 	var cur: Dictionary = session.current(room_now())
 	var late_song: bool = String(cur.get("kind", "")) == Spine.DOOR_SONG and String(cur.get("by", "")) == by
 	if late_song and session.phase(room_now()) == "running":
@@ -1370,12 +1380,17 @@ func join(by: String) -> Dictionary:
 
 
 func leave() -> Dictionary:
+	if holds_session() and not _shot_asked.is_empty():
+		return _shot_answer(false)
 	return _answer(session.leave(room_now())) if holds_session() else _refuse("this phone holds no key")
 
 
 func stop() -> Dictionary:
 	if not holds_session():
 		return _refuse("this phone holds no key")
+	if not _shot_wait.is_empty():
+		_shot_wait_end("shot_wait_cancelled", "shot · cancelled")
+		return {"ok": true, "reason": ""}
 	# (owner 2026-11-14) the release of a held shot: the stop goes to every phone of it at
 	# one shared instant; released before the clip has HOLD_MIN_MS, the stop waits for it
 	if not _pending_start.is_empty() and _pending_start.has("air_until") and bool((_pending_start["args"] as Dictionary).get("hold", false)):
@@ -1615,6 +1630,7 @@ func tick(now_ms: int) -> Variant:
 	_meet_poll(now_ms)
 	_air_tick()
 	var now: Variant = room_now()
+	_shot_wait_tick()
 	_pending_start_tick(now)
 	_pending_stop_tick(now)
 	_pending_song_tick(now)
@@ -1650,6 +1666,9 @@ func tick(now_ms: int) -> Variant:
 	var offer: Variant = null
 	if not cur.is_empty() and String(cur.get("state", "")) == "offered":
 		offer = {"by": cur["by"], "kind": cur["kind"], "act": cur["act"], "at": cur["at"]}
+	elif not _shot_asked.is_empty():
+		# (2026-12-07, owner) a shot asked of this phone, not yet answered: the same offer
+		offer = {"by": _shot_asked["by"], "kind": ActSessionScript.KIND_SHOT, "act": "ask:" + String(_shot_asked["id"]), "at": null}
 	return {"phase": String(t["phase"]), "kind": cur.get("kind"), "by": cur.get("by"),
 		"count": null if alone_song else session.countdown(now), "go": bool(t["go"]) and not alone_song, "buzz": buzzed, "roster": session.roster(now),
 		"offer": offer, "results": session.results(now), "why": _why, "lines": _lines.duplicate(true),
@@ -2348,6 +2367,137 @@ var _meet_round_peer: String = ""
 const MEET_KIND: String = "meet_chirp"
 ## (gd6) the starter's rebook of a late shot: {m, at (the instant), book}.
 const SHOT_REBOOK_KIND: String = "shot_rebook"
+## (2026-12-07, owner: "the other phone always answers before its camera takes the picture")
+## THE SHOT'S ASK, before any act: the starter's tap asks (shot_ask {id}); the shot is started
+## (the act, its instant ARM_LEAD_MS from that moment) only on the first yes (shot_yes {id});
+## all no (shot_no {id}) or no yes within SHOT_WAIT_MS: cancelled, no lone photo. The phone
+## asked warms no camera until its yes; its yes joins the act that then comes from that Hexy.
+const SHOT_ASK_KIND: String = "shot_ask"
+const SHOT_YES_KIND: String = "shot_yes"
+const SHOT_NO_KIND: String = "shot_no"
+const SHOT_WAIT_MS: int = ActSessionScript.OFFER_MS
+## Starter: {id, peers, args, since_ms, no: {peer: true}} while waiting for a yes; {} none.
+var _shot_wait: Dictionary = {}
+## Asked: {by, id, at_ms} while this phone's answer is open; {} none.
+var _shot_asked: Dictionary = {}
+## Asked and said yes: {by, id, until_ms}: the shot that comes from `by` is joined.
+var _shot_yes: Dictionary = {}
+
+
+## The tap: the shot asked of its Hexys; {} when there is nobody to ask (the start refuses).
+func _shot_wait_start(args: Dictionary) -> Dictionary:
+	var me: String = String(session.my_id())
+	var peers: Array = []
+	var picked: String = String(args.get("peer", ""))
+	var who: Variant = (mesh.gathering() as Dictionary).get("who", [])
+	if picked != "":
+		if who is Array and (who as Array).has(picked):
+			peers = [picked]
+	elif who is Array:
+		for v: Variant in who:
+			if String(v) != me:
+				peers.append(String(v))
+	if peers.is_empty():
+		return {}
+	if not _shot_wait.is_empty():
+		Proof.raw("shot_wait_again id=%s" % String(_shot_wait["id"]))
+		return {"ok": true, "reason": ""}
+	var id: String = "%08x" % (randi() & 0x7fffffff)
+	_shot_wait = {"id": id, "peers": peers, "args": args.duplicate(true), "since_ms": _local_ms, "no": {}}
+	var rows: Array = []
+	for p: Variant in peers:
+		rows.append({"to": String(p), "msg": {"m": SHOT_ASK_KIND, "id": id}})
+	_send({"send": rows})
+	Proof.raw("shot_wait id=%s peers=%d" % [id, peers.size()])
+	_say("shot_wait:" + id, "shot · waiting for %s to say yes" % _peer_name(String(peers[0])))
+	return {"ok": true, "reason": ""}
+
+
+func _peer_name(id: String) -> String:
+	var rows: Variant = mesh.peers() if mesh != null and mesh.has_method("peers") else null
+	if rows is Array:
+		for r: Variant in rows:
+			if r is Dictionary and String((r as Dictionary).get("id", "")) == id and String((r as Dictionary).get("name", "")) != "":
+				return String((r as Dictionary)["name"])
+	return "the other Hexy"
+
+
+## The ask, a yes or a no, heard.
+func _shot_ask_heard(peer: String, m: String, msg: Dictionary) -> void:
+	var id: String = String(msg.get("id", ""))
+	if id == "":
+		return
+	if m == SHOT_ASK_KIND:
+		_shot_asked = {"by": peer, "id": id, "at_ms": _local_ms}
+		Proof.raw("shot_ask_heard id=%s by=%s" % [id, peer.left(8)])
+		return
+	if m == SHOT_NO_KIND and not _shot_asked.is_empty() and String(_shot_asked["by"]) == peer and String(_shot_asked["id"]) == id:
+		# the asker took its ask back (its stop, the lapse): the yes / no goes
+		_shot_asked = {}
+		Proof.raw("shot_ask_withdrawn id=%s by=%s" % [id, peer.left(8)])
+		return
+	if _shot_wait.is_empty() or String(_shot_wait["id"]) != id or not (_shot_wait["peers"] as Array).has(peer):
+		return
+	if m == SHOT_NO_KIND:
+		(_shot_wait["no"] as Dictionary)[peer] = true
+		Proof.raw("shot_no_heard id=%s by=%s" % [id, peer.left(8)])
+		if (_shot_wait["no"] as Dictionary).size() >= (_shot_wait["peers"] as Array).size():
+			_shot_wait_end("shot_declined_all", "shot · %s said no" % _peer_name(peer))
+		return
+	# the first yes: the shot starts now, its instant the usual lead from this moment
+	var args: Dictionary = (_shot_wait["args"] as Dictionary).duplicate(true)
+	args["asked"] = true
+	if String(args.get("peer", "")) == "":
+		args["peer"] = peer
+	Proof.raw("shot_yes_heard id=%s by=%s waited_ms=%d" % [id, peer.left(8), _local_ms - int(_shot_wait["since_ms"])])
+	_shot_wait = {}
+	start(ActSessionScript.KIND_SHOT, args)
+
+
+## Waiting past SHOT_WAIT_MS: the ask lapses; an ask heard and never answered lapses too.
+func _shot_wait_tick() -> void:
+	if not _shot_wait.is_empty() and _local_ms - int(_shot_wait["since_ms"]) > SHOT_WAIT_MS:
+		_shot_wait_end("shot_wait_lapsed", "shot · nobody said yes")
+	if not _shot_asked.is_empty() and _local_ms - int(_shot_asked["at_ms"]) > SHOT_WAIT_MS:
+		Proof.raw("shot_ask_lapsed id=%s" % String(_shot_asked["id"]))
+		_shot_asked = {}
+	if not _shot_yes.is_empty() and _local_ms > int(_shot_yes["until_ms"]):
+		_shot_yes = {}
+
+
+func _shot_wait_end(proof: String, line: String) -> void:
+	var id: String = String(_shot_wait.get("id", ""))
+	var rows: Array = []
+	for p: Variant in _shot_wait.get("peers", []):
+		if not (_shot_wait.get("no", {}) as Dictionary).has(p):
+			rows.append({"to": String(p), "msg": {"m": SHOT_NO_KIND, "id": id}})
+	_shot_wait = {}
+	_send({"send": rows})
+	Proof.raw("%s id=%s" % [proof, id])
+	_say("%s:%s" % [proof, id], line)
+
+
+## This phone's answer to the shot asked of it: yes / no to the Hexy that asked.
+func _shot_answer(yes: bool) -> Dictionary:
+	var by: String = String(_shot_asked["by"])
+	var id: String = String(_shot_asked["id"])
+	_shot_asked = {}
+	_send({"send": [{"to": by, "msg": {"m": SHOT_YES_KIND if yes else SHOT_NO_KIND, "id": id}}]})
+	Proof.raw("%s id=%s to=%s" % ["shot_yes_sent" if yes else "shot_decline_sent", id, by.left(8)])
+	if yes:
+		_shot_yes = {"by": by, "id": id, "until_ms": _local_ms + SHOT_WAIT_MS}
+	return {"ok": true, "reason": ""}
+
+
+## The shot from the Hexy this phone said yes to: joined as it is heard (the camera warms then).
+func _shot_yes_join(peer: String, msg: Dictionary, answer: Dictionary) -> void:
+	if _shot_yes.is_empty() or String(_shot_yes["by"]) != peer or String(msg.get("m", "")) != Spine.RADIO.act_start \
+			or String(msg.get("kind", "")) != Spine.DOOR_SHOT or not bool(answer.get("ok", false)):
+		return
+	_shot_yes = {}
+	var j: Dictionary = session.join_ally(peer, room_now(), own_shot())
+	_send(j)
+	Proof.raw("shot_yes_join by=%s joined=%s why=%s" % [peer.left(8), str(bool(j.get("joined", false))).to_lower(), String(j.get("reason", "")) if String(j.get("reason", "")) != "" else "-"])
 const REBOOK_STEP_MS: int = 1000
 const BIND_MARGIN_MS: int = 300
 const MEET_AGAIN: String = "meet_again"
@@ -3148,7 +3298,9 @@ func _shot_tick(now: Variant, cur: Dictionary, t: Dictionary) -> void:
 	var phase: String = String(t["phase"])
 	var shot: bool = not cur.is_empty() and now != null and String(cur["kind"]) == ActSessionScript.KIND_SHOT
 	var mine: bool = shot and String(cur["state"]) == "joined" and (phase == "counting" or phase == "running")
-	if shot and not mine and String(cur["state"]) == "offered" and not bool(cur.get("cancelled", false)) and float(now) < float(int(cur["at"])):
+	if shot and not mine and String(cur["state"]) == "offered" and not bool(cur.get("cancelled", false)) and float(now) < float(int(cur["at"])) \
+			and not session.ask_shots:
+		# (2026-12-07, owner) with ask_shots the camera is never warmed before this phone's yes
 		_shot_prepare(ActSessionScript.key_of(String(cur["act"]), String(cur["by"])))
 		return
 	if not mine:

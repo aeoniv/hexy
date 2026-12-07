@@ -316,6 +316,8 @@ const OWN: PackedStringArray = [
 	"res://tests/integration/test_rhythm_pair.gd",
 	# (ws3) the shot together wired, and the mesh's room-clock readings
 	"res://tests/integration/test_shot_wire.gd",
+	# (2026-12-07, owner) the shot's ask: the other phone answers before any camera warms
+	"res://tests/integration/test_shot_ask_pair.gd",
 	"res://tests/mesh/test_mesh.gd",
 	# the tests of the face lanes, the chat stream and the next pure lanes (a path in OWN need not exist yet)
 	# (dl1) the dials as readings

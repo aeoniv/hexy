@@ -244,8 +244,8 @@ func run_case() -> void:
 	var joined: bool = false
 	for i in 14:
 		_pump(1, [[mb, b]])
-		var cb: Dictionary = b.together.session.current(b.together.room_now())
-		if not joined and String(cb.get("kind", "")) == "shot" and String(cb.get("state", "")) == "offered":
+		# (2026-12-07, owner) the Fold is asked first (shot_ask) and answers yes; the shot starts on it
+		if not joined and not b.together._shot_asked.is_empty():
 			joined = bool(b.together.join(a.mesh.my_id()).get("ok", false))
 	var takes: Array = ProofScript.tail.filter(func(l: String) -> bool: return l.begins_with("hexy proof: shot_take bytes="))
 	check(joined and takes.size() >= 2, "the shot: a take on both phones %s" % str(ProofScript.tail.filter(func(l: String) -> bool: return l.contains("shot_"))))

@@ -166,6 +166,7 @@ func _pair(mode: String) -> void:
 		model.state = 6
 		hold.tick(mesh.now)
 		mesh.id = hold.session.my_id()
+		hold.session.ask_shots = false  # (2026-12-07) the camera mechanics after a yes; the ask: test_shot_ask_pair.gd
 		air.by_id[mesh.id] = mesh
 		phones.append({"mesh": mesh, "host": host, "hold": hold, "camera": camera, "cap": cap, "model": model})
 	var a: Dictionary = phones[0]
@@ -316,6 +317,7 @@ func _two(tag: String) -> Array:
 		hold.air_door = door
 		hold.tick(mesh.now)
 		mesh.id = hold.session.my_id()
+		hold.session.ask_shots = false  # (2026-12-07) the camera mechanics after a yes; the ask: test_shot_ask_pair.gd
 		air.by_id[mesh.id] = mesh
 		phones.append({"mesh": mesh, "hold": hold, "camera": camera, "cap": cap, "door": door})
 	phones[0].mesh.who = [phones[0].mesh.id, phones[1].mesh.id]

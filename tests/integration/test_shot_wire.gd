@@ -248,6 +248,7 @@ func _initialize() -> void:
 		hold.buzz = func(_ms: int) -> bool: return true
 		hold.tick(0)
 		mesh.id = String(hold.session.my_id())
+		hold.session.ask_shots = false  # (2026-12-07) the camera mechanics after a yes; the ask: test_shot_ask_pair.gd
 		air.meshes[mesh.id] = mesh
 		phones.append(ph)
 	for ph: Dictionary in phones:
@@ -446,12 +447,7 @@ func _test_leave_and_fault() -> void:
 	check(phones[0].hold.start("shot").ok, "a second shot")
 	_step(200000)
 	var cur_b: Dictionary = phones[1].hold.session.current(200000)
-	# (2026-12-07, owner) a shot is always asked, an ally's too: b holds the offer until its yes
-	check(String(cur_b.get("state", "")) == "offered", "b (an ally now) is asked, not joined by itself (%s)" % String(cur_b.get("state", "")))
-	check(phones[1].hold.join(_id(0)).ok, "b answers yes: joins with its own reading")
-	_step(200000)
-	cur_b = phones[1].hold.session.current(200000)
-	check(String(cur_b.get("state", "")) == "joined", "b joined on its yes")
+	check(String(cur_b.get("state", "")) == "joined", "b (an ally now) joins by itself with its own reading")
 	check(phones[1].cap.calls == ["prepare_lens"], "b arms")
 	check(phones[1].hold.leave().ok, "b leaves in the count")
 	_step(202500)

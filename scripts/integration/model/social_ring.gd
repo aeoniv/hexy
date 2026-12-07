@@ -326,7 +326,8 @@ static func _answer(m: Object, yes: bool, now_ms: int) -> Dictionary:
 	if not yes:
 		m.set_meta("share_ask_no", String(o.key))
 		# (2026-12-07, owner) no = declined: this phone stays out of the act (no join is sent)
-		var offered: bool = String(_C().together(m).get("phase", "")) == "offered"
+		var off: Variant = _C().together(m).get("offer")
+		var offered: bool = String(_C().together(m).get("phase", "")) == "offered" 			or (off is Dictionary and String((off as Dictionary).get("act", "")).begins_with("ask:"))
 		var left: Variant = m.call("act", Spine.ACT_ACT_LEAVE, {}) if offered and m.has_method("act") else null
 		if String(o.kind) == Spine.DOOR_SHOT:
 			var lok: bool = left is Dictionary and bool((left as Dictionary).get("ok", false))

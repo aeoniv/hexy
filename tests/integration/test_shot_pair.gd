@@ -207,6 +207,7 @@ func _initialize() -> void:
 		var phone: Dictionary = {"mesh": mesh, "host": host, "hold": hold, "camera": camera, "cap": cap, "model": model}
 		check(hold.tick(mesh.now) is Dictionary, "phone %d builds Together" % i)
 		mesh.id = hold.session.my_id()
+		hold.session.ask_shots = false  # (2026-12-07) the camera mechanics after a yes; the ask: test_shot_ask_pair.gd
 		air.by_id[mesh.id] = mesh
 		phones.append(phone)
 	var a: Dictionary = phones[0]
