@@ -418,7 +418,9 @@ func send_chat(to: String, msg: Dictionary) -> String:
 func send_remote(to: String, msg: Dictionary) -> String:
 	if wmn == null or not started:
 		return "the mesh is not running"
-	if not is_linked(to):
+	# (Fold, 63ce972) the link the wire sends on (the fabric's direct ids) is the truth, even
+	# before the peer's row has counted itself linked
+	if not is_linked(to) and not (wmn.fabric != null and (wmn.fabric.direct_ids() as Array).has(to)):
 		return "not linked"
 	var why: String = CleanScript.refusal(msg, to, CleanScript.allowance(CleanScript.KIND_CHAT, [to]))
 	if why != "":

@@ -352,16 +352,16 @@ func _one_hexy(side: float, u: float, tag: String, uu: float, c: Vector2) -> voi
 	var chips: Array = []
 	for bb: Dictionary in m.chat_view(100).bubbles:
 		for ch: Dictionary in bb.chips:
-			if String(ch.id).begins_with("peer|"):
-				chips.append(String(ch.id))
-	check(chips == ["peer|match", "peer|together"], "[%s] Hexy's chips: match, together (mock v7: chat is the ring's hi, no leave) %s" % [tag, str(chips)])
+			if String(ch.id) in ["guide|match", "guide|together", "peer|match", "peer|together"]:
+				chips.append(String(ch.id).get_slice("|", 1))
+	check(chips == ["match", "together"], "[%s] Hexy's chips: match, together (mock v7: chat is the ring's hi, no leave) %s" % [tag, str(chips)])
 	var lit: Dictionary = {}
 	for a: Dictionary in Connect.acts_of(m, Connect.peer_row(m, "A")):
 		lit[String(a.act)] = bool(a.lit)
 	check(lit == {"chat": true, "match": false, "together": true, "leave": true}, "[%s] chat, together and leave lit, match dim (no birth): only what the app can do now %s" % [tag, str(lit)])
 	check(_items(f, "circle").filter(func(it): return bool(it["filled"]) and _same_rgb(it["color"], Kit.WELL)).is_empty(), "[%s] no dark disc: the radar stays as it is" % tag)
 	# The match chip stays a real handle even before birth is known.
-	m.chip_pressed("peer|match", 200)
+	m.chip_pressed(("guide" if (m.guide_view().get("chips", []) as Array).size() > 0 else "peer") + "|match", 200)
 	check(rec.calls == [["match_tap", {"peer": "A"}]], "[%s] match calls the match action %s" % [tag, str(rec.calls)])
 	m.chip_pressed("peer|leave", 500)
 	f.show_view(m.face_view(5), u)

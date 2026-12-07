@@ -41,6 +41,8 @@ const REFLECT: int = 7
 ## The remote acts a touched Hexy offers: [action, word]; "chat" is Connect's chat door.
 const REMOTE: Array = [["vibrate", "buzz"], ["sound", "sound"], ["torch", "torch"], ["photo", "photo"], ["chat", "hi"]]
 const REMOTE_ID: String = "remote:"
+## A touched Hexy's acts the ring does not hold: chips on Hexy's line (owner: keep both).
+const PEER_CHIPS: PackedStringArray = [Spine.DOOR_MATCH, "together"]
 ## The order of Share's acts on the ring (mock v7).
 const SHARE_ACTS: PackedStringArray = [Spine.DOOR_RHYTHM, Spine.DOOR_SONG, Spine.DOOR_SHOT, "look", "live", Spine.DOOR_PAY]
 const SEATS: int = 6
@@ -145,8 +147,7 @@ static func _hot_step(m: Object) -> void:
 
 
 static func _peer_ok(m: Object, id: String) -> bool:
-	var p: Dictionary = _C().peer_row(m, id)
-	return p.get("direct") == true and p.get("linked") == true
+	return _C().linked_direct(m, id)
 
 
 static func connect_cells(m: Object) -> Array:
@@ -239,7 +240,7 @@ static func _meet_step(m: Object, now_ms: int) -> void:
 	var met: Dictionary = m.get_meta("journey_met", {}) if m.has_meta("journey_met") else {}
 	for mk: Dictionary in _C().radar_marks(m):
 		var id: String = String(mk["id"])
-		if met.has(id) or not (bool(mk.get("direct", false)) and bool(mk.get("linked", false))) or not (String(mk.get("band", "")) in ["here", "near"]):
+		if met.has(id) or not _peer_ok(m, id) or not (String(mk.get("band", "")) in ["here", "near"]):
 			continue
 		met[id] = now_ms
 		m.set_meta("journey_met", met)
@@ -551,7 +552,15 @@ static func guide(m: Object) -> Dictionary:
 	match _state(m):
 		CONNECT:
 			# nobody near: no line (test_silence: no peer, zero chat lines; 01 rests here)
-			return {"face": "connect", "phase": "radar", "text": connect_line(m), "chips": []} if target(m) != "" else {}
+			if target(m) == "":
+				return {}
+			# a touched Hexy: match and together on Hexy's line (the chat shows its last line; the
+			# ring holds the remote acts and "hi")
+			var chips: Array = []
+			if _C().selected(m) != "":
+				for pa: String in PEER_CHIPS:
+					chips.append({"label": pa, "taps": [{"do": "peer_act", "act": pa}]})
+			return {"face": "connect", "phase": "radar", "text": connect_line(m), "chips": chips}
 		REFLECT:
 			var g: Array = [{"label": "go", "taps": [{"do": "ring_cell", "id": TASK_ID + str(int(tasks_of(your_step(m))[0]))}]}] if not your_step(m).is_empty() else []
 			g.append({"label": "cast", "taps": [{"do": "rf_line"}]})

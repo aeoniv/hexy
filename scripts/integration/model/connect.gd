@@ -425,13 +425,32 @@ static func metric(shown: Array, ranges: Dictionary, my_deg: Variant, states: Di
 	return {"rings": rings, "unknown_frac": UNKNOWN_FRAC, "marks": marks_out}
 
 
+## (Fold, 63ce972: buzz "not_linked_yet" over a Wi-Fi Direct link up) THE ONE "LINKED DIRECTLY"
+## TRUTH: the Hexy's row says direct and linked, or a link up now has proven it (the tick's found:
+## {id: "link:<endpoint>", hexy: id}). A peer heard first by its endpoint, then by its hexy id, has
+## its link before its row's flags catch up.
+static func linked_direct(m: Object, id: String) -> bool:
+	if id == "":
+		return false
+	var p: Dictionary = peer_row(m, id)
+	if p.get("direct") == true and p.get("linked") == true:
+		return true
+	var found: Variant = m.tick.get("found") if m.get("tick") is Dictionary else null
+	if found is Array:
+		for f: Variant in found:
+			if f is Dictionary and String((f as Dictionary).get("hexy", "")) == id:
+				return true
+	return false
+
+
 static func acts_of(m: Object, p: Dictionary) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
+	var ok: bool = (p.get("direct") == true and p.get("linked") == true) or linked_direct(m, String(p.get("id", "")))
 	for act in ACTS:
 		var why: String = ""
-		if p.get("direct") != true:
+		if not ok and p.get("direct") != true:
 			why = "not linked directly"
-		elif p.get("linked") != true:
+		elif not ok:
 			why = "not linked yet"
 		elif act == "leave" or act == "together":
 			why = ""

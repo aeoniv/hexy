@@ -1935,10 +1935,6 @@ func _together_chips(bubbles: Array) -> void:
 			return
 
 
-## A touched Hexy's acts the ring holds (social_ring REMOTE "hi") or mock v7 drops: no chat chip.
-const PEER_RING_ACTS: PackedStringArray = [Spine.DOOR_CHAT, "leave"]
-
-
 func _peer_chips(bubbles: Array) -> void:
 	var sel: String = Connect.selected(self)
 	var said: String = String(get_meta("connect_peer_line", ""))
@@ -1953,12 +1949,16 @@ func _peer_chips(bubbles: Array) -> void:
 		var b: Dictionary = bubbles[k]
 		if String(b.side) != "hexy" or String(b.get("text", "")) != said:
 			continue
+		# (mock v7; Fold 63ce972: the chips on this line were never seen, the chat shows its last
+		# line) the ring holds the remote acts and "hi"; match and together ride on Hexy's guide
+		# line (social_ring.guide), the chat's last. Only while no guide line shows (the birth
+		# asked holds it back) they stay on this line.
+		if not (guide_view().get("chips", []) as Array).is_empty():
+			_peer_chips_proof("guide peer=" + sel.left(8))
+			return
 		for c: Dictionary in Connect.acts_of(self, p):
-			# (mock v7) the ring holds the touched Hexy's acts ("hi" opens the chat); the chat
-			# keeps only what the ring has not: match and together
-			if PEER_RING_ACTS.has(String(c["act"])):
-				continue
-			(b.chips as Array).append({"id": "%s|%s" % [PEER_CHIP, String(c["act"])], "label": String(c["act"]), "live": true})
+			if String(c["act"]) in [Spine.DOOR_MATCH, "together"]:
+				(b.chips as Array).append({"id": "%s|%s" % [PEER_CHIP, String(c["act"])], "label": String(c["act"]), "live": true})
 		_peer_chips_proof("shown peer=" + sel.left(8))
 		return
 	_peer_chips_proof("none why=line_not_in_chat")

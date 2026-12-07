@@ -148,10 +148,10 @@ func _initialize() -> void:
 	var chips: Array = []
 	for bb: Dictionary in m.chat_view().get("bubbles", []):
 		for c: Dictionary in bb.get("chips", []):
-			if String(c.id).begins_with("peer|"):
+			if String(c.id) in ["guide|match", "guide|together"]:
 				chips.append(String(c.label))
-	check(chips == ["match", "together"], "the peer's chips in the chat: what the ring does not hold (mock v7: chat is the ring's hi, no leave) (%s)" % str(chips))
-	m.chip_pressed("peer|together", 6150)
+	check(chips == ["match", "together"], "the touched Hexy's chips on Hexy's line: what the ring does not hold (mock v7: chat is the ring's hi, no leave) (%s)" % str(chips))
+	m.chip_pressed("guide|together", 6150)
 	var tchips: Array = []
 	for bb: Dictionary in m.chat_view().get("bubbles", []):
 		for c: Dictionary in bb.get("chips", []):

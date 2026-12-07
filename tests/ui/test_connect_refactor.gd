@@ -152,8 +152,9 @@ func _chips_and_icons() -> void:
 	for bb: Dictionary in m.chat_view(10).bubbles:
 		for c: Dictionary in bb.chips:
 			chip_ids.append(String(c.id))
-	var want: Array = ["peer|match", "peer|together"]
-	check(want.all(func(w): return chip_ids.has(w)) and not chip_ids.has("peer|chat") and not chip_ids.has("peer|leave"),
+	var want: Array = ["match", "together"]
+	var tails: Array = chip_ids.filter(func(i: String) -> bool: return i.begins_with("guide|") or i.begins_with("peer|")).map(func(i: String) -> String: return i.get_slice("|", 1))
+	check(want.all(func(w): return tails.has(w)) and not chip_ids.has("peer|chat") and not chip_ids.has("peer|leave"),
 		"(mock v7) match and together are Hexy's chips; chat is the ring's hi, no leave chip %s" % str(chip_ids))
 	check(not face.hits.any(func(h): return String(h.action.get("do", "")) == "peer_close"), "no centre handle on the card")
 	m.face_tap({"do": "peer_act", "act": "leave"}, 20)

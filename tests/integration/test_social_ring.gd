@@ -121,8 +121,8 @@ func _home() -> void:
 				chips.append(String(c.label))
 	check(not chips.has("chat") and not chips.has("leave"), "home: the chat chips do not repeat the ring's acts (%s)" % str(chips))
 	var g: Dictionary = m.guide_view()
-	check(String(g.get("face", "")) == "connect" and String(g.get("text", "")) == SR.connect_line(m) and (g.get("chips", []) as Array).is_empty(),
-		"home: Hexy's one line follows the touched Hexy, no chips (%s)" % String(g.get("text", "")))
+	check(String(g.get("face", "")) == "connect" and String(g.get("text", "")) == SR.connect_line(m) and (g.get("chips", []) as Array).map(func(c): return String(c.label)) == ["match", "together"],
+		"home: Hexy's one line follows the touched Hexy, with match and together (%s)" % String(g.get("text", "")))
 	var mk2: int = Proof.tail.size()
 	m.face_tap({"do": "ring_cell", "id": "remote:vibrate"}, 2200)
 	check(sent == [["vibrate", "b99829ee"]], "home: the cell sends buzz to the touched Hexy (%s)" % str(sent))
@@ -165,7 +165,60 @@ func _stage() -> void:
 	check(_gold(f3) == 0 and String(f3.get_meta("drawn7", "")).begins_with("share7 stage=none"), "then the stage is dark again")
 
 
+## (Fold, 63ce972) the peer is known first by its endpoint (found: link:UZL8, not yet proven), then
+## by its hexy id; its hexy row has not set direct / linked yet, but the link is up (found's hexy):
+## buzz sent "not_linked_yet" and the match / together chips never showed under Hexy's line.
+func _endpoint() -> void:
+	var rec := Rec.new()
+	var t: Dictionary = {"phase": "idle", "kind": null, "lines": [], "ranges": {"b99829ee": {"m": 2.1, "at_ms": 0}}}
+	var row: Dictionary = _peer("b99829ee")
+	row["linked"] = false
+	row["direct"] = false
+	var tk: Dictionary = _tick(t, {"found": [{"id": "link:UZL8", "hexy": "", "found_ms": 0}]})
+	tk["peers"] = []
+	var m = ScreenModel.new()
+	m.ring = rec
+	m.set_meta("journey_hour", 3)
+	m.wake(500)
+	m.update(tk, 1000)
+	if m.birth_ask.active():
+		m.send("later", 1001)
+	var tk2: Dictionary = _tick(t, {"found": [{"id": "link:UZL8", "hexy": "b99829ee", "found_ms": 0}]})
+	tk2["peers"] = [row]
+	m.update(tk2, 1500)
+	var sent: Array = []
+	m.set_meta("remote_send", func(action: String, peer: String) -> Dictionary:
+		sent.append([action, peer])
+		return {"ok": true, "reason": "", "to": peer})
+	m.face_tap({"do": "peer", "id": "b99829ee"}, 2000)
+	m.update(tk2, 2100)
+	check(bool(m.ring_cells()[0].get("fill", false)), "endpoint then hexy id: the remote cells are live (link up)")
+	var mk: int = Proof.tail.size()
+	m.face_tap({"do": "ring_cell", "id": "remote:vibrate"}, 2200)
+	check(sent == [["vibrate", "b99829ee"]] and not _proofs(mk, "connect_remote to=b99829ee action=vibrate ok=true").is_empty(),
+		"endpoint then hexy id: buzz is sent (%s)" % str(sent))
+	m.update(tk2, 2300)
+	var g: Dictionary = m.guide_view()
+	var labels: Array = (g.get("chips", []) as Array).map(func(c): return String(c.label))
+	check(labels == ["match", "together"], "Hexy's line under the touched Hexy carries match and together (%s)" % str(labels))
+	var shown: Array = []
+	for bb: Dictionary in m.chat_view(2300).get("bubbles", []):
+		for c: Dictionary in bb.get("chips", []):
+			shown.append(String(c.id))
+	check(shown.has("guide|match") and shown.has("guide|together") and not shown.any(func(i: String) -> bool: return i.begins_with("peer|")),
+		"the chips ride on the last line the chat shows, once (%s)" % str(shown))
+	rec.calls.clear()
+	m.chip_pressed("guide|together", 2400)
+	var tl: Array = []
+	for bb: Dictionary in m.chat_view(2400).get("bubbles", []):
+		for c: Dictionary in bb.get("chips", []):
+			if String(c.id).begins_with("together|"):
+				tl.append(String(c.label))
+	check(not tl.is_empty(), "together: Hexy asks what, the choices as chips (%s)" % str(tl))
+
+
 func _initialize() -> void:
+	_endpoint()
 	_stage()
 	var idle: Dictionary = {"phase": "idle", "kind": null, "lines": [], "ranges": {"b998aa11": {"m": 2.0, "at_ms": 0}, "65d8bb22": {"m": 6.0, "at_ms": 0}}}
 	var rec := Rec.new()
