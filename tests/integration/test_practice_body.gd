@@ -161,6 +161,19 @@ func _run() -> void:
 	cam.pose_seen.emit(1, PoseSense.mock_pose(), _norm())
 	var gs: RefCounted = load("res://scripts/integration/gesture_skill.gd").of(m)
 	check((gs.get("_pose") as PackedFloat32Array).size() == 132, "the white skeleton's pose reaches the practice's mirror")
+	# (b210, A22: Teach's match at 2.6-3.9 fps while Live drew every body) every body reaches the
+	# match, even several delivered in one engine frame, and on its arrival, not the next poll
+	m.set_meta("teach7_live", true)
+	await _frames(clock, bl, 100)
+	var f0: int = int((m.get_meta("teach7", {}) as Dictionary).get("frames", 0))
+	for k in range(4):
+		var n: PackedFloat32Array = _norm()
+		n[0] = 0.5 + 0.01 * float(k)
+		cam.pose_seen.emit(2 + k, PoseSense.mock_pose(), n)
+	var f1: int = int((m.get_meta("teach7", {}) as Dictionary).get("frames", 0))
+	check(f1 - f0 == 4, "Teach: four bodies in one engine frame are four match frames, fed on arrival (%d -> %d)" % [f0, f1])
+	var gpm: int = int(gs.get("_pose_ms"))
+	check(gpm == Clock.now_ms() + 3, "each body its own increasing stamp: the fourth at now + 3 (%d at %d)" % [gpm, Clock.now_ms()])
 
 	# Teach's own camera (the centre's switch): the body sense is paused, and stays paused.
 	m.set_meta("teach_cam", true)

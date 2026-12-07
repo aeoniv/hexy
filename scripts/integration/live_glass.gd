@@ -285,7 +285,14 @@ func _on_pose(_at_ns: int, _world: PackedFloat32Array, norm: PackedFloat32Array)
 	remote.feed_pose(norm, Clock.now_ms())
 	var gsk: RefCounted = _gestures()
 	if gsk != null:
-		gsk.feed_pose(norm, Clock.now_ms())
+		# (b210) every body its own instant: bodies delivered in one engine frame used to share a
+		# stamp, and Teach's match (one frame per new stamp) dropped all but one of them
+		var at: int = maxi(Clock.now_ms(), _pose_feed_ms + 1)
+		_pose_feed_ms = at
+		gsk.feed_pose(norm, at)
+		# (b210) and Teach's match fed on the body's arrival, not on the next 15 Hz poll: Teach
+		# ran at 2.6-3.9 fps while Live drew every body
+		_practice_frame(true)
 	_skeletons += 1
 	var now: int = Clock.now_ms()
 	if _proof_ms < 0 or now - _proof_ms >= PROOF_MS:
@@ -374,14 +381,16 @@ func _gesture_learning() -> bool:
 ## (b205b2) Teach's stance at the camera's rate, not the model's 1 Hz tick: the match fed each new
 ## pose, the hold moved on; the face in front redrawn when its practice moved (<= 15 Hz).
 var _practice_ms: int = 0
+## (b210) the last body's feed stamp (strictly increasing; see _on_pose).
+var _pose_feed_ms: int = -1
 
 
-func _practice_frame() -> void:
+func _practice_frame(on_body: bool = false) -> void:
 	var m: Object = model_of.call() if model_of.is_valid() else null
 	if m == null or int(m.get("state")) != 3 or not bool(m.get_meta("teach7_live", false)):
 		return
 	var now: int = Clock.now_ms()
-	if now - _practice_ms < 66:
+	if not on_body and now - _practice_ms < 66:
 		return
 	_practice_ms = now
 	if bool(load("res://scripts/integration/model/practice_ring.gd").frame_step(m, now)):

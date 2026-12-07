@@ -1,6 +1,8 @@
 package com.ix64.hexy.body
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import com.google.mediapipe.framework.image.MPImage
@@ -129,12 +131,35 @@ internal class IxPose(
 		const val COMBO_BODY_GPU = "gpu+cpu"
 		const val COMBO_HANDS_GPU = "cpu+gpu"
 		const val COMBO_CPU = "cpu+cpu"
-		val COMBOS = arrayOf(COMBO_BODY_GPU, COMBO_HANDS_GPU, COMBO_CPU)
+		/**
+		 * (b210) THE LITE BODY ON THE GPU, never tried before: the A22's GPU body (full model)
+		 * took 100-120 ms with a person in view; the lite model is about a third of its work.
+		 * The id names the model; the proof line's delegate= says the devices only (model= says
+		 * which body), so the line stays inside 120 characters.
+		 */
+		const val COMBO_BODY_GPU_LITE = "gpu-lite+cpu"
+		val COMBOS = arrayOf(COMBO_BODY_GPU_LITE, COMBO_BODY_GPU, COMBO_HANDS_GPU, COMBO_CPU)
+		/**
+		 * (b210) A trial stage that has not seen [TRIAL_FRAMES] BODIES (frames a person was
+		 * found in) within this long gives up: nothing is stored, the lane runs on the first
+		 * placement, and the trial is tried again [TRIAL_RETRY_MS] later or at the next open.
+		 * (71f9eda timed an empty room: no body, no landmark stage, numbers that meant nothing.)
+		 */
+		const val TRIAL_STAGE_MAX_MS = 20_000L
+		const val TRIAL_RETRY_MS = 60_000L
+		/**
+		 * (b210) THE HANDS RUN ONLY WHILE THE ARMS MOVE: an elbow or a wrist moved this far (a
+		 * fraction of the frame, above a still body's jitter) within [MOVED_HOLD_MS].
+		 */
+		const val MOVE_MIN = 0.008f
+		const val MOVED_HOLD_MS = 500L
+		/** (b210) how long a switched-off lane keeps its graphs for a quick return (a face change). */
+		const val PARK_MS = 15_000L
 		/**
 		 * (b207/b208) the placement timed once on this phone. "_v2": b207's choice was timed
 		 * with the hands idle and both graphs on one GPU, so it is not read again.
 		 */
-		const val KEY_CHOICE = "choice_v3"
+		const val KEY_CHOICE = "choice_v4"
 		/** Bodies timed for each placement, after the first few (a GPU's warm-up is not its rate). */
 		const val TRIAL_FRAMES = 30
 		const val TRIAL_WARMUP = 5
@@ -159,6 +184,8 @@ internal class IxPose(
 		/** A wrist's image visibility from this up counts as seen. */
 		const val WRIST_SEEN = 0.5f
 		/** Pose landmark indices of the hips: a wrist above them is in the body's upper half. */
+		const val L_ELBOW = 13
+		const val R_ELBOW = 14
 		const val L_HIP = 23
 		const val R_HIP = 24
 		/** How far below the hips' line (in frame fractions) a wrist still counts as up. */
@@ -252,7 +279,13 @@ internal class IxPose(
 	@Volatile private var trialEpoch = 0
 	/** (b209) uptimeMillis before which the CPU hands rest; see HAND_REST_SHARE. */
 	@Volatile private var handRestUntil = 0L
-	private val trialCost = DoubleArray(3) { Double.MAX_VALUE }
+	private val trialCost = DoubleArray(COMBOS.size) { Double.MAX_VALUE }
+	/** (b210) uptimeMillis the stage being timed began, and when an abandoned trial may rerun. */
+	@Volatile private var trialStageStartMs = 0L
+	@Volatile private var trialRetryAtMs = 0L
+	/** (b210) the arms' last points (elbows, wrists: x, y) and when they last moved. */
+	@Volatile private var lastArms: FloatArray? = null
+	@Volatile private var movedMs = 0L
 	private val trial = Trial()
 
 	private class Trial {
@@ -336,7 +369,7 @@ internal class IxPose(
 	 */
 	fun rateLine(): String {
 		val r = rate.snapshot(SystemClock.uptimeMillis())
-		val d = delegate.ifEmpty { "-" } + if (trialStage != 0) "~" else ""
+		val d = delegate.replace("-lite", "").ifEmpty { "-" } + if (trialStage != 0) "~" else ""
 		return "in=${r[0]} out=${r[1]} ms_infer=${r[2]} delegate=$d " +
 			"model=${model.ifEmpty { "-" }} res=${r[3]}x${r[4]} ms_hand=${r[5]} hands=${r[6]}"
 	}
@@ -368,7 +401,9 @@ internal class IxPose(
 		if (now - handSentMs < HAND_EVERY_MS) return false
 		if (now < handRestUntil) return false
 		if (trialStage != 0) return true
-		return now - wristSeenMs < WRIST_HOLD_MS || now - poseSeenMs >= WRIST_HOLD_MS
+		// (b210) a wrist above the hips AND the arms moving in the last half second; else no
+		// hand inference at all (no more "no body lately": an empty room ran the hands)
+		return now - wristSeenMs < WRIST_HOLD_MS && now - movedMs < MOVED_HOLD_MS
 	}
 
 	private fun usesGpu(combo: String): Boolean = combo.contains(DELEGATE_GPU)
@@ -386,15 +421,73 @@ internal class IxPose(
 	fun enable(on: Boolean): Boolean {
 		if (on == enabled) return enabled
 		if (!on) {
-			shutdown()
 			enabled = false
-			Log.i(TAG, "pose lane off")
+			park()
+			Log.i(TAG, "pose lane off (graphs kept ${PARK_MS / 1000}s)")
 			return false
+		}
+		// (b210) BACK WITHIN [PARK_MS] ON A STORED PLACEMENT: the parked graphs go straight
+		// back to work. Live -> Teach used to close and rebuild them (a GPU graph's first frames
+		// are its slowest), which is why Teach's match opened at 2.6-3.9 fps and rose later.
+		if (parked && pose != null && hands != null && storedChoice() in COMBOS) {
+			parked = false
+			parkGen++
+			rate.reset()
+			enabled = true
+			Log.i(TAG, "pose lane on — parked graphs reused, delegate=$delegate model=$model")
+			return true
+		}
+		if (parked) {
+			parked = false
+			parkGen++
+			shutdown()
 		}
 		if (!build()) return false
 		enabled = true
 		Log.i(TAG, "pose lane on — pose + hands, delegate=$delegate model=$model trial=$trialStage")
 		return true
+	}
+
+	/** (b210) the graphs are built but the lane is off; they close [PARK_MS] after unless reused. */
+	@Volatile private var parked = false
+	@Volatile private var parkGen = 0
+	private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+
+	private fun storedChoice(): String = try { prefs.getString(KEY_CHOICE, "") ?: "" } catch (_: Throwable) { "" }
+
+	/**
+	 * (b210) THE LANE IS OFF, THE GRAPHS STAY WARM A MOMENT. Every reading a stopped lane held
+	 * is forgotten and a trial in progress is dropped (as [shutdown] does), but the two graphs
+	 * live on for [PARK_MS], so a face change (Live -> Teach) reuses them instead of paying a
+	 * rebuild and a GPU warm-up. No frame reaches them: [offer] returns while the lane is off.
+	 */
+	private fun park() {
+		parked = true
+		val g = ++parkGen
+		wrists = null
+		poseBusySince = 0L
+		handBusySince = 0L
+		sentAt.clear()
+		handSentAt.clear()
+		stamps.clear()
+		trialStage = 0
+		trialEpoch++
+		trialRetryAtMs = 0L
+		handRestUntil = 0L
+		lastArms = null
+		movedMs = 0L
+		try {
+			mainHandler.postDelayed({
+				if (parkGen == g && parked && !enabled) {
+					parked = false
+					shutdown()
+					Log.i(TAG, "pose graphs closed after ${PARK_MS / 1000}s parked")
+				}
+			}, PARK_MS)
+		} catch (t: Throwable) {
+			parked = false
+			shutdown()
+		}
 	}
 
 	/** Frames a pose was found in, hands emitted, hands missed, frames dropped. */
@@ -447,6 +540,7 @@ internal class IxPose(
 
 	private fun startTrial(stage: Int) {
 		trialEpoch++
+		trialStageStartMs = SystemClock.uptimeMillis()
 		trial.reset()
 		trialStage = stage
 		Log.i(TAG, "pose trial: timing ${COMBOS[stage - 1]} (body+hands) over $TRIAL_FRAMES bodies, hands every ${HAND_EVERY_MS}ms")
@@ -488,6 +582,39 @@ internal class IxPose(
 	}
 
 	/**
+	 * (b210) NOT ENOUGH BODIES IN [TRIAL_STAGE_MAX_MS]: no verdict, nothing stored. The lane
+	 * runs on the first placement and the trial is tried again [TRIAL_RETRY_MS] later (see
+	 * [maybeRetryTrial]) or at the next open.
+	 */
+	private fun abandonTrial(stage: Int) {
+		val epoch = trialEpoch
+		analysisExecutor.execute {
+			if (!enabled || trialStage != stage || trialEpoch != epoch) return@execute
+			trialStage = 0
+			trialEpoch++
+			trialRetryAtMs = SystemClock.uptimeMillis() + TRIAL_RETRY_MS
+			Log.i(TAG, "pose trial: too few bodies in ${TRIAL_STAGE_MAX_MS / 1000}s on ${COMBOS[stage - 1]} — no choice stored, retry in ${TRIAL_RETRY_MS / 1000}s")
+			if (delegate != COMBOS[0] || pose == null) rebuild(COMBOS[0], true)
+		}
+	}
+
+	/** (b210) On the analysis thread, per frame: an abandoned trial reruns when its wait is up. */
+	private fun maybeRetryTrial(now: Long) {
+		if (trialStage != 0 || trialRetryAtMs == 0L || now < trialRetryAtMs) return
+		trialRetryAtMs = 0L
+		val choice = try { prefs.getString(KEY_CHOICE, "") ?: "" } catch (_: Throwable) { "" }
+		if (choice in COMBOS) return
+		for (i in trialCost.indices) trialCost[i] = Double.MAX_VALUE
+		for (i in COMBOS.indices) {
+			if (rebuild(COMBOS[i], false)) {
+				startTrial(i + 1)
+				return
+			}
+		}
+		rebuild(COMBO_CPU, true)
+	}
+
+	/**
 	 * Closes the graphs and builds them as `combo`, on the analysis thread. `orCpu`: when it
 	 * will not build, fall back to [COMBO_CPU]; the lane is off only when nothing builds.
 	 */
@@ -516,7 +643,9 @@ internal class IxPose(
 	private fun buildOn(combo: String): Boolean {
 		val bodyGpu = combo.startsWith(DELEGATE_GPU)
 		val handGpu = combo.endsWith(DELEGATE_GPU)
-		val bodyModel = if (!bodyGpu && hasAsset(POSE_MODEL_LITE)) POSE_MODEL_LITE else POSE_MODEL
+		// the body is full only as plain "gpu"; "gpu-lite" and "cpu" run the lite model
+		val wantLite = combo.substringBefore("+") != DELEGATE_GPU
+		val bodyModel = if (wantLite && hasAsset(POSE_MODEL_LITE)) POSE_MODEL_LITE else POSE_MODEL
 		val gen = ++buildGen
 		return try {
 			results = 0L
@@ -603,6 +732,7 @@ internal class IxPose(
 	 */
 	fun offer(image: MPImage, ts: Long, atNs: Long) {
 		if (!enabled) return
+		maybeRetryTrial(SystemClock.uptimeMillis())
 		try {
 			// (b206) each graph takes the frame only when its last one is back; see BUSY_STALE_MS
 			val now = SystemClock.uptimeMillis()
@@ -633,6 +763,8 @@ internal class IxPose(
 
 	/** Closes both graphs. Safe from any thread; see [analysisExecutor]. */
 	fun shutdown() {
+		parked = false
+		parkGen++
 		val p = pose; pose = null
 		val h = hands; hands = null
 		wrists = null
@@ -644,7 +776,10 @@ internal class IxPose(
 		// verdict already queued is dropped (see trialEpoch).
 		trialStage = 0
 		trialEpoch++
+		trialRetryAtMs = 0L
 		handRestUntil = 0L
+		lastArms = null
+		movedMs = 0L
 		// A clean stop is not a GPU crash: the guard is cleared here as well as by a result.
 		if (usesGpu(delegate) && results == 0L) {
 			try { prefs.edit().putBoolean(KEY_GPU_PENDING, false).apply() } catch (_: Throwable) {}
@@ -668,18 +803,22 @@ internal class IxPose(
 		val ms = result.timestampMs()
 		val sent = sentAt.remove(ms)
 		sentAt.keys.removeAll { it < ms }
-		if (sent != null) {
-			rate.infer(now, now - sent)
-			val stage = trialStage
-			if (stage != 0 && trial.pose(now - sent)) trialStep(stage)
-		}
+		if (sent != null) rate.infer(now, now - sent)
 		if (results++ == 0L && usesGpu(delegate)) {
 			// the GPU answered: the crash guard comes down on this phone
 			try { prefs.edit().putBoolean(KEY_GPU_PENDING, false).apply() } catch (_: Throwable) {}
 		}
-		if (emitPose(result)) {
+		val found = emitPose(result)
+		if (found) {
 			poseSeenMs = now
 			rate.out(now)
+		}
+		// (b210) THE TRIAL COUNTS ONLY FRAMES A BODY WAS FOUND IN: an empty room skips the
+		// landmark stage and times nothing a person will cost
+		val stage = trialStage
+		if (stage != 0) {
+			if (found && sent != null && trial.pose(now - sent)) trialStep(stage)
+			else if (now - trialStageStartMs > TRIAL_STAGE_MAX_MS) abandonTrial(stage)
 		}
 	}
 
@@ -805,6 +944,20 @@ internal class IxPose(
 			val hipY = (image[L_HIP].y() + image[R_HIP].y()) / 2f + WRIST_BELOW_HIPS
 			fun up(i: Int): Boolean = image[i].visibility().orElse(0f) >= WRIST_SEEN && image[i].y() <= hipY
 			if (up(L_WRIST) || up(R_WRIST)) wristSeenMs = SystemClock.uptimeMillis()
+			// (b210) did an arm move? elbows and wrists, the largest step since the last body
+			val arms = floatArrayOf(image[L_ELBOW].x(), image[L_ELBOW].y(), image[R_ELBOW].x(), image[R_ELBOW].y(),
+				image[L_WRIST].x(), image[L_WRIST].y(), image[R_WRIST].x(), image[R_WRIST].y())
+			val prev = lastArms
+			if (prev != null) {
+				var step = 0f
+				for (k in 0 until 4) {
+					val dx = arms[k * 2] - prev[k * 2]
+					val dy = arms[k * 2 + 1] - prev[k * 2 + 1]
+					step = maxOf(step, kotlin.math.sqrt(dx * dx + dy * dy))
+				}
+				if (step >= MOVE_MIN) movedMs = SystemClock.uptimeMillis()
+			}
+			lastArms = arms
 		}
 		poseFrames++
 		val out = FloatArray(world.size * 4)
