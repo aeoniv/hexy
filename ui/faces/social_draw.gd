@@ -5,7 +5,7 @@ extends RefCounted
 ## a handle; the faces redraw only when their view changes (one per model tick).
 ##   connect7  a bond ring on each dot (the match's agreed share; a dim track when none) and a gold
 ##             line from the centre to the Hexy followed (hot / cold is said in the chat)
-##   share7    the live stage (three rings, gold while an act runs) and six seats on the rim (me
+##   share7    the live stage (three rings, gold while an act runs and a moment after) and six seats on the rim (me
 ##             first; filled = in the act; gold rim = the Hexy chosen, named; a seat's tap picks it)
 ##   reflect7  12 phase arcs (now gold, the next window a faint gold: the forecast), 64 step ticks
 ##             (done lit), your step gold, the Sun filled, the Moon hollow, three layer rings
@@ -58,10 +58,12 @@ static func connect7(f: Control, v7: Dictionary, at: Dictionary) -> void:
 static func share7(f: Control, v7: Dictionary, modal: bool) -> Dictionary:
 	var c: Vector2 = f.size / 2.0
 	var R: float = float(f.call("side")) / 2.0
-	var on: bool = String(v7.get("stage", "")) != ""
+	# lit while an act runs and STAGE_HOLD_MS after (social_ring.lit_stage): gold, full and wide
+	var lit: String = String(v7.get("stage", ""))
+	var on: bool = lit != ""
 	for k in range(STAGE_R.size()):
 		if on:
-			f.call("circle", c, R * STAGE_R[k], Color(GOLD, 0.85 - 0.25 * float(k)), false, f.call("px", 3.0 - float(k)))
+			f.call("circle", c, R * STAGE_R[k], Color(GOLD, 1.0 - 0.2 * float(k)), false, f.call("px", 4.0 - float(k)))
 		else:
 			f.call("circle", c, R * STAGE_R[k], Color(Style.DIM, 0.5), false, f.call("px", Style.HAIR))
 	var seats: Array = v7.get("seats", []) if v7.get("seats") is Array else []
@@ -87,7 +89,7 @@ static func share7(f: Control, v7: Dictionary, modal: bool) -> Dictionary:
 		if not modal:
 			f.call("hit", Rect2(p - Vector2(s, s), Vector2(s, s) * 2.0),
 				{"do": "to", "id": String(st.id), "name": String(st.get("name", "")), "linked": bool(st.get("linked", false))})
-	_tell(f, "drawn7", "share7 stage=%s seats=%s" % [String(v7.get("stage", "")) if on else "none", ",".join(said)])
+	_tell(f, "drawn7", "share7 stage=%s seats=%s" % [lit if on else "none", ",".join(said)])
 	return npos
 
 

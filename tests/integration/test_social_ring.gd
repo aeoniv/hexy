@@ -17,6 +17,7 @@ const SR = preload("res://scripts/integration/model/social_ring.gd")
 const Journey = preload("res://scripts/logic/q6/journey.gd")
 const KingWen = preload("res://scripts/logic/q6/king_wen.gd")
 const Proof = preload("res://scripts/logic/floor/proof.gd")
+const SocialDraw = preload("res://ui/faces/social_draw.gd")
 
 var failed: bool = false
 
@@ -131,7 +132,41 @@ func _home() -> void:
 	check(not cp2.is_empty() and String(cp2[-1]).contains("remote=b99829ee"), "home: connect7 names the remote target")
 
 
+## (Fold, build 71f9eda: share7 stage=shot here=2, the disc's stage showed plain rings) a shot
+## lights the stage while it runs and a moment after: the three stage rings drawn gold.
+## The face's gold stage rings (wide, unfilled circles in the stage's gold).
+func _gold(f: Object) -> int:
+	var n: int = 0
+	for it: Dictionary in f.items:
+		if String(it.type) == "circle" and not bool(it.filled) and float(it.width) >= 2.0:
+			var c: Color = it.color
+			if is_equal_approx(c.r, SocialDraw.GOLD.r) and is_equal_approx(c.g, SocialDraw.GOLD.g) and is_equal_approx(c.b, SocialDraw.GOLD.b):
+				n += 1
+	return n
+
+
+func _stage() -> void:
+	var rec := Rec.new()
+	var shot: Dictionary = {"phase": "running", "kind": "shot", "by": "", "roster": ["b998aa11"], "lines": []}
+	var idle: Dictionary = {"phase": "idle", "kind": null, "lines": []}
+	var m = _model(rec, _tick(shot), 6)
+	m.update(_tick(shot), 2000)
+	m.state = 6
+	var f1 = _face("res://ui/faces/face_share.gd", m.face_view(6))
+	check(String(m.face_view(6).v7.stage) == "shot" and _gold(f1) == 3,
+		"a shot running: the three stage rings are gold (%d, %s)" % [_gold(f1), String(f1.get_meta("drawn7", ""))])
+	m.update(_tick(idle), 2000 + SR.STAGE_HOLD_MS - 500)
+	m.state = 6
+	var f2 = _face("res://ui/faces/face_share.gd", m.face_view(6))
+	check(_gold(f2) == 3, "the shot just ended: the stage stays lit a moment (%d)" % _gold(f2))
+	m.update(_tick(idle), 2000 + SR.STAGE_HOLD_MS + 1500)
+	m.state = 6
+	var f3 = _face("res://ui/faces/face_share.gd", m.face_view(6))
+	check(_gold(f3) == 0 and String(f3.get_meta("drawn7", "")).begins_with("share7 stage=none"), "then the stage is dark again")
+
+
 func _initialize() -> void:
+	_stage()
 	var idle: Dictionary = {"phase": "idle", "kind": null, "lines": [], "ranges": {"b998aa11": {"m": 2.0, "at_ms": 0}, "65d8bb22": {"m": 6.0, "at_ms": 0}}}
 	var rec := Rec.new()
 	var tk: Dictionary = _tick(idle, {"match": {"b998aa11": {"result": {"sun_figure_distance": 2, "sun_line_distance": 1}}}})

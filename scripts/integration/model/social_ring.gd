@@ -44,6 +44,8 @@ const REMOTE_ID: String = "remote:"
 ## The order of Share's acts on the ring (mock v7).
 const SHARE_ACTS: PackedStringArray = [Spine.DOOR_RHYTHM, Spine.DOOR_SONG, Spine.DOOR_SHOT, "look", "live", Spine.DOOR_PAY]
 const SEATS: int = 6
+## The stage stays lit this long after its act ends (ms).
+const STAGE_HOLD_MS: int = 4000
 ## Hot / cold: a change of distance this big (m) is said.
 const HOT_M: float = 0.25
 ## A step's tasks: the face of each quest lens (quest.gd), Teach's stance always first.
@@ -355,15 +357,30 @@ static func seats(m: Object) -> Array:
 	return out
 
 
+## The stage an act lights (counting or running), held STAGE_HOLD_MS after it ends: a shot runs for
+## an instant (its countdown then one frame), so the disc lit only that long was never seen
+## (Fold, build 71f9eda: share7 stage=shot here=2, both screens showed the plain rings).
+static func lit_stage(m: Object) -> String:
+	var run: String = _S().active(m)
+	var now: int = _now(m)
+	if run != "":
+		m.set_meta("share7_lit", {"act": run, "ms": now})
+		return run
+	var l: Dictionary = m.get_meta("share7_lit", {}) if m.has_meta("share7_lit") else {}
+	return String(l.get("act", "")) if not l.is_empty() and now - int(l.get("ms", 0)) <= STAGE_HOLD_MS else ""
+
+
 static func share_view(m: Object) -> Dictionary:
 	var run: String = _S().active(m)
+	var lit: String = lit_stage(m)
 	var st: Array = seats(m)
 	var n: int = 0
 	for s: Dictionary in st:
 		if bool(s["in"]):
 			n += 1
 	var o: Dictionary = _offer(m)
-	return {"seats": st, "stage": run, "here": n, "proof": "share7 stage=%s here=%d seats=%d ask=%s" % [run if run != "" else "none", n, st.size(),
+	# the stage: the act running, held lit STAGE_HOLD_MS after it ends (lit_stage)
+	return {"seats": st, "stage": lit, "here": n, "proof": "share7 stage=%s here=%d seats=%d ask=%s" % [lit if lit != "" else "none", n, st.size(),
 		String(o.kind) if not o.is_empty() else "none"]}
 
 
