@@ -166,6 +166,7 @@ const Pair = preload("res://tests/integration/test_song_pair.gd")
 const Keys = preload("res://tests/mesh/support/keys.gd")
 const Live = preload("res://scripts/integration/model/live.gd")
 const Trigger = preload("res://scripts/integration/model/trigger.gd")
+const RangeProof = preload("res://scripts/logic/floor/proof.gd")
 
 
 class DirectWire:
@@ -216,6 +217,24 @@ func _meet() -> void:
 	check(rounds[0].size() == 1 + Together.MEET_TRIES, "a failed round is asked again %d times (%d rounds)" % [Together.MEET_TRIES, rounds[0].size()])
 	check(String(small.hold.range_state.get(String(big.mesh.id), "")) == "failed" and String(big.hold.range_state.get(String(small.mesh.id), "")) == "failed",
 		"after the last try both blips read failed")
+	# (build 71f9eda, Fold: "distance unknown" all session) a Hexy linked directly with no range is
+	# not given up: RANGE_REMEASURE_MS after the last try the meeting is asked again, on its own
+	var asked: bool = false
+	var n0: int = rounds[0].size()
+	for t in range(140000, 140000 + Together.RANGE_REMEASURE_MS + 15000, 250):
+		for ph: Dictionary in phones:
+			ph.mesh.now = t
+			ph.hold.tick(t)
+		air.flush(64)
+		for l: String in RangeProof.tail:
+			asked = asked or (l.contains("range_wait peer=") and l.contains("why=asked"))
+		for k in range(2):
+			var r: String = String((phones[k].hold._air as Dictionary).get("round", ""))
+			if r != "" and not rounds[k].has(r):
+				rounds[k].append(r)
+	check(rounds[0].size() > n0 and rounds[0] == rounds[1] and String(rounds[0][-1]).begins_with("meet"),
+		"no range: the meeting is asked again on its own, both phones on one round (%d -> %d)" % [n0, rounds[0].size()])
+	check(asked, "proof: range_wait ... why=asked")
 	small.hold.retry_range(String(big.mesh.id))
 	check(String(small.hold.range_state.get(String(big.mesh.id), "")) == "measuring", "the retry tap measures again")
 

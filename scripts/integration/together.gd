@@ -2430,6 +2430,7 @@ func _meet_poll(now_ms: int) -> void:
 				_remeasure_ms[peer] = now_ms
 				_meet_send(peer, "remeasure")
 				break
+	_unmeasured_poll(who, busy, now_ms)
 	for peer: String in _meet_retry.keys():
 		var r: Dictionary = _meet_retry[peer]
 		if now_ms >= int(r["next_ms"]) and not _air_waiting() and _meet.is_empty():
@@ -2439,6 +2440,47 @@ func _meet_poll(now_ms: int) -> void:
 			else:
 				_send({"send": [{"to": peer, "msg": {"m": MEET_AGAIN}}]})
 				Proof.raw("meet_chirp again peer=%s try=%d" % [peer.left(8), int(r["tries"])])
+
+
+## (build 71f9eda, Fold: "distance unknown" all session with a Hexy linked directly) a meeting
+## whose MEET_TRIES failed was given up for the session: the remeasure above needs a range first.
+## A Hexy linked directly with no range is asked again every RANGE_REMEASURE_MS after the last
+## try (the smaller id sends the instant, the other asks for one), and why it waits is said:
+##   hexy proof: range_wait peer=<id8> why=<busy|no room clock|asked> state=<range_state>
+var _range_wait_said: Dictionary = {}
+
+
+func _unmeasured_poll(who: Variant, busy: bool, now_ms: int) -> void:
+	if not (who is Array):
+		return
+	for id: Variant in who:
+		var peer: String = String(id)
+		if peer == session.my_id() or not _direct(peer) or ranges.has(peer) or not _met_chirp.has(peer):
+			continue
+		if not _remeasure_ms.has(peer):
+			_remeasure_ms[peer] = now_ms
+		var why: String = ""
+		if busy:
+			why = "busy"
+		elif room_now() == null:
+			why = "no room clock"
+		elif _air_waiting() or not _meet.is_empty() or _meet_round_peer == peer:
+			why = "air"
+		elif _meet_retry.has(peer):
+			why = "tries"
+		elif now_ms - int(_remeasure_ms[peer]) >= RANGE_REMEASURE_MS:
+			why = "asked"
+			_remeasure_ms[peer] = now_ms
+			if String(session.my_id()) < peer:
+				_meet_send(peer, "unmeasured")
+			else:
+				range_state[peer] = "measuring"
+				_send({"send": [{"to": peer, "msg": {"m": MEET_AGAIN}}]})
+				Proof.raw("meet_chirp again peer=%s why=unmeasured" % peer.left(8))
+		# air / tries have their own lines (meet_chirp, chirp_sync): said here only what else holds it
+		if why in ["busy", "no room clock", "asked"] and String(_range_wait_said.get(peer, "")) != why:
+			_range_wait_said[peer] = why
+			Proof.raw("range_wait peer=%s why=%s state=%s" % [peer.left(8), why, String(range_state.get(peer, "none"))])
 
 
 func _direct(peer: String) -> bool:
@@ -2563,6 +2605,7 @@ func _meet_failed() -> void:
 	r["tries"] = int(r["tries"]) + 1
 	if int(r["tries"]) > MEET_TRIES:
 		_meet_retry.erase(peer)
+		_remeasure_ms[peer] = _local_ms  # asked again RANGE_REMEASURE_MS on (_unmeasured_poll)
 		Proof.raw("meet_chirp skip peer=%s why=%d tries failed" % [peer.left(8), MEET_TRIES])
 		return
 	r["next_ms"] = _local_ms + MEET_GAP_MS
