@@ -88,7 +88,7 @@ const Spine = preload("res://scripts/logic/floor/spine.gd")
 ##       asked: there is no way round it).
 ##   hear(peer, msg, now, own)
 ##       A phone whose starter is in its allies (it joined that Hexy's acts
-##       before) joins by itself; otherwise the act is an OFFER (the answer
+##       before) joins by itself (never a shot with ask_shots: always asked); otherwise the act is an OFFER (the answer
 ##       carries it) and nothing runs on this phone until the tap. There is no
 ##       other way into an act. A shot is joined only by a phone whose own clock
 ##       passes the gate at its own join (`own`), and not after its instant.
@@ -257,6 +257,9 @@ var _me: String = ""
 var _ids: Callable = Callable()
 ## ally id -> true: the Hexys whose acts this phone joins by itself.
 var _allies: Dictionary = {}
+## (2026-12-07, owner) true: an ally's shot is an offer too, never joined by itself (the
+## receiving phone always answers before its camera takes the picture). together.gd sets it.
+var ask_shots: bool = false
 ## THE HELD SET. act key ("act:starter") -> {"start": the held start ({} when it
 ## has not come), "slots": {sender: {counter: message}}, "max_t": the newest
 ## instant in it}.
@@ -1254,7 +1257,10 @@ func hear(peer: String, msg: Variant, now: Variant, own: Variant = {}) -> Dictio
 		return _reply(false, "forgotten")
 	var out: Dictionary = _reply(true, "")
 	if is_start and ((_held[act] as Dictionary)["start"] as Dictionary).get("sg", "") == String(m["sg"]):
-		if _allies.has(peer) and not _spoken_for(act):
+		# (2026-12-07, owner) a shot takes this phone's camera: with ask_shots (the product's
+		# together.gd) never joined by itself, an ally's too is an offer the person answers
+		# (yes = join_ally, no = leave)
+		if _allies.has(peer) and not _spoken_for(act) and not (ask_shots and String(m["kind"]) == KIND_SHOT):
 			var why: String = _join_refusal(String(m["kind"]), int(m["at"]), tf, own)
 			if why == "":
 				var made: Dictionary = _stamp(act, M_JOIN, {}, int(roundf(tf)))

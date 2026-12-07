@@ -267,6 +267,22 @@ func _initialize() -> void:
 	check(not _proofs(mark, "connect_remote to=65d8bb22 action=torch ok=true").is_empty(), "proof: connect_remote")
 	m.ring_refresh()
 	check(bool(m.ring_cells()[2].gold), "the act sent is gold")
+	# (2026-12-07, owner) "hi": sent to that Hexy over the same P2P door, the chat opened here too
+	mark = Proof.tail.size()
+	rec.calls.clear()
+	m.face_tap({"do": "ring_cell", "id": "remote:chat"}, 5100)
+	check(sent == [["torch", "65d8bb22"], ["chat", "65d8bb22"]], "hi: the cell sends chat to the touched Hexy (%s)" % str(sent))
+	check(not _proofs(mark, "connect_remote to=65d8bb22 action=chat ok=true why=-").is_empty(), "proof: connect_remote action=chat ok=true")
+	check(rec.calls.any(func(c): return String(c[0]) == "together_chat" and String((c[1] as Dictionary).get("peer", "")) == "65d8bb22"),
+		"hi: the chat with that Hexy opened here (%s)" % str(rec.calls))
+	var sent_n: int = sent.size()
+	m.set_meta("remote_send", func(action: String, peer: String) -> Dictionary:
+		sent.append([action, peer])
+		return {"ok": false, "reason": "too soon", "to": peer})
+	mark = Proof.tail.size()
+	m.face_tap({"do": "ring_cell", "id": "remote:chat"}, 5200)
+	check(sent.size() == sent_n + 1 and not _proofs(mark, "connect_remote to=65d8bb22 action=chat ok=false why=too_soon").is_empty(),
+		"hi: the proof carries the real send result (%s)" % str(_proofs(mark, "connect_remote")))
 	m.update(_tick(idle, {"match": tk.match}), 6000)
 	m.state = 5
 	var cp: Array = _proofs(0, "connect7 dots=")
@@ -312,9 +328,17 @@ func _initialize() -> void:
 	check(int(m.state) == 6 and rec.calls.any(func(c): return String(c[0]) == "act_join"), "yes: Share in front, joined (%s)" % str(rec.calls))
 	var offered2: Dictionary = {"phase": "offered", "kind": null, "lines": [], "offer": {"kind": "shot", "by": "b998aa11"}}
 	m.update(_tick(offered2), 9200)
+	# (2026-12-07, owner) the receiving phone always answers before its camera takes the picture
+	check(String(m.guide_view().text).ends_with(" asks: shot together?") and (m.guide_view().chips as Array).map(func(c): return c.label) == ["yes", "no"],
+		"a shot offered: yes / no asked (%s)" % String(m.guide_view().text))
+	check(not _proofs(0, "shot_ask shown by=b998aa11").is_empty(), "proof: shot_ask shown")
+	rec.calls.clear()
 	m.chip_pressed("guide|no", 9300)
 	m.ring_refresh()
 	check(SR.ask(m).is_empty() and not m.waiting_elsewhere(), "no: the ask is gone")
+	check(rec.calls.any(func(c): return String(c[0]) == "act_leave") and not rec.calls.any(func(c): return String(c[0]) == "act_join"),
+		"no: the shot declined (act_leave), never joined (%s)" % str(rec.calls))
+	check(not _proofs(0, "shot_ask no by=b998aa11").is_empty() and not _proofs(0, "shot_decline by=b998aa11").is_empty(), "proof: shot_ask no, shot_decline")
 
 	# ── REFLECT ──
 	m.state = 7

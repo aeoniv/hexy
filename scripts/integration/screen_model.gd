@@ -1648,9 +1648,10 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 		_guide_bubble(bubbles)
 	# (gd3) Hexy's open question "Wave? → start rhythm" is the newest line: the floating
 	# room keeps it whole with its [yes] [no] (an older line or the guide gives way).
-	if state == 1 or state == 5:
+	if state != 6:
 		# (connect refactor, build 114) "<hexy> is near, start our rhythm?": an act's ask waits for Share
-		bubbles = bubbles.filter(func(b): return not (Trigger.owns(self, String(b.id)) and Trigger.ask_is_act(self, String(b.id))))
+		# (2026-12-07, owner: it popped up on Teach) on every face but Share; held, shown on arrival
+		bubbles = bubbles.filter(func(b): return not Trigger.act_line(self, String(b.id)))
 	var open_asks: Array = bubbles.filter(func(b): return Trigger.owns(self, String(b.id)) and not (b.chips as Array).is_empty())
 	if not open_asks.is_empty():
 		bubbles = bubbles.filter(func(b): return not open_asks.has(b)) + open_asks

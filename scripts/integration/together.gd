@@ -394,6 +394,9 @@ func holds_session() -> bool:
 	if mesh == null or mesh.key == null:
 		return false
 	session = ActSessionScript.new(mesh.key)
+	# (2026-12-07, owner) the receiving phone always answers yes / no before its camera takes
+	# the shared picture: an ally's shot is an offer too (social_ring.gd ask, share_ask)
+	session.ask_shots = true
 	var rd: Dictionary = SafeWriteScript.read_json(allies_path)
 	if bool(rd.get("ok", false)) and rd.get("value") is Array:
 		session.set_allies(rd["value"])

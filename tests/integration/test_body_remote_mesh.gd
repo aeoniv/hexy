@@ -95,6 +95,27 @@ func _initialize() -> void:
 	check(bool(heard.ok) and torch2.calls == [true], "the friend's phone ran the torch")
 	check(model.said.size() == 1 and String(model.said[0]).ends_with("'s gesture: torch"), "Hexy says it (%s)" % str(model.said))
 	check(not bool(g2.on_remote_heard("zz", {"op": "remote", "action": "torch", "from": "x", "seq": 9}).ok), "an unlinked sender is refused")
+	# (2026-12-07, owner) Connect's "hi": chat on the allow-list; the friend's phone opens the chat
+	# with that Hexy and Hexy says "hi from <name>"
+	check(Cmd.shape_refusal({"op": "remote", "action": "chat", "from": "V", "seq": 3}) == "", "allowed: chat")
+	check(Clean.refusal({"op": "remote", "action": "chat", "from": "V", "seq": 1}, "peer", allow) == "", "Clean lets chat through on the direct link")
+	ring.mesh.sent.clear()
+	g.cmd = Cmd.new()
+	var hs: Dictionary = g.send_remote("chat", "c")
+	check(bool(hs.ok) and ring.mesh.sent.size() == 1 and String(ring.mesh.sent[0][1].action) == "chat", "hi sent over the direct link (%s)" % str(hs))
+	var Proof = load("res://scripts/logic/floor/proof.gd")
+	var mark: int = Proof.tail.size()
+	model.said.clear()
+	g2.cmd = Cmd.new()  # the torch above was just heard from c: its receive gap starts fresh
+	var hh: Dictionary = g2.on_remote_heard("c", ring.mesh.sent[0][1])
+	check(bool(hh.ok) and model.acts == [["together_chat", {"peer": "c"}]] and model.opened == 1, "hi heard: the chat with that Hexy opened (%s)" % str(model.acts))
+	check(model.said == ["hi from Vini"], "hi heard: Hexy says 'hi from Vini' (%s)" % str(model.said))
+	var rl: Array = []
+	for i in range(mark, Proof.tail.size()):
+		if String(Proof.tail[i]).contains("remote_recv action=chat from=c ok=true"):
+			rl.append(Proof.tail[i])
+	check(rl.size() == 1, "proof: remote_recv action=chat ok=true")
+	check(torch2.calls == [true], "hi heard: no actuator ran")
 	g.free()
 	g2.free()
 	quit(1 if failed else 0)
@@ -129,5 +150,12 @@ class FakeRing extends RefCounted:
 
 class FakeModel extends RefCounted:
 	var said: Array = []
+	var acts: Array = []
+	var opened: int = 0
+	func act(id: String, args: Dictionary) -> Dictionary:
+		acts.append([id, args])
+		return {"ok": true, "reason": ""}
+	func open_chat(_now: int) -> void:
+		opened += 1
 	func say(text: String, _now: int, _a: bool = false, _b: bool = false, _c: bool = false) -> void:
 		said.append(text)

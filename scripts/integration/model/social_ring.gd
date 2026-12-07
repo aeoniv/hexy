@@ -210,9 +210,6 @@ static func _remote(m: Object, act: String, now_ms: int) -> Dictionary:
 	if sel == "":
 		return {}
 	m.set_meta("remote7_last", REMOTE_ID + act)
-	if act == "chat":
-		ProofScript.raw("connect_remote to=%s action=chat ok=true why=-" % sel.left(8))
-		return _C().tap(m, {"do": "peer_act", "act": Spine.DOOR_CHAT}, {}, now_ms)
 	var why: String = ""
 	var r: Dictionary = {}
 	if not _peer_ok(m, sel):
@@ -227,6 +224,13 @@ static func _remote(m: Object, act: String, now_ms: int) -> Dictionary:
 		else:
 			why = "no remote door"
 	ProofScript.raw("connect_remote to=%s action=%s ok=%s why=%s" % [sel.left(8), act, str(why == "").to_lower(), why.replace(" ", "_") if why != "" else "-"])
+	if act == "chat":
+		# (2026-12-07, owner) "hi": sent to that Hexy over the direct link (its phone says
+		# "hi from <name>" and opens the chat), and the chat with it opened here too
+		if why != "":
+			m.call("say", "hi: %s" % why, now_ms)
+		_C().tap(m, {"do": "peer_act", "act": Spine.DOOR_CHAT}, {}, now_ms)
+		return {"ok": why == "", "reason": why}
 	var word: String = act
 	for row: Array in REMOTE:
 		if String(row[0]) == act:
@@ -306,6 +310,8 @@ static func ask(m: Object) -> Dictionary:
 	if String(m.get_meta("share_ask_said", "")) != String(o.key):
 		m.set_meta("share_ask_said", String(o.key))
 		ProofScript.raw("share_ask kind=%s by=%s face=%d" % [String(o.kind), String(o.by).left(8), _state(m)])
+		if String(o.kind) == Spine.DOOR_SHOT:
+			ProofScript.raw("shot_ask shown by=%s face=%d" % [String(o.by).left(8), _state(m)])
 	return {"face": "share", "phase": "ask_" + String(o.kind), "text": "%s asks: %s together?" % [who, String(o.kind)],
 		"chips": [{"label": "yes", "taps": [{"do": "share_ask", "v": true}]}, {"label": "no", "taps": [{"do": "share_ask", "v": false}]}]}
 
@@ -315,8 +321,16 @@ static func _answer(m: Object, yes: bool, now_ms: int) -> Dictionary:
 	if o.is_empty():
 		return {}
 	ProofScript.raw("share_ask_answer kind=%s yes=%s" % [String(o.kind), str(yes).to_lower()])
+	if String(o.kind) == Spine.DOOR_SHOT:
+		ProofScript.raw("shot_ask %s by=%s" % ["yes" if yes else "no", String(o.by).left(8)])
 	if not yes:
 		m.set_meta("share_ask_no", String(o.key))
+		# (2026-12-07, owner) no = declined: this phone stays out of the act (no join is sent)
+		var offered: bool = String(_C().together(m).get("phase", "")) == "offered"
+		var left: Variant = m.call("act", Spine.ACT_ACT_LEAVE, {}) if offered and m.has_method("act") else null
+		if String(o.kind) == Spine.DOOR_SHOT:
+			var lok: bool = left is Dictionary and bool((left as Dictionary).get("ok", false))
+			ProofScript.raw("shot_decline by=%s ok=%s" % [String(o.by).left(8), str(lok).to_lower()])
 		return {"asked": false}
 	if _state(m) != SHARE:
 		m.call("go", SHARE, now_ms)

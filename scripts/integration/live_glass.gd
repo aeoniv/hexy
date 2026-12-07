@@ -577,7 +577,9 @@ func on_remote_heard(id: String, msg: Dictionary) -> Dictionary:
 	var action: String = String(msg.get("action", "-"))
 	var why: String = cmd.accept(id, msg, linked, Clock.now_ms())
 	var r: Dictionary = {}
-	if why == "":
+	if why == "" and action == "chat":
+		r = hi_from(id, String(msg.get("from", "a friend")))
+	elif why == "":
 		r = run_action(action)
 		var m: Object = model_of.call() if model_of.is_valid() else null
 		if m != null and m.has_method("say"):
@@ -585,6 +587,26 @@ func on_remote_heard(id: String, msg: Dictionary) -> Dictionary:
 	ProofScript.raw("remote_recv action=%s from=%s ok=%s why=%s" % [action, id, str(why == "" and bool(r.get("ok", false))).to_lower(),
 		why if why != "" else (String(r.get("reason", "")) if String(r.get("reason", "")) != "" else "-")])
 	return {"ok": why == "", "reason": why, "ran": r}
+
+
+## (2026-12-07, owner) A friend's "hi" from Connect's ring: the chat with that Hexy opened here
+## (the chat together, as Connect's chat door opens it) and Hexy's line "hi from <name>".
+func hi_from(id: String, from: String) -> Dictionary:
+	var m: Object = model_of.call() if model_of.is_valid() else null
+	if m == null:
+		return {"ok": false, "reason": "no model"}
+	var now: int = Clock.now_ms()
+	var why: String = ""
+	if m.has_method("act"):
+		var opened: Variant = m.call("act", "together_chat", {"peer": id})
+		if opened is Dictionary and not bool((opened as Dictionary).get("ok", false)):
+			why = String((opened as Dictionary).get("reason", ""))
+	if m.has_method("open_chat"):
+		m.call("open_chat", now)
+	if m.has_method("say"):
+		m.call("say", "hi from %s" % from, now)
+	# the hi is said either way; a chat that would not open is its reason on the proof line
+	return {"ok": true, "reason": why}
 
 
 ## The "remote: me / friend" chip, on Live's disc while a peer is linked.

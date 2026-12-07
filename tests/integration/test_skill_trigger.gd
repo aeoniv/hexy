@@ -122,6 +122,7 @@ func _initialize() -> void:
 	ring.close()
 	FlyConnectomeScript.override_pack_dir = ""
 	_test_routing()
+	_test_share_only()
 	_clean()
 	Isolate.clean(_iso)
 	quit(1 if failed else 0)
@@ -544,6 +545,57 @@ func _test_routing() -> void:
 	tk["social_asks"] = [{"n": 1, "name": "Fold shot", "then": "shot", "peers": ["fold-1"], "names": ["Fold"]}]
 	m4.update(tk, 1000)
 	check(_proof("skill_ask_dropped ") == ["hexy proof: skill_ask_dropped Fold shot"], "an ask not shown: 'skill_ask_dropped Fold shot' (%s)" % str(_proof("skill_")))
+
+
+## (2026-12-07, owner: "start our shot?" popped up on Teach) an act's ask shows on Share only:
+## raised on Teach it is held (skill_ask_held), shown when Share comes; stale past the offer's
+## lapse (skill_ask_stale) and then never shown.
+func _test_share_only() -> void:
+	var fr := FakeRing.new()
+	var m = ScreenModel.new()
+	m.ring = fr
+	m.update(_route_tick(true), 0)
+	m.state = 7
+	ProofScript.tail.clear()
+	var tk: Dictionary = _route_tick(true)
+	tk["social_asks"] = [{"n": 1, "name": "Fold shot", "then": "shot", "peers": ["fold-1"], "names": ["Fold"]}]
+	m.update(tk, 21000)
+	var on: Callable = func(mm: Object, now: int) -> bool:
+		return (mm.chat_view(now).bubbles as Array).any(func(b): return String(b.text) == "Fold is near, start our shot?")
+	check(not on.call(m, 21000), "share only: on Reflect the shot ask is not shown")
+	check(_proof("skill_ask_held ") == ["hexy proof: skill_ask_held Fold shot action=shot face=7"], "share only: held off Share (%s)" % str(_proof("skill_ask")))
+	for face: int in [1, 2, 3, 4, 5]:
+		m.state = face
+		check(not on.call(m, 21100), "share only: not shown on face %d (Teach, the phone's report, among them)" % face)
+	m.state = 6
+	check(on.call(m, 21200), "share only: shown when Share is in front")
+	var yes: String = ""
+	for b: Dictionary in m.chat_view(21200).bubbles:
+		if String(b.text) == "Fold is near, start our shot?":
+			for c: Dictionary in b.chips:
+				if c.label == "yes":
+					yes = String(c.id)
+	check(yes != "", "share only: with its [yes] on Share")
+	# stale: held off Share past the offer's lapse, closed and never shown
+	var m2 = ScreenModel.new()
+	m2.ring = fr
+	m2.update(_route_tick(true), 0)
+	m2.state = 7
+	ProofScript.tail.clear()
+	m2.update(tk, 21000)
+	m2.update(_route_tick(true), 21000 + Trigger.ASK_STALE_MS + 1)
+	check(_proof("skill_ask_stale ") == ["hexy proof: skill_ask_stale Fold shot action=shot why=old"], "stale: past the offer's lapse (%s)" % str(_proof("skill_ask")))
+	m2.state = 6
+	check(not on.call(m2, 21000 + Trigger.ASK_STALE_MS + 2), "stale: not shown on Share any more")
+	# the Hexy gone: stale too
+	var m3 = ScreenModel.new()
+	m3.ring = fr
+	m3.update(_route_tick(true), 0)
+	m3.state = 7
+	ProofScript.tail.clear()
+	m3.update(tk, 21000)
+	m3.update(_route_tick(false), 22000)
+	check(_proof("skill_ask_stale ") == ["hexy proof: skill_ask_stale Fold shot action=shot why=no_hexy_near"], "stale: its Hexy gone (%s)" % str(_proof("skill_ask")))
 
 
 func _route_tick(linked: bool) -> Dictionary:

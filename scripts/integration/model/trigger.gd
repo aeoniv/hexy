@@ -60,6 +60,10 @@ const HI_EVERY_MS: int = 60000
 const CONFIRM_NEEDED: int = 5
 const FIRE_COOLDOWN_MS: int = 5000
 const BUZZ_MS: int = 60
+## (2026-12-07, owner) An act's ask ("<name> is near, start our shot?") shows on Share only;
+## held while another face shows, it goes stale with the offer's own lapse.
+const SHARE_STATE: int = 6
+const ASK_STALE_MS: int = preload("res://scripts/logic/mesh/act_session.gd").OFFER_MS
 ## (gd5, A22 build 690: "rhythm: not linked yet", "rhythm doesn't work either") the actions
 ## with a form on this phone alone: with no Hexy near they run solo (together.gd solo).
 const SOLO: PackedStringArray = [Spine.DOOR_RHYTHM, Spine.DOOR_SONG]
@@ -124,6 +128,7 @@ static func step(m: Object, now_ms: int) -> void:
 			undos.erase(id)
 			_close_drop(m, String(id))
 	m.set_meta("trigger_undos", undos)
+	_act_asks_stale(m, now_ms)
 	_social_step(m, now_ms)
 	var seen: Array = m._list("skill_seen")
 	var last: int = int(m.get_meta("trigger_n", -1))
@@ -199,6 +204,11 @@ static func ask_is_act(m: Object, id: String) -> bool:
 	return row is Dictionary and String((row as Dictionary).get("then", "")) in [Spine.DOOR_RHYTHM, Spine.DOOR_SONG, Spine.DOOR_SHOT, Spine.DOOR_PAY]
 
 
+## (2026-12-07) Whether `id` is the line of an act's ask (open, answered or stale): Share's only.
+static func act_line(m: Object, id: String) -> bool:
+	return (m.get_meta("trigger_act_lines", {}) as Dictionary).has(id) or (owns(m, id) and ask_is_act(m, id))
+
+
 ## Hexy's ask: one line with [yes] [no]; an older ask still open closes (its chips go).
 static func ask(m: Object, e: Dictionary, now_ms: int) -> void:
 	var then: String = String(e.get("then", ""))
@@ -216,10 +226,47 @@ static func ask(m: Object, e: Dictionary, now_ms: int) -> void:
 		return
 	var id: String = "said:%d" % int(m._drop_serial)
 	asks[id] = {"ask": String(e.get("ask", "")), "name": String(e.get("name", "")), "then": then, "id": String(e.get("id", "")),
-		"social": bool(e.get("social", false)), "hi": bool(e.get("hi", false)), "peers": (e.get("peers", []) as Array).duplicate() if e.get("peers") is Array else []}
+		"social": bool(e.get("social", false)), "hi": bool(e.get("hi", false)), "peers": (e.get("peers", []) as Array).duplicate() if e.get("peers") is Array else [],
+		"at_ms": now_ms}
 	m.set_meta("trigger_asks", asks)
+	if ask_is_act(m, id):
+		# its line, open or answered or stale, is Share's: never said on another face
+		var lines: Dictionary = m.get_meta("trigger_act_lines", {})
+		lines[id] = true
+		while lines.size() > 16:
+			lines.erase(lines.keys()[0])
+		m.set_meta("trigger_act_lines", lines)
+	if ask_is_act(m, id) and int(m.state) != SHARE_STATE:
+		# (2026-12-07, owner) an act's ask is shown on Share only (screen_model chat_view): held here
+		ProofScript.raw("skill_ask_held %s action=%s face=%d" % [String(e.get("name", "")), then, int(m.state)])
 	if not bool(e.get("social", false)):
 		ProofScript.raw("skill_ask %s action=%s" % [String(e.get("name", "")), then])
+
+
+## (2026-12-07, owner) An act's ask held off Share goes stale: past the offer's own lapse
+## (act_session.gd OFFER_MS), or with its Hexy no longer linked near; its line closes, not counted.
+static func _act_asks_stale(m: Object, now_ms: int) -> void:
+	var asks: Dictionary = m.get_meta("trigger_asks", {})
+	for id in asks.keys():
+		var a: Dictionary = asks[id]
+		if not ask_is_act(m, String(id)):
+			continue
+		var why: String = ""
+		if now_ms - int(a.get("at_ms", now_ms)) > ASK_STALE_MS:
+			why = "old"
+		elif not peer_near(m):
+			why = "no_hexy_near"
+		if why == "":
+			continue
+		asks.erase(id)
+		# dropped: its line leaves the chat (never said late on Share)
+		var sid: String = String(id)
+		m._said = (m._said as Array).filter(func(d: Variant) -> bool: return not (d is Dictionary and String((d as Dictionary).get("id", "")) == sid))
+		m.chat_changed.emit()
+		if not bool(a.get("social", false)) and String(a.get("ask", "")) != "":
+			m.act(Spine.ACT_SKILL_ANSWER, {"ask": String(a.get("ask", "")), "dropped": true})
+		ProofScript.raw("skill_ask_stale %s action=%s why=%s" % [String(a.get("name", "")), String(a.get("then", "")), why])
+	m.set_meta("trigger_asks", asks)
 
 
 ## Whether `id` is an open ask's line, or a direct fire's line with its [undo].

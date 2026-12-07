@@ -14,8 +14,10 @@ extends RefCounted
 ## Pure: no node, no clock of its own; a test feeds ids, links and times.
 
 const OP: String = "remote"
-## What a friend's gesture may do here. song/rest stay own-phone only.
-const ALLOW: PackedStringArray = ["sound", "vibrate", "torch", "photo"]
+## What a friend's gesture may do here. song/rest stay own-phone only. (2026-12-07, owner)
+## "chat": Connect's ring "hi" cell -- the friend's Hexy says "hi from <name>" and opens the
+## chat with that Hexy (live_glass.gd on_remote_heard), never a gesture's action.
+const ALLOW: PackedStringArray = ["sound", "vibrate", "torch", "photo", "chat"]
 const SEND_GAP_MS: int = 1000
 const RECV_GAP_MS: int = 1000
 const FROM_MAX: int = 40
