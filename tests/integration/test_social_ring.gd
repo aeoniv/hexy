@@ -226,7 +226,32 @@ func _initialize() -> void:
 	var m = _model(rec, tk, 5)
 	m.update(tk, 1500)  # Connect's first tick: the distances heard
 
+	# ── LIVE (mock v7): its own line, from the real readings: the camera granted and no body ->
+	# the invitation; a body seen (the fresh pose) -> "I see you. Wave at me!"
+	var LR: GDScript = load("res://scripts/integration/model/live_ring.gd")
+	var lv = _model(Rec.new(), _tick(idle, {"permissions": {"sight": "granted"}}), 2)
+	lv.update(_tick(idle, {"permissions": {"sight": "granted"}}), 1700)
+	lv.state = 2
+	check(String(LR.guide(lv).get("text", "")) == LR.INVITE_LINE, "Live, no body: '%s' (%s)" % [LR.INVITE_LINE, str(LR.guide(lv))])
+	var pose := PackedFloat32Array()
+	pose.resize(33 * 4)
+	pose.fill(0.5)
+	load("res://scripts/integration/gesture_skill.gd").of(lv).feed_pose(pose, 1700)
+	check(String(LR.guide(lv).get("text", "")) == "I see you. Wave at me!", "Live, a body seen: 'I see you. Wave at me!' (%s)" % str(LR.guide(lv)))
+	lv.update(_tick(idle, {"permissions": {"sight": "granted"}}), 3000)
+	check(String(LR.guide(lv).get("text", "")) == LR.INVITE_LINE, "the body gone (pose stale): the invitation again")
+
 	# ── CONNECT ──
+	# (mock v7) Connect's own line: with someone near the real reading (name · distance · bond)
+	check(String(m.guide_view().text).contains(" m") and String(m.guide_view().text).contains("bond 67%"), "near: the radar line (%s)" % String(m.guide_view().text))
+	var lone = _model(Rec.new(), _tick(idle, {"peers": []}), 5)
+	lone.update(_tick(idle, {"peers": []}), 1500)
+	lone.state = 5
+	check(String(lone.guide_view().text) == SR.ALONE_LINE, "nobody near, the mesh on: '%s' (%s)" % [SR.ALONE_LINE, str(lone.guide_view())])
+	var off_tk: Dictionary = _tick(idle, {"peers": []})
+	off_tk["mesh"] = {"state": "absent", "why": null, "allow": false}
+	lone.update(off_tk, 1600)
+	check(lone.guide_view().is_empty(), "the mesh off: no line (silence)")
 	var v: Dictionary = m.face_view(5)
 	var v7: Dictionary = v.get("v7", {})
 	check((v7.dots as Dictionary).size() == 2 and absf(float(v7.dots["b998aa11"].bond) - 4.0 / 6.0) < 0.01 and v7.dots["65d8bb22"].bond == null,
@@ -380,6 +405,11 @@ func _initialize() -> void:
 	var rv: Dictionary = m.face_view(7).v7
 	check(int(rv.phase) == 1 and int(rv.next) == 2 and String(rv.phase_name) == "Ordinary World", "the clock's phase and the next window (%s)" % str(rv.phase))
 	var you: Dictionary = SR.your_step(m)
+	# (mock v7) under the centre number: the step's name and its own phase
+	var yph: Dictionary = Journey.phases()[int(you.phase) - 1]
+	check(String(rv.step_name) == "%d %s" % [int(you.hex), String(you.title)] and String(rv.step_phase) == "phase %d · %s" % [int(you.phase), String(yph.phase_name).to_lower()],
+		"the centre: '%s' / '%s'" % [String(rv.step_name), String(rv.step_phase)])
+	check(int(you.hex) != 31 or (String(rv.step_name) == "31 Influence" and String(rv.step_phase) == "phase 7 · approach to the cave"), "31: 'Influence', 'phase 7 · approach to the cave'")
 	check(int(rv.you) == int(you.index) and (rv.done as Array).size() == done0.size(), "your step and the steps done (%d, %s)" % [int(rv.you), str(rv.done)])
 	check(int(rv.sun) >= 0 and int(rv.sun) < 64 and int(rv.moon) >= 0 and int(rv.moon) < 64, "the Sun and the Moon on the 64 (%d, %d)" % [int(rv.sun), int(rv.moon)])
 	var fr = _face("res://ui/faces/face_reflect.gd", m.face_view(7))

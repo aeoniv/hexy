@@ -36,6 +36,8 @@ const HOME: int = 1
 const LIVE: int = 2
 const TEACH: int = 3
 const CONNECT: int = 5
+## (mock v7) Connect's own line with nobody near (the mesh on).
+const ALONE_LINE: String = "Looking for Hexys near."
 const SHARE: int = 6
 const REFLECT: int = 7
 ## The remote acts a touched Hexy offers: [action, word]; "chat" is Connect's chat door.
@@ -480,7 +482,12 @@ static func reflect_view(m: Object) -> Dictionary:
 	var you: int = int(s.get("index", -1)) if not s.is_empty() else -1
 	var phase: Dictionary = (Journey.phases()[ph - 1] as Dictionary) if ph >= 1 and ph <= Journey.phases().size() else {}
 	var nxt: int = ph % Journey.PHASES + 1
-	return {"phase": ph, "next": nxt, "phase_name": String(phase.get("phase_name", "")), "you": you, "sun": sun, "moon": moon,
+	# (mock v7) under the centre number: "31 Influence" / "phase 7 · approach to the cave" (the step's own phase)
+	var sp: int = int(s.get("phase", 0)) if not s.is_empty() else 0
+	var sphase: Dictionary = (Journey.phases()[sp - 1] as Dictionary) if sp >= 1 and sp <= Journey.phases().size() else {}
+	var step_name: String = ("%d %s" % [int(s.hex), String(s.get("title", ""))]).strip_edges() if not s.is_empty() else ""
+	var step_phase: String = ("phase %d · %s" % [sp, String(sphase.get("phase_name", "")).to_lower()]) if sp > 0 else ""
+	return {"step_name": step_name, "step_phase": step_phase, "phase": ph, "next": nxt, "phase_name": String(phase.get("phase_name", "")), "you": you, "sun": sun, "moon": moon,
 		"done": done, "step": s, "bits": KingWen.bits_of(int(s.hex)) if not s.is_empty() else -1, "cast": cast,
 		"layer": String(m.get_meta("reflect7_layer", "")),
 		"proof": "reflect7 step=%d:%d phase=%d sun=%d moon=%d next=%d cast=%d done=%d" % [you + 1, int(s.get("hex", 0)), ph, sun + 1, moon + 1, nxt,
@@ -567,8 +574,11 @@ static func guide(m: Object) -> Dictionary:
 		return a
 	match _state(m):
 		CONNECT:
-			# nobody near: no line (test_silence: no peer, zero chat lines; 01 rests here)
+			# (mock v7) nobody near: with the mesh on, Hexy says it is looking; mesh off: no line
+			# (test_silence: no sensors, no peer, zero chat lines)
 			if target(m) == "":
+				if String(m._dict("mesh").get("state", "")) == "on":
+					return {"face": "connect", "phase": "alone", "text": ALONE_LINE, "chips": []}
 				return {}
 			# a touched Hexy: match and together on Hexy's line (the chat shows its last line; the
 			# ring holds the remote acts and "hi")

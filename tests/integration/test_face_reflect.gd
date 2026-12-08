@@ -72,7 +72,10 @@ func _test_absent() -> void:
 	var cube: Control = s.get("cube")
 	var f: Control = cube.get("core_face") if n == 1 else cube.get("face")
 	var texts: String = " ".join(PackedStringArray((f.get("items") as Array).filter(func(it): return it["type"] == "text").map(func(it): return String(it["text"]))))
-	check(not (f.get("items") as Array).any(func(it): return it["type"] == "text" and String(it["text"]).contains(" ")), "absent 07: no sentences on the plate (words and numbers only)")
+	# (mock v7, 2026-12-07) the step's two lines under the centre number are its readings, not sentences
+	var v7r: Dictionary = (m.face_view(7) as Dictionary).get("v7", {})
+	var step_lines: Array = [String(v7r.get("step_name", "")), String(v7r.get("step_phase", ""))]
+	check(not (f.get("items") as Array).any(func(it): return it["type"] == "text" and String(it["text"]).contains(" ") and not step_lines.has(String(it["text"]))), "absent 07: no sentences on the plate (words and numbers only; the step's name and phase lines)")
 	check(not (s.get("model").call("stream_view") as Array).any(func(d): return String(d.id).begins_with("card:")),
 		"absent %02d: no model, no card -- the row stays reserved" % n)
 	var line: String = m.chat_line(2000)["text"]

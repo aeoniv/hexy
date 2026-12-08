@@ -165,7 +165,10 @@ static func reflect7(f: Control, v7: Dictionary) -> void:
 		f.call("hexagram", hat, w, _bits_lines(int(v7.bits)), [], 2.4)
 	f.call("hit", Rect2(hat - Vector2(w, w) * 0.6, Vector2(w, w) * 1.2), {"do": "rf_line"})
 	var fs: int = Style.type_px(Style.SMALL, float(f.get("u")))
-	# the step's number under it (a reading; its title and phase are said in the chat: no sentence on the plate)
+	# (mock v7) under it the step: "31 Influence", then its phase "phase 7 · approach to the cave"
 	if not step.is_empty():
-		f.call("label", c + Vector2(0.0, R * 0.13), str(int(step.hex)), fs, Style.BRIGHT, true)
+		var name: String = String(v7.get("step_name", "")) if String(v7.get("step_name", "")) != "" else str(int(step.hex))
+		f.call("label", c + Vector2(0.0, R * 0.13), name, fs, Style.BRIGHT, true)
+		if String(v7.get("step_phase", "")) != "":
+			f.call("label", c + Vector2(0.0, R * 0.13 + float(fs) * 1.35), String(v7.step_phase), fs, Style.LINE, true)
 	_tell(f, "drawn7", "reflect7 you=%d sun=%d moon=%d phase=%d next=%d done=%d cast=%d" % [you, sun, moon, ph, nxt, done.size(), int(cast.get("number", 0))])

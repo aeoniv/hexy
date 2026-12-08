@@ -67,7 +67,12 @@ func _case(phone: Vector2, key: String) -> void:
 		"%s %s: (b176) no gate wheel (the Sun and Moon carry it), 12 phases, three layers, one middle cell" % [key, str(phone)])
 	var inside: bool = f.hits.all(func(h): return (h.rect as Rect2).get_center().distance_to(f.size / 2.0) <= side / 2.0)
 	check(inside, "%s %s: every target sits on the disc" % [key, str(phone)])
-	var words: bool = f.items.filter(func(it): return it["type"] == "text").all(func(it): return not String(it["text"]).contains(" "))
+	# (mock v7, 2026-12-07) the step's name and phase lines under the centre number are its readings
+	var v7d: Dictionary = (m.face_view(7) as Dictionary).get("v7", {})
+	var step_lines: Array = [String(v7d.get("step_name", "")), String(v7d.get("step_phase", ""))]
+	var words: bool = f.items.filter(func(it): return it["type"] == "text").all(func(it): return not String(it["text"]).contains(" ") or step_lines.has(String(it["text"])))
+	check(f.items.any(func(it): return it["type"] == "text" and String(it["text"]) == String(v7d.get("step_name", "-"))) or String(v7d.get("step_name", "")) == "",
+		"%s %s: the step's name under the centre (%s)" % [key, str(phone), String(v7d.get("step_name", ""))])
 	check(words, "%s %s: marks are single words or numbers" % [key, str(phone)])
 	f.free()
 

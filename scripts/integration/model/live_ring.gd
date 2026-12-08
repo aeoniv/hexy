@@ -106,7 +106,7 @@ static func guide(m: Object) -> Dictionary:
 		return {"face": "live", "phase": "camera", "text": CAMERA_LINE, "chips": [chip]}
 	var pick: Variant = m.get_meta("ring_pick", {})
 	if not (pick is Dictionary) or (pick as Dictionary).is_empty() or _now(m) - int(pick.ms) > PICK_MS:
-		return {}
+		return default_line(m, cam)
 	var id: String = String(pick.id)
 	var chips: Array = []
 	for act: String in Commands.choices(id):
@@ -115,6 +115,24 @@ static func guide(m: Object) -> Dictionary:
 	if id == Commands.STANCE:
 		text = "Hold a still pose: its hexagram goes to the Sun."
 	return {"face": "live", "phase": "ring_pick", "text": text, "chips": chips}
+
+
+## (mock v7) Live's own line with nothing picked: a body seen now (the pose reading, fresh)
+## -> "I see you. Wave at me!"; the camera on and no body -> the invitation; else none.
+const INVITE_LINE: String = "Step into the camera so I can see you."
+
+
+static func body_seen(m: Object) -> bool:
+	var gs: RefCounted = GestureSkill.of(m)
+	return gs != null and _now(m) - int(gs.get("_pose_ms")) <= FRESH_MS and not (gs.get("_pose") as PackedFloat32Array).is_empty()
+
+
+static func default_line(m: Object, cam: String) -> Dictionary:
+	if body_seen(m):
+		return {"face": "live", "phase": "seen", "text": FIRST_LINE, "chips": []}
+	if cam == "granted":
+		return {"face": "live", "phase": "invite", "text": INVITE_LINE, "chips": []}
+	return {}
 
 
 ## A practice of stances runs (Teach's step or Learn's board): the stance wins over arm shapes.
